@@ -1,3 +1,4 @@
+import re
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -97,20 +98,10 @@ class TimeFeatureEmbedding(nn.Module):
     def __init__(self, d_model, embed_type='timeF', freq='h'):
         super(TimeFeatureEmbedding, self).__init__()
 
-        def freq_to_dim(freq):
-            while freq[0].isdigit():
-                freq = freq[1:]
-            freq = freq.lower()
-            if freq == "min":
-                freq = 't'
-            elif freq == "A":
-                freq = 'y'
-
-            freq_map = {'h': 4, 't': 5, 's': 6,
-                        'm': 1, 'a': 1, 'w': 2, 'd': 3, 'b': 3}
-            return freq_map[freq]
-
-        d_inp = freq_to_dim(freq)
+        freq_map = {'h': 4, 't': 5, 's': 6,
+                    'm': 1, 'a': 1, 'w': 2, 'd': 3, 'b': 3}
+        # "15min", "3h" or "H" name the same features as "t" and "h"
+        d_inp = freq_map[re.sub(r'^\d+', '', freq).lower().replace('min', 't')]
         self.embed = nn.Linear(d_inp, d_model, bias=False)
 
     def forward(self, x):
