@@ -116,7 +116,7 @@ class Model(nn.Module):
         else:
             self.sci_net_1, self.sci_net_2 = [SCINet(configs.enc_in, dropout=configs.dropout) for _ in range(2)]
             self.projection_1 = PointwiseConv1d(self.seq_len, self.pred_len, kernel_size=1, stride=1, bias=False)
-            self.projection_2 = nn.Conv1d(self.seq_len+self.pred_len, self.seq_len+self.pred_len,
+            self.projection_2 = PointwiseConv1d(self.seq_len+self.pred_len, self.seq_len+self.pred_len,
                                                 kernel_size = 1, bias = False)
 
         # For positional encoding

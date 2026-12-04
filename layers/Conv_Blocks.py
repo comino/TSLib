@@ -64,8 +64,8 @@ class Inception_Block_V2(nn.Module):
 class PointwiseConv1d(nn.Conv1d):
     """A kernel-1 Conv1d applied as a linear map over the channel axis.
 
-    Same weights, parameter names and output as a kernel-1 nn.Conv1d, so checkpoints stay valid.
-    On Apple Silicon CPUs a training step is 3 to 7 times faster with it, on x86 Linux 1.0 to 1.4 times.
+    Same weights and parameter names as a kernel-1 nn.Conv1d, so checkpoints stay valid; the output differs in the
+    last bits (1e-7). Much faster on Apple Silicon CPUs, about the same on x86 Linux: benchmarks/pointwise_conv.py.
     """
 
     def __init__(self, in_channels, out_channels, kernel_size=1, **kwargs):
@@ -75,4 +75,5 @@ class PointwiseConv1d(nn.Conv1d):
             raise ValueError("PointwiseConv1d is a kernel-1 convolution with stride 1, no padding and one group")
 
     def forward(self, x):
-        return F.linear(x.transpose(-1, -2), self.weight[..., 0], self.bias).transpose(-1, -2)
+        y = F.linear(x.transpose(-1, -2), self.weight[..., 0], self.bias).transpose(-1, -2)
+        return y.contiguous()  # the layout a convolution returns: dropout after it draws the same mask
