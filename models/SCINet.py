@@ -2,6 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import math
+from layers.Conv_Blocks import PointwiseConv1d
 
 class Splitting(nn.Module):
     def __init__(self):
@@ -111,10 +112,10 @@ class Model(nn.Module):
         self.num_stacks = configs.d_layers
         if self.num_stacks == 1:
             self.sci_net_1 = SCINet(configs.enc_in, dropout=configs.dropout)
-            self.projection_1 = nn.Conv1d(self.seq_len, self.seq_len + self.pred_len, kernel_size=1, stride=1, bias=False)
+            self.projection_1 = PointwiseConv1d(self.seq_len, self.seq_len + self.pred_len, kernel_size=1, stride=1, bias=False)
         else:
             self.sci_net_1, self.sci_net_2 = [SCINet(configs.enc_in, dropout=configs.dropout) for _ in range(2)]
-            self.projection_1 = nn.Conv1d(self.seq_len, self.pred_len, kernel_size=1, stride=1, bias=False)
+            self.projection_1 = PointwiseConv1d(self.seq_len, self.pred_len, kernel_size=1, stride=1, bias=False)
             self.projection_2 = nn.Conv1d(self.seq_len+self.pred_len, self.seq_len+self.pred_len,
                                                 kernel_size = 1, bias = False)
 

@@ -14,6 +14,7 @@ from einops import rearrange
 from layers.StandardNorm import Normalize
 from layers.Conv_Blocks import Inception_Block_V1
 from layers.times2d_layers import TSTiEncoder, TSTEncoder, TSTEncoderLayer
+from layers.Conv_Blocks import PointwiseConv1d
 
 def compute_derivative_heatmaps(x):
     # Calculate first derivative manually
@@ -120,7 +121,7 @@ class Times2DBackbone(nn.Module):
 
         self.to(self.device)  # Move the entire model to the specified device
         self.weights = nn.Parameter(torch.randn(1, 2)).to(self.device)  # Random initialization
-        self.heatmap_to_pred = nn.Conv1d(in_channels=self.seq_len, out_channels=self.pred_len, kernel_size=1).to(self.device)
+        self.heatmap_to_pred = PointwiseConv1d(in_channels=self.seq_len, out_channels=self.pred_len, kernel_size=1).to(self.device)
         
     def forward(self, x):  # x: [B, N, T]
 

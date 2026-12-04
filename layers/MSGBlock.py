@@ -7,6 +7,7 @@ from torch import nn, Tensor
 from einops import rearrange
 from einops.layers.torch import Rearrange
 from utils.masking import TriangularCausalMask
+from layers.Conv_Blocks import PointwiseConv1d
 
 class Predict(nn.Module):
     def __init__(self,  individual, c_out, seq_len, pred_len, dropout):
@@ -45,8 +46,8 @@ class Attention_Block(nn.Module):
         super(Attention_Block, self).__init__()
         d_ff = d_ff or 4 * d_model
         self.attention = self_attention(FullAttention, d_model, n_heads=n_heads)
-        self.conv1 = nn.Conv1d(in_channels=d_model, out_channels=d_ff, kernel_size=1)
-        self.conv2 = nn.Conv1d(in_channels=d_ff, out_channels=d_model, kernel_size=1)
+        self.conv1 = PointwiseConv1d(in_channels=d_model, out_channels=d_ff, kernel_size=1)
+        self.conv2 = PointwiseConv1d(in_channels=d_ff, out_channels=d_model, kernel_size=1)
         self.norm1 = nn.LayerNorm(d_model)
         self.norm2 = nn.LayerNorm(d_model)
         self.dropout = nn.Dropout(dropout)

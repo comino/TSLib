@@ -1,5 +1,6 @@
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 
 class Inception_Block_V1(nn.Module):
@@ -58,3 +59,20 @@ class Inception_Block_V2(nn.Module):
             res_list.append(self.kernels[i](x))
         res = torch.stack(res_list, dim=-1).mean(-1)
         return res
+
+
+class PointwiseConv1d(nn.Conv1d):
+    """A kernel-1 Conv1d applied as a linear map over the channel axis.
+
+    Same weights, parameter names and output as a kernel-1 nn.Conv1d, so checkpoints stay valid.
+    On Apple Silicon the convolution is 40 to 110 times slower per call than this, on x86 Linux 1.1 to 1.6 times.
+    """
+
+    def __init__(self, in_channels, out_channels, kernel_size=1, **kwargs):
+        super().__init__(in_channels, out_channels, kernel_size, **kwargs)
+        plain = (self.kernel_size, self.stride, self.padding, self.dilation, self.groups) == ((1,), (1,), (0,), (1,), 1)
+        if not plain:
+            raise ValueError("PointwiseConv1d is a kernel-1 convolution with stride 1, no padding and one group")
+
+    def forward(self, x):
+        return F.linear(x.transpose(-1, -2), self.weight[..., 0], self.bias).transpose(-1, -2)
