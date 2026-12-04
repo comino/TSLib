@@ -41,8 +41,8 @@ class Exp_Short_Term_Forecast(Exp_Basic):
         return model_optim
 
     def _select_criterion(self, loss_name='MSE'):
-        if loss_name == 'MSE':
-            return nn.MSELoss()
+        if loss_name == 'MSE':  # called as the M4 losses are; the mask is 0 where a short series has no value
+            return lambda insample, freq, forecast, target, mask: torch.mean((forecast - target) ** 2 * mask)
         elif loss_name == 'MAPE':
             return mape_loss()
         elif loss_name == 'MASE':
@@ -167,7 +167,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
 
         if test:
             print('loading model')
-            self.model.load_state_dict(torch.load(os.path.join('./checkpoints/' + setting, 'checkpoint.pth')))
+            self.model.load_state_dict(torch.load(os.path.join(self.args.checkpoints, setting, 'checkpoint.pth')))
 
         folder_path = './test_results/' + setting + '/'
         if not os.path.exists(folder_path):

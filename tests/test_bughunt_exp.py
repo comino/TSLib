@@ -15,6 +15,7 @@ from torch import nn
 from data_provider import data_loader
 from exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
 from exp.exp_short_term_forecasting import Exp_Short_Term_Forecast
+from exp.exp_zero_shot_forecasting import Exp_Zero_Shot_Forecast
 from tslib import default_args
 
 RUN = Path(__file__).resolve().parent.parent / "run.py"
@@ -132,17 +133,18 @@ def dtw_l1(a, b):
     return total[-1, -1]
 
 
-def test_dtw_of_a_multivariate_forecast_warps_time_not_channels(monkeypatch, tmp_path):
+@pytest.mark.parametrize("Exp, result", [(Exp_Long_Term_Forecast, "long_term_forecast"), (Exp_Zero_Shot_Forecast, "zero_shot_forecast_search")])
+def test_dtw_of_a_multivariate_forecast_warps_time_not_channels(monkeypatch, tmp_path, Exp, result):
     # run.py --use_dtw: "enable dtw metric"; DTW aligns time steps, so a distance of 0 means a warped copy
     monkeypatch.chdir(tmp_path)
     true = torch.tensor([[[0.0, 10.0], [10.0, 0.0]]])
     pred = torch.tensor([[[0.0, 10.0], [0.0, 0.0]]])  # channel 0 never reaches 10, channel 1 is exact
-    exp = bare(Exp_Long_Term_Forecast, Fixed(pred), task_name="long_term_forecast", features="M", seq_len=2,
+    exp = bare(Exp, Fixed(pred), task_name="long_term_forecast", features="M", seq_len=2,
                label_len=0, pred_len=2, use_dtw=True)
     batch = torch.zeros(1, 2, 2), true, torch.zeros(1, 2, 1), torch.zeros(1, 2, 1)
     exp._get_data = lambda flag: (SimpleNamespace(scale=False), [batch])
     exp.test("dtw")
-    dtw = float(re.search(r"dtw:([\d.eE+-]+)", (tmp_path / "result_long_term_forecast.txt").read_text()).group(1))
+    dtw = float(re.search(r"dtw:([\d.eE+-]+)", (tmp_path / f"result_{result}.txt").read_text()).group(1))
     channels = sum(dtw_l1(pred[0, :, [c]].numpy(), true[0, :, [c]].numpy()) for c in range(2))
     assert dtw_l1(pred[0].numpy(), true[0].numpy()) == channels == 10  # both multivariate definitions agree here
     assert dtw == pytest.approx(10)
