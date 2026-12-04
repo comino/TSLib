@@ -1,0 +1,12 @@
+# What the test suite needs, CPU only. Install torch first:
+#   pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+numpy==2.1.2
+pandas==2.3.3
+scikit-learn==1.7.2
+sktime==0.40.1
+matplotlib==3.10.8
+tqdm==4.66.5
+patool==4.0.3
+huggingface_hub==0.36.0
+datasets==4.5.0
+pytest==8.4.2
