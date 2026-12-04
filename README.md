@@ -1,4 +1,7 @@
 # Time Series Library (TSLib)
+
+> **About this fork.** This is a community-maintained fork of thuml/Time-Series-Library. It takes in open upstream pull requests and bug fixes, each with a test; see CHANGELOG.md for what differs from upstream. Maintenance is AI-assisted (Claude) and reviewed by the maintainer.
+
 TSLib is an open-source library for deep learning researchers, especially for deep time series analysis.
 
 > **中文文档**：[README_zh.md](./README_zh.md)
