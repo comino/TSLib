@@ -31,9 +31,12 @@ def build_model(name, **overrides):
 def forecast(model, x, x_mark=None, y_mark=None):
     """The forecast [B, pred_len, c] of a build_model() model for windows x [B, seq_len, c], called as the experiments do.
 
-    x_mark, y_mark: time features of the window and of the label_len + pred_len steps the decoder sees, or None.
+    x_mark, y_mark: time features of the window and of the label_len + pred_len steps the decoder sees, or None;
+    pass them if the model was trained with them. Mode (train or eval) and gradients are the caller's.
     """
     args = model.args
+    if args.label_len > x.shape[1]:
+        raise ValueError(f'label_len {args.label_len} is longer than the window of {x.shape[1]} steps')
     horizon = x.new_zeros(len(x), args.pred_len, x.shape[-1])
     decoder_input = torch.cat([x[:, x.shape[1] - args.label_len:], horizon], dim=1)
     first = -1 if args.features == 'MS' else 0  # MS: only the target, the last channel

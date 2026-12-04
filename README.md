@@ -243,11 +243,12 @@ Without `run.py`, from the repository root:
 import torch
 from tslib import build_model, forecast
 
-model = build_model("iTransformer", seq_len=96, pred_len=24, enc_in=7)  # other arguments: run.py's defaults
-y = forecast(model, torch.randn(32, 96, 7))                              # [32, 24, 7]
+model = build_model("iTransformer", seq_len=96, pred_len=24, enc_in=7).eval()  # other arguments: run.py's defaults
+with torch.no_grad():
+    y = forecast(model, torch.randn(32, 96, 7))                                 # [32, 24, 7]
 ```
 
-`build_model` takes every `run.py` argument by name. `forecast` builds the decoder input as the experiments do and takes time features as optional `x_mark` and `y_mark`. Some models need a setting the defaults do not give; `tests/test_forecast.py` lists them.
+`build_model` takes every `run.py` argument by name. `forecast` builds the decoder input as the experiments do and takes time features as optional `x_mark` and `y_mark`; a model trained through `run.py` has seen them and needs them here too. Some models need a setting the defaults do not give; `tests/test_forecast.py` lists them.
 
 ### Develop Your Own Model
 - Add the model file to the folder `./models`. You can follow the `./models/Transformer.py`.

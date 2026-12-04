@@ -37,6 +37,11 @@ def test_decoder_gets_the_newest_label_len_steps_then_zeros(label_len):
     torch.testing.assert_close(out, torch.arange(4.0 * (label_len + 2) * 5).reshape(4, -1, 5)[:, -2:])
 
 
+def test_a_label_len_longer_than_the_window_is_refused():
+    with pytest.raises(ValueError, match="label_len 9"):  # it was cut to the window without a word
+        forecast(Echo(seq_len=8, label_len=9, pred_len=2), torch.randn(4, 8, 5))
+
+
 def test_ms_returns_the_target_channel_only():
     out = forecast(Echo(seq_len=8, label_len=3, pred_len=2, features="MS"), torch.randn(4, 8, 5))
     torch.testing.assert_close(out, torch.arange(100.0).reshape(4, 5, 5)[:, -2:, -1:])
