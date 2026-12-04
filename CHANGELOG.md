@@ -37,10 +37,20 @@ Bugs found by a hunt for failing tests (six hunters wrote tests against the help
 - **Changes results:** UEA classification with augmentation flags. The augmentation reseeded on every sample: each sample got the same noise in every epoch, and `--permutation` did nothing at the default seed. Samples now get their own draw. Forecasting augmentation is unchanged.
 - Fixed though no run reaches them: the `CORR` metric's denominator, the band of `shape_dtw`, and the class pairing of the guided augmentations.
 
-Known deviations the hunt confirmed and this fork leaves as they are, because a fix would move a model's numbers away from upstream's. Their tests are in `tests/`, marked `known_deviation`:
+Fixed where TSLib's own code was wrong, measured against the authors' code or a sibling model in this library. Each **changes results** of the model or dataset it names; how far a benchmark number moves is not measured:
 
-- Differs from the authors' code or the stated intent: Pyraformer loses its time features and `--dropout`; Informer's ProbSparse attention returns its axes in another order than its caller reads, its distilling layer returns 49 steps from 96, and its M4 forecast feeds the decoder the un-normalised window; SCINet ignores `--dropout`; iTransformer, FISformer, FiLM and MSGNet normalise an imputation window over its masked zeros (tested; TiDE has the same lines); M4 training targets are shifted when a window is cut fewer than `label_len` steps into its series; EthanolConcentration is scaled by the deviation across channels.
-- Same as the authors' code, other than the paper: TimeMixer pairs a window's channels with another window's time features; FEDformer's Fourier block returns its axes permuted; ETSformer's level never accumulates the growth; FreTS's frequency MLP uses only the diagonal of its weight matrix; LMSAutoTSF's low-pass filter passes all negative frequencies.
+- Pyraformer: the encoder passed `--dropout` as the embedding type, so the time features were lost and `--freq` and `--dropout` did not reach the embedding. Checkpoints written before do not load: the embedding has other weights.
+- Informer: ProbSparse attention returned its axes in another order than its caller reads. The authors' code returns the caller's order and interleaves the heads only in the decoder's self-attention (`mix`), which is kept. Every Informer run with more than one head changes.
+- Informer: the distilling layer halves the sequence (48 steps from 96, was 49), as the authors' code does.
+- Informer on M4: the decoder's start tokens are normalised like the encoder's window; they were left on the raw scale.
+- SCINet: `--dropout` reaches the SCI blocks; they ran without dropout. Training changes, a trained model forecasts as before.
+- Imputation in iTransformer, FISformer, FiLM, MSGNet, TiDE and TimeFilter: mean and deviation come from the observed steps, as in TimesNet and PatchTST; the masked zeros counted before. TiDE also read the mask of all channels for each channel.
+- M4 training samples: a cut fewer than `label_len` steps into a series placed the target, and future values among the decoder's start tokens, shifted. The target now starts right after the input window. Series shorter than the sampling window plus `label_len` are affected.
+- EthanolConcentration: the instance norm scales each channel by its deviation over time; it used the deviation across the channels of each step.
+
+Known deviations the hunt confirmed and this fork leaves as they are: the authors' code has the same defect, so the published numbers were measured with it. Their tests are in `tests/`, marked `known_deviation`:
+
+- TimeMixer pairs a window's channels with another window's time features; FEDformer's Fourier block returns its axes permuted; ETSformer's level never accumulates the growth; FreTS's frequency MLP uses only the diagonal of its weight matrix; LMSAutoTSF's low-pass filter passes all negative frequencies.
 
 Models taken from open upstream pull requests. Each trains in the test suite and was run against its paper on CPU (ETTh1, horizon 96, the authors' script settings, unless noted):
 

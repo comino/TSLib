@@ -118,7 +118,7 @@ The experiments keep upstream's protocol, so numbers stay comparable with upstre
 - **TimesNet and MSGNet** take their periods from the batch's mean spectrum, so a forecast depends on the other windows of its batch ([#62](https://github.com/thuml/Time-Series-Library/issues/62)).
 - **Validation loss** is the mean of the batch means, so the windows of a smaller last batch weigh more.
 
-Bugs this fork knows of and does not fix, because a fix would move a model's numbers: [CHANGELOG.md](./CHANGELOG.md), "Known deviations".
+Bugs this fork knows of and does not fix, because the authors' code has them too and the published numbers were measured with them: [CHANGELOG.md](./CHANGELOG.md), "Known deviations".
 
 ## Getting Started
 
