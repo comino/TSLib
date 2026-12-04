@@ -103,6 +103,16 @@ def test_imputation_shifts_with_the_observed_values(name):
     torch.testing.assert_close(impute(x + 10.0), impute(x) + 10.0, atol=1e-2, rtol=0)
 
 
+@pytest.mark.parametrize("name", ["iTransformer", "FISformer", "FiLM", "MSGNet", "TiDE", "TimeFilter"])
+def test_imputation_without_a_mask_takes_every_step_as_observed(name):
+    # forward(..., mask=None) is the signature's default: nothing is masked, so the result is that of a mask of ones.
+    torch.manual_seed(0)
+    model = build_model(name, **IMPUTATION).eval()
+    x, marks = torch.randn(2, 96, 3), torch.zeros(2, 96, 4)
+    with torch.no_grad():
+        torch.testing.assert_close(model(x, marks, None, None), model(x, marks, None, None, torch.ones(2, 96, 3)))
+
+
 def test_fedformer_state_dict_carries_the_selected_frequency_modes():
     # A loaded checkpoint must forecast as the saved model did; FEDformer's randomly selected modes are part of the model.
     np.random.seed(0)
