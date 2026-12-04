@@ -24,6 +24,24 @@ Speed:
 
   The gain is on Apple Silicon; on x86 Linux it is within the noise. Not measured on a GPU.
 
+Bugs found by a hunt for failing tests (six hunters wrote tests against the help texts, the papers and the authors' code; three verifiers tried to refute each finding). Each fix has a test that fails without it. Initial weights, forecasts, gradients and loader output of the 34 forecasting models are bit-equal to before; the one fix that changes results is marked.
+
+- Runs that stopped: `--embed fixed` and `--embed learned` in the ETT and custom loaders (pandas 2); `--gpu_type mps` after its first run; `short_term_forecast` with the default `--loss MSE`; `--permutation` and `--randompermutation` with segments of unequal length (NumPy 1.24 and later); WPMixer with `--features MS --c_out 1`.
+- Options that were ignored or misread: `--is_training 0` loads from `--checkpoints`, no longer always from `./checkpoints/`; the ETT loaders honour `--target` with `--features MS`; `--use_dtw` warps the time steps of a multivariate forecast and no longer strings its channels into one series; FreTS takes `--channel_independence 0`; `--freq 15min` with `--embed fixed` or `learned` uses the minute.
+- TiDE with three or more encoder or decoder layers gives each layer its own weights; they were one shared block. One and two layers are unchanged.
+- TimeMixer: `--decomp_method dft_decomp` keeps each series' strongest frequencies (it erased the first window of a batch and took one threshold for the whole batch); `--down_sampling_method conv` trains and saves its convolution (it was a new random one in every forward pass). No script uses either.
+- Early stopping keeps the best checkpoint when the validation loss turns NaN; it overwrote it.
+- FEDformer saves its randomly selected frequency modes in the checkpoint, so a checkpoint reproduces the model outside the run that wrote it. Older checkpoints load as before.
+- Informer with `--n_heads 1`: ProbSparse attention no longer mixes the windows of a batch.
+- UEA classification reads the class list a file declares, so a split that lacks a class keeps the other split's class indices.
+- **Changes results:** UEA classification with augmentation flags. The augmentation reseeded on every sample: each sample got the same noise in every epoch, and `--permutation` did nothing at the default seed. Samples now get their own draw. Forecasting augmentation is unchanged.
+- Fixed though no run reaches them: the `CORR` metric's denominator, the band of `shape_dtw`, and the class pairing of the guided augmentations.
+
+Known deviations the hunt confirmed and this fork leaves as they are, because a fix would move a model's numbers away from upstream's. Their tests are in `tests/`, marked `known_deviation`:
+
+- Differs from the authors' code or the stated intent: Pyraformer loses its time features and `--dropout`; Informer's ProbSparse attention returns its axes in another order than its caller reads, its distilling layer returns 49 steps from 96, and its M4 forecast feeds the decoder the un-normalised window; SCINet ignores `--dropout`; iTransformer, FISformer, FiLM and MSGNet normalise an imputation window over its masked zeros; M4 training targets are shifted for series shorter than 2.5 horizons; EthanolConcentration is scaled by the deviation across channels.
+- Same as the authors' code, other than the paper: TimeMixer pairs a window's channels with another window's time features; FEDformer's Fourier block returns its axes permuted; ETSformer's level never accumulates the growth; FreTS's frequency MLP uses only the diagonal of its weight matrix; LMSAutoTSF's low-pass filter passes all negative frequencies.
+
 Models taken from open upstream pull requests. Each trains in the test suite and was run against its paper on CPU (ETTh1, horizon 96, the authors' script settings, unless noted):
 
 - **FISformer** ([#862](https://github.com/thuml/Time-Series-Library/pull/862), Bülent Haznedar). Mean over the four ETT datasets and four horizons: MSE 0.3765, MAE 0.3952; the authors' README gives 0.375 and 0.395.

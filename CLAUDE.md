@@ -22,3 +22,4 @@ A red `tests` workflow run.
 ## Conventions
 - AI-written commits end with an `AI-written: Claude` trailer.
 - Model code stays numerically equal to upstream unless `CHANGELOG.md` says otherwise.
+- A test marked `known_deviation` (`tests/known.py`) pins a confirmed bug that stays: fixing it would move a model's numbers, which is the owner's decision.
