@@ -12,10 +12,9 @@ SMALL = dict(seq_len=96, label_len=48, pred_len=24, enc_in=3, dec_in=3, c_out=3,
 IMPUTATION = {**SMALL, "task_name": "imputation", "label_len": 0, "pred_len": 0}
 
 
-@known_deviation("Informer short-term forecast feeds its decoder the un-normalised window")
 def test_informer_short_term_forecast_shifts_with_the_window():
     # Informer.short_forecast normalises each window by its mean and std and de-normalises the output (as the
-    # Non-stationary Transformer does): a window moved by a constant must move the forecast by that constant.
+    # Non-stationary Transformer does): a window scaled and moved must scale and move the forecast alike.
     torch.manual_seed(0)
     model = build_model("Informer", task_name="short_term_forecast", seq_len=24, label_len=12, pred_len=12,
                         enc_in=1, dec_in=1, c_out=1, d_model=32, d_ff=32, n_heads=2).eval()
@@ -27,7 +26,15 @@ def test_informer_short_term_forecast_shifts_with_the_window():
         with torch.no_grad():
             return model(window, None, decoder_input, None)
 
-    torch.testing.assert_close(run(x + 100.0, x + 100.0), run(x, x) + 100.0, atol=1e-2, rtol=0)
+    torch.testing.assert_close(run(3 * x + 100.0, 3 * x + 100.0), 3 * run(x, x) + 100.0, atol=1e-2, rtol=0)
+
+
+def test_informer_mixes_only_its_decoder_self_attention():
+    # Informer2020 models/model.py: decoder self-attention mix=mix (on by default), cross attention and encoder mix=False
+    model = build_model("Informer", **SMALL)
+    decoder_layer = model.decoder.layers[0]
+    assert (decoder_layer.self_attention.mix, decoder_layer.cross_attention.mix) == (True, False)
+    assert not model.encoder.attn_layers[0].attention.mix
 
 
 @known_deviation("ETSformer level does not accumulate the growth, as in the authors' code")
@@ -79,8 +86,7 @@ def test_frets_frequency_mlp_multiplies_by_the_weight_matrix():
     assert y.real[0, 0, 0, 1].item() == pytest.approx(1.0, abs=0.02)  # 1, less the model's sparsity threshold of 0.01
 
 
-@known_deviation("imputation normalises over the masked zeros")
-@pytest.mark.parametrize("name", ["iTransformer", "FISformer", "FiLM", "MSGNet"])
+@pytest.mark.parametrize("name", ["iTransformer", "FISformer", "FiLM", "MSGNet", "TiDE", "TimeFilter"])
 def test_imputation_shifts_with_the_observed_values(name):
     # These models normalise each window by its mean and std and de-normalise the output. A masked step has no value
     # (exp_imputation fills it with 0 and passes the mask), so moving the observed values by a constant must move the
@@ -88,13 +94,23 @@ def test_imputation_shifts_with_the_observed_values(name):
     torch.manual_seed(0)
     model = build_model(name, **IMPUTATION).eval()
     x = torch.randn(2, 96, 3)
-    mask = (torch.rand(2, 96, 3) > 0.25).float()  # 1: observed
+    mask, marks = (torch.rand(2, 96, 3) > 0.25).float(), torch.zeros(2, 96, 4)  # 1: observed
 
     def impute(series):
         with torch.no_grad():
-            return model(series.masked_fill(mask == 0, 0), None, None, None, mask)
+            return model(series.masked_fill(mask == 0, 0), marks, None, None, mask)
 
     torch.testing.assert_close(impute(x + 10.0), impute(x) + 10.0, atol=1e-2, rtol=0)
+
+
+@pytest.mark.parametrize("name", ["iTransformer", "FISformer", "FiLM", "MSGNet", "TiDE", "TimeFilter"])
+def test_imputation_without_a_mask_takes_every_step_as_observed(name):
+    # forward(..., mask=None) is the signature's default: nothing is masked, so the result is that of a mask of ones.
+    torch.manual_seed(0)
+    model = build_model(name, **IMPUTATION).eval()
+    x, marks = torch.randn(2, 96, 3), torch.zeros(2, 96, 4)
+    with torch.no_grad():
+        torch.testing.assert_close(model(x, marks, None, None), model(x, marks, None, None, torch.ones(2, 96, 3)))
 
 
 def test_fedformer_state_dict_carries_the_selected_frequency_modes():

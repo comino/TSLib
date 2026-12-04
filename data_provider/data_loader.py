@@ -392,8 +392,9 @@ class Dataset_M4(Dataset):
         insample_mask[-len(insample_window):, 0] = 1.0
         outsample_window = sampled_timeseries[
                            max(0, cut_point - self.label_len):min(len(sampled_timeseries), cut_point + self.pred_len)]
-        outsample[:len(outsample_window), 0] = outsample_window
-        outsample_mask[:len(outsample_window), 0] = 1.0
+        start = max(0, self.label_len - cut_point)  # a short history leaves the first start tokens empty
+        outsample[start:start + len(outsample_window), 0] = outsample_window
+        outsample_mask[start:start + len(outsample_window), 0] = 1.0
         return insample, outsample, insample_mask, outsample_mask
 
     def __len__(self):
@@ -839,7 +840,7 @@ class UEAloader(Dataset):
         if self.root_path.count('EthanolConcentration') > 0:  # special process for numerical stability
             mean = case.mean(0, keepdim=True)
             case = case - mean
-            stdev = torch.sqrt(torch.var(case, dim=1, keepdim=True, unbiased=False) + 1e-5)
+            stdev = torch.sqrt(torch.var(case, dim=0, keepdim=True, unbiased=False) + 1e-5)
             case /= stdev
             return case
         else:

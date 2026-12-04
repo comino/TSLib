@@ -2,6 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from layers.Embed import time_feature_dim
+from layers.StandardNorm import masked_standardize
 
 
 class LayerNorm(nn.Module):
@@ -106,10 +107,7 @@ class Model(nn.Module):
     
     def imputation(self, x_enc, x_mark_enc, x_dec, batch_y_mark, mask):
         # Normalization
-        means = x_enc.mean(1, keepdim=True).detach()
-        x_enc = x_enc - means
-        stdev = torch.sqrt(torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5)
-        x_enc /= stdev
+        x_enc, means, stdev = masked_standardize(x_enc, mask)
 
         feature = self.feature_encoder(x_mark_enc)
         hidden = self.encoders(torch.cat([x_enc, feature.reshape(feature.shape[0], -1)], dim=-1))
@@ -132,7 +130,7 @@ class Model(nn.Module):
             dec_out = torch.stack([self.forecast(x_enc[:, :, feature], x_mark_enc, x_dec, batch_y_mark) for feature in range(x_enc.shape[-1])],dim=-1)
             return dec_out # [B, L, D]
         if self.task_name == 'imputation':
-            dec_out = torch.stack([self.imputation(x_enc[:, :, feature], x_mark_enc, x_dec, batch_y_mark, mask) for feature in range(x_enc.shape[-1])],dim=-1)
+            dec_out = torch.stack([self.imputation(x_enc[:, :, feature], x_mark_enc, x_dec, batch_y_mark, None if mask is None else mask[:, :, feature]) for feature in range(x_enc.shape[-1])],dim=-1)
             return dec_out  # [B, L, D]
         if self.task_name == 'anomaly_detection':
             raise NotImplementedError("Task anomaly_detection for Tide is temporarily not supported")

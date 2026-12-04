@@ -8,12 +8,12 @@ from layers.ETSformer_EncDec import LevelLayer
 from layers.FourierCorrelation import FourierBlock
 from layers.Pyraformer_EncDec import Encoder as PyraformerEncoder
 from layers.SelfAttention_Family import AttentionLayer, ProbAttention
+from layers.StandardNorm import masked_standardize
 from layers.Transformer_EncDec import ConvLayer
 from tslib import default_args
 from tests.known import known_deviation
 
 
-@known_deviation("Pyraformer loses the time features and --dropout")
 def test_pyraformer_encoder_uses_the_time_features():
     # run.py --embed timeF (the default) feeds time features in [-0.5, 0.5]; a forecast must depend on them
     torch.manual_seed(0)
@@ -25,7 +25,18 @@ def test_pyraformer_encoder_uses_the_time_features():
     assert not torch.equal(first, second), "other time features, same output"
 
 
-@known_deviation("Informer ProbAttention returns its axes in another order than its caller reads")
+def test_pyraformer_encoder_passes_freq_and_dropout_to_its_embedding():
+    # --freq t: five time features, the first is the minute of the hour; --dropout is the model's dropout
+    torch.manual_seed(0)
+    args = default_args(seq_len=16, enc_in=2, d_model=16, d_ff=16, n_heads=2, e_layers=1, freq='t', dropout=0.3)
+    encoder = PyraformerEncoder(args, window_size=[2, 2], inner_size=3).eval()
+    x, marks = torch.randn(1, 16, 2), torch.zeros(2, 1, 16, 5)
+    marks[1, ..., 0] = 0.4
+    with torch.no_grad():
+        assert not torch.equal(encoder(x, marks[0]), encoder(x, marks[1])), "another minute of the hour, same output"
+    assert encoder.enc_embedding.dropout.p == 0.3
+
+
 def test_prob_attention_with_every_query_active_is_canonical_attention():
     # Informer paper, eq. 3: the u = c ln L dominant queries get canonical attention; with u >= L that is every query
     torch.manual_seed(0)
@@ -37,6 +48,20 @@ def test_prob_attention_with_every_query_active_is_canonical_attention():
         weights = torch.softmax(torch.einsum('blhe,bshe->bhls', q, k) / 4 ** 0.5, dim=-1)
         expected = layer.out_projection(torch.einsum('bhls,bshd->blhd', weights, v).reshape(1, 6, 8))
         torch.testing.assert_close(layer(x, x, x, None)[0], expected)
+
+
+def test_attention_layer_mix_reads_the_heads_as_the_authors_decoder_does():
+    # Informer2020 models/attn.py, AttentionLayer: `if self.mix: out = out.transpose(2, 1).contiguous()` before
+    # `out.view(B, L, -1)`; the authors run their decoder's self-attention with it (main_informer.py --mix, on by default)
+    torch.manual_seed(0)
+    layer = AttentionLayer(ProbAttention(mask_flag=False, factor=8), d_model=8, n_heads=2, mix=True).eval()
+    x = torch.randn(1, 6, 8)
+    with torch.no_grad():
+        projections = layer.query_projection, layer.key_projection, layer.value_projection
+        q, k, v = (projection(x).view(1, 6, 2, 4) for projection in projections)
+        weights = torch.softmax(torch.einsum('blhe,bshe->bhls', q, k) / 4 ** 0.5, dim=-1)
+        context = torch.einsum('bhls,bshd->bhld', weights, v)  # [batch, head, time, d], read as [batch, time, -1]
+        torch.testing.assert_close(layer(x, x, x, None)[0], layer.out_projection(context.reshape(1, 6, 8)))
 
 
 @known_deviation("FEDformer Fourier block returns its axes permuted, as the authors' code does")
@@ -83,7 +108,6 @@ def test_fourier_block_state_dict_restores_the_frequency_modes():
         torch.testing.assert_close(reloaded(q, None, None, None)[0], trained(q, None, None, None)[0])
 
 
-@known_deviation("Informer distilling layer returns one step too many")
 def test_distilling_layer_halves_the_sequence():
     # Informer paper, eq. 5: the stride-2 max pooling "down-samples X into its half slice"
     out = ConvLayer(4).eval()(torch.randn(1, 96, 4))
@@ -116,3 +140,16 @@ def test_fourier_block_loads_a_checkpoint_from_before_the_modes_were_saved():
     older = {name: value for name, value in block.state_dict().items() if name.startswith('weights')}
     assert len(older) == 2
     block.load_state_dict(older)
+
+
+def test_masked_standardize_takes_mean_and_deviation_over_the_observed_steps():
+    # imputation: a masked step has no value (exp_imputation passes 0 and the mask), so it counts in neither statistic
+    x = torch.tensor([[[1.0, 0.0], [0.0, 0.0], [3.0, 0.0], [0.0, 0.0]]])  # the second series has no observed step
+    mask = torch.tensor([[[1.0, 0.0], [0.0, 0.0], [1.0, 0.0], [0.0, 0.0]]])
+    out, means, stdev = masked_standardize(x, mask)
+    torch.testing.assert_close(means, torch.tensor([[[2.0, 0.0]]]))  # of 1 and 3
+    torch.testing.assert_close(stdev[0, 0, 0], torch.tensor(1.0), atol=1e-4, rtol=0)  # of 1 and 3 around 2
+    torch.testing.assert_close(out[0, :, 0], torch.tensor([-1.0, 0.0, 1.0, 0.0]), atol=1e-4, rtol=0)  # masked: the mean
+    assert out.isfinite().all() and (out[0, :, 1] == 0).all()
+    for got, expected in zip(masked_standardize(x, None), masked_standardize(x, torch.ones_like(x))):
+        torch.testing.assert_close(got, expected)  # no mask: every step is observed

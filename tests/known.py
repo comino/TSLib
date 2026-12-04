@@ -1,4 +1,4 @@
-"""Bugs the hunt confirmed that stay as they are: a fix would move a model's numbers away from upstream's.
+"""Bugs the hunt confirmed that stay as they are: the authors' code has them too, so the published numbers do.
 
 Their tests are kept and expected to fail (strict: a test that starts passing fails the suite). CHANGELOG.md lists them.
 """

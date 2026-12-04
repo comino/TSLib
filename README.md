@@ -109,7 +109,7 @@ See our latest paper [[TimesNet]](https://arxiv.org/abs/2210.02186) for the comp
  
 ### What the Numbers Mean
 
-The experiments keep upstream's protocol, so numbers stay comparable with upstream's. Six of its choices are worth knowing before you quote a number:
+The experiments keep upstream's protocol, so numbers stay comparable with upstream's, except where a fix corrected a model or a loader; [CHANGELOG.md](./CHANGELOG.md) marks those as changing results. Six of the protocol's choices are worth knowing before you quote a number:
 
 - **Classification** selects the checkpoint on the test split, so the reported accuracy is an upper bound ([#366](https://github.com/thuml/Time-Series-Library/issues/366)).
 - **M4** validates on the test horizons, following N-BEATS ([#207](https://github.com/thuml/Time-Series-Library/issues/207)).
@@ -118,7 +118,7 @@ The experiments keep upstream's protocol, so numbers stay comparable with upstre
 - **TimesNet and MSGNet** take their periods from the batch's mean spectrum, so a forecast depends on the other windows of its batch ([#62](https://github.com/thuml/Time-Series-Library/issues/62)).
 - **Validation loss** is the mean of the batch means, so the windows of a smaller last batch weigh more.
 
-Bugs this fork knows of and does not fix, because a fix would move a model's numbers: [CHANGELOG.md](./CHANGELOG.md), "Known deviations".
+Bugs this fork knows of and does not fix, because the authors' code has them too and the published numbers were measured with them: [CHANGELOG.md](./CHANGELOG.md), "Known deviations".
 
 ## Getting Started
 

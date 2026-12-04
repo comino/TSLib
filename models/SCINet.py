@@ -44,7 +44,7 @@ class SCIBlock(nn.Module):
     def __init__(self, d_model, kernel_size=5, dropout=0.0):
         super(SCIBlock, self).__init__()
         self.splitting = Splitting()
-        self.modules_even, self.modules_odd, self.interactor_even, self.interactor_odd = [CausalConvBlock(d_model) for _ in range(4)]
+        self.modules_even, self.modules_odd, self.interactor_even, self.interactor_odd = [CausalConvBlock(d_model, kernel_size, dropout) for _ in range(4)]
 
     def forward(self, x):
         x_even, x_odd = self.splitting(x)
