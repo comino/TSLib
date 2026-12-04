@@ -30,10 +30,12 @@ class Exp_Basic(object):
         """
         model_map = {}
         models_dir = 'models'
+        # next to this package, not in the working directory: run.py may be started from anywhere
+        models_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), models_dir)
 
         # Iterate through all files in 'models' directory
-        if os.path.exists(models_dir):
-            for filename in os.listdir(models_dir):
+        if os.path.exists(models_path):
+            for filename in os.listdir(models_path):
                 # Ignore __init__.py and non-.py files
                 if filename.endswith('.py') and filename != '__init__.py':
                     # Remove .py extension to get module name
