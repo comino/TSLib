@@ -8,9 +8,10 @@ from tests.test_forecast import FORECASTERS, SETTINGS, SMALL
 from tests.test_models_train import data_dir  # noqa: F401  (the tiny CSV)
 
 ROOT = Path(__file__).resolve().parent.parent
-OPTIONAL = ["reformer_pytorch", "matplotlib", "pywt", "sympy", "sktime", "patoolib", "huggingface_hub", "datasets",
-            "transformers", "tqdm", "mamba_ssm"]
-NEEDS_PACKAGE = {"FEDformer": "sympy", "Reformer": "reformer_pytorch", "WPMixer": "pywt"}
+OPTIONAL = ["reformer_pytorch", "local_attention", "matplotlib", "pywt", "sktime", "patoolib", "huggingface_hub",
+            "datasets", "transformers", "tqdm", "mamba_ssm", "statsmodels", "chronos", "tirex", "timesfm", "uni2ts",
+            "gluonts", "lightning", "hydra", "jax", "jaxtyping", "orjson", "tensorboard", "dotenv"]  # requirements.txt
+NEEDS_PACKAGE = {"Reformer": "reformer_pytorch", "WPMixer": "pywt"}
 
 
 def without_optional_packages(code, *args):

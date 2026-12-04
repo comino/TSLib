@@ -250,7 +250,7 @@ with torch.no_grad():
 
 `build_model` takes every `run.py` argument by name. `forecast` builds the decoder input as the experiments do and takes time features as optional `x_mark` and `y_mark`; a model trained through `run.py` has seen them and needs them here too. Some models need a setting the defaults do not give; `tests/test_forecast.py` lists them.
 
-For this, PyTorch and `pip install -r requirements-core.txt` (numpy, pandas, scikit-learn, einops) are enough. Other packages are imported by the model or dataset that uses them: FEDformer needs sympy, Reformer reformer-pytorch, WPMixer PyWavelets.
+For this, PyTorch and `pip install -r requirements-core.txt` (numpy, pandas, scikit-learn, scipy, einops) are enough. Other packages are imported by the model or dataset that uses them: Reformer needs reformer-pytorch, WPMixer PyWavelets.
 
 ### Develop Your Own Model
 - Add the model file to the folder `./models`. You can follow the `./models/Transformer.py`.
