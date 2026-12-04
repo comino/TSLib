@@ -24,7 +24,7 @@ Speed:
 
   The gain is on Apple Silicon; on x86 Linux it is within the noise. Not measured on a GPU.
 
-Bugs found by a hunt for failing tests (six hunters wrote tests against the help texts, the papers and the authors' code; three verifiers tried to refute each finding). Each fix has a test that fails without it. Initial weights, forecasts and gradients of the 33 forecasting models and the output of the forecasting loaders are bit-equal to before; the one fix that changes results is marked.
+Bugs found by a hunt for failing tests (six hunters wrote tests against the help texts, the papers and the authors' code; three verifiers tried to refute each finding). Each fix has a test that fails without it. The fixes that change results are marked; for the others, initial weights, forecasts and gradients of the 33 forecasting models and the output of the forecasting loaders are bit-equal to before.
 
 - Runs that stopped: `--embed fixed` and `--embed learned` in the ETT and custom loaders (pandas 2); `--gpu_type mps` after its first run; `short_term_forecast` with the default `--loss MSE`; `--permutation` and `--randompermutation` with segments of unequal length (NumPy 1.24 and later); WPMixer with `--features MS --c_out 1`.
 - Options that were ignored or misread: `--is_training 0` loads from `--checkpoints`, no longer always from `./checkpoints/`; the ETT loaders honour `--target` with `--features MS`; `--use_dtw` warps the time steps of a multivariate forecast and no longer strings its channels into one series; FreTS takes `--channel_independence 0`; `--freq 15min` with `--embed fixed` or `learned` uses the minute (ETT minute and custom loaders, TemporalFusionTransformer included).
@@ -39,12 +39,12 @@ Bugs found by a hunt for failing tests (six hunters wrote tests against the help
 
 Fixed where TSLib's own code was wrong, measured against the authors' code or a sibling model in this library. Each **changes results** of the model or dataset it names; how far a benchmark number moves is not measured:
 
-- Pyraformer: the encoder passed `--dropout` as the embedding type, so the time features were lost and `--freq` and `--dropout` did not reach the embedding. Checkpoints written before do not load: the embedding has other weights.
+- Pyraformer: the encoder passed `--dropout` as the embedding type, so the time features were lost and `--freq` and `--dropout` did not reach the embedding. Checkpoints written with the default `--embed timeF` do not load: the embedding has other weights.
 - Informer: ProbSparse attention returned its axes in another order than its caller reads. The authors' code returns the caller's order and interleaves the heads only in the decoder's self-attention (`mix`), which is kept. Every Informer run with more than one head changes.
 - Informer: the distilling layer halves the sequence (48 steps from 96, was 49), as the authors' code does.
 - Informer on M4: the decoder's start tokens are normalised like the encoder's window; they were left on the raw scale.
 - SCINet: `--dropout` reaches the SCI blocks; they ran without dropout. Training changes, a trained model forecasts as before.
-- Imputation in iTransformer, FISformer, FiLM, MSGNet, TiDE and TimeFilter: mean and deviation come from the observed steps, as in TimesNet and PatchTST; the masked zeros counted before. TiDE also read the mask of all channels for each channel.
+- Imputation in iTransformer, FISformer, FiLM, MSGNet, TiDE and TimeFilter: mean and deviation come from the observed steps, as in TimesNet and PatchTST; the masked zeros counted before.
 - M4 training samples: a cut fewer than `label_len` steps into a series placed the target, and future values among the decoder's start tokens, shifted. The target now starts right after the input window. Series shorter than the sampling window plus `label_len` are affected.
 - EthanolConcentration: the instance norm scales each channel by its deviation over time; it used the deviation across the channels of each step.
 

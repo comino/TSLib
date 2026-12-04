@@ -14,7 +14,7 @@ IMPUTATION = {**SMALL, "task_name": "imputation", "label_len": 0, "pred_len": 0}
 
 def test_informer_short_term_forecast_shifts_with_the_window():
     # Informer.short_forecast normalises each window by its mean and std and de-normalises the output (as the
-    # Non-stationary Transformer does): a window moved by a constant must move the forecast by that constant.
+    # Non-stationary Transformer does): a window scaled and moved must scale and move the forecast alike.
     torch.manual_seed(0)
     model = build_model("Informer", task_name="short_term_forecast", seq_len=24, label_len=12, pred_len=12,
                         enc_in=1, dec_in=1, c_out=1, d_model=32, d_ff=32, n_heads=2).eval()
@@ -26,7 +26,7 @@ def test_informer_short_term_forecast_shifts_with_the_window():
         with torch.no_grad():
             return model(window, None, decoder_input, None)
 
-    torch.testing.assert_close(run(x + 100.0, x + 100.0), run(x, x) + 100.0, atol=1e-2, rtol=0)
+    torch.testing.assert_close(run(3 * x + 100.0, 3 * x + 100.0), 3 * run(x, x) + 100.0, atol=1e-2, rtol=0)
 
 
 def test_informer_mixes_only_its_decoder_self_attention():

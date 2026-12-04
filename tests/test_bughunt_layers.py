@@ -8,6 +8,7 @@ from layers.ETSformer_EncDec import LevelLayer
 from layers.FourierCorrelation import FourierBlock
 from layers.Pyraformer_EncDec import Encoder as PyraformerEncoder
 from layers.SelfAttention_Family import AttentionLayer, ProbAttention
+from layers.StandardNorm import masked_standardize
 from layers.Transformer_EncDec import ConvLayer
 from tslib import default_args
 from tests.known import known_deviation
@@ -139,3 +140,16 @@ def test_fourier_block_loads_a_checkpoint_from_before_the_modes_were_saved():
     older = {name: value for name, value in block.state_dict().items() if name.startswith('weights')}
     assert len(older) == 2
     block.load_state_dict(older)
+
+
+def test_masked_standardize_takes_mean_and_deviation_over_the_observed_steps():
+    # imputation: a masked step has no value (exp_imputation passes 0 and the mask), so it counts in neither statistic
+    x = torch.tensor([[[1.0, 0.0], [0.0, 0.0], [3.0, 0.0], [0.0, 0.0]]])  # the second series has no observed step
+    mask = torch.tensor([[[1.0, 0.0], [0.0, 0.0], [1.0, 0.0], [0.0, 0.0]]])
+    out, means, stdev = masked_standardize(x, mask)
+    torch.testing.assert_close(means, torch.tensor([[[2.0, 0.0]]]))  # of 1 and 3
+    torch.testing.assert_close(stdev[0, 0, 0], torch.tensor(1.0), atol=1e-4, rtol=0)  # of 1 and 3 around 2
+    torch.testing.assert_close(out[0, :, 0], torch.tensor([-1.0, 0.0, 1.0, 0.0]), atol=1e-4, rtol=0)  # masked: the mean
+    assert out.isfinite().all() and (out[0, :, 1] == 0).all()
+    for got, expected in zip(masked_standardize(x, None), masked_standardize(x, torch.ones_like(x))):
+        torch.testing.assert_close(got, expected)  # no mask: every step is observed

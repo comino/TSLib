@@ -49,7 +49,7 @@ def test_m4_training_target_is_what_follows_the_input_window(tmp_path):
     data, _ = data_provider(m4_args(tmp_path), 'train')
     np.random.seed(0)
     for _ in range(50):
-        insample, outsample, _, _ = data[0]
+        insample, outsample, _, outsample_mask = data[0]
         cut = int(insample[-1, 0])  # the last input value is its position + 1 = the cut point
         future = series[cut:cut + 6]
         expected = np.pad(future, (0, 6 - len(future)))
@@ -57,6 +57,8 @@ def test_m4_training_target_is_what_follows_the_input_window(tmp_path):
         assert target == expected.tolist(), f'input ends at {cut}, target {target}, the series goes on {expected.tolist()}'
         # the decoder's start tokens (exp_short_term_forecasting: batch_y[:, :label_len]) are the last inputs
         assert outsample[:6, 0].tolist() == insample[-6:, 0].tolist(), f'input ends at {cut}'
+        # the loss weighs a step by its mask (batch_y_mark[:, -pred_len:]): 1 where the series has a value
+        assert outsample_mask[:, 0].tolist() == (outsample[:, 0] > 0).astype(float).tolist(), f'input ends at {cut}'
 
 
 # --- ETT, custom ----------------------------------------------------------------------------------------------------
