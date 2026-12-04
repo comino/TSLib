@@ -235,6 +235,20 @@ bash ./scripts/anomaly_detection/PSM/TimesNet.sh
 bash ./scripts/classification/TimesNet.sh
 ```
 
+### Use a Model from Python
+
+Without `run.py`, from the repository root:
+
+```python
+import torch
+from tslib import build_model, forecast
+
+model = build_model("iTransformer", seq_len=96, pred_len=24, enc_in=7)  # other arguments: run.py's defaults
+y = forecast(model, torch.randn(32, 96, 7))                              # [32, 24, 7]
+```
+
+`build_model` takes every `run.py` argument by name. `forecast` builds the decoder input as the experiments do and takes time features as optional `x_mark` and `y_mark`. Some models need a setting the defaults do not give; `tests/test_forecast.py` lists them.
+
 ### Develop Your Own Model
 - Add the model file to the folder `./models`. You can follow the `./models/Transformer.py`.
 - Create the corresponding scripts under the folder `./scripts`.

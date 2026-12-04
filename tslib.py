@@ -1,4 +1,4 @@
-"""Use the models without run.py: the command line's defaults and a model by name."""
+"""Use the models without run.py: the command line's defaults, a model by name, a forecast from a window."""
 import importlib
 
 import torch
@@ -23,4 +23,18 @@ def default_args(**overrides):
 def build_model(name, **overrides):
     """build_model('iTransformer', seq_len=96, pred_len=24, enc_in=7): the model `run.py --model iTransformer` trains."""
     args = default_args(model=name, **overrides)
-    return importlib.import_module(f'models.{name}').Model(args).float()
+    model = importlib.import_module(f'models.{name}').Model(args).float()
+    model.args = args  # forecast() reads label_len, pred_len and features from it
+    return model
+
+
+def forecast(model, x, x_mark=None, y_mark=None):
+    """The forecast [B, pred_len, c] of a build_model() model for windows x [B, seq_len, c], called as the experiments do.
+
+    x_mark, y_mark: time features of the window and of the label_len + pred_len steps the decoder sees, or None.
+    """
+    args = model.args
+    horizon = x.new_zeros(len(x), args.pred_len, x.shape[-1])
+    decoder_input = torch.cat([x[:, x.shape[1] - args.label_len:], horizon], dim=1)
+    first = -1 if args.features == 'MS' else 0  # MS: only the target, the last channel
+    return model(x, x_mark, decoder_input, y_mark)[:, -args.pred_len:, first:]

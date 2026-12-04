@@ -8,6 +8,7 @@ newest first. The fork started from upstream `4e938a1` (2026-04-18).
 Tools:
 
 - `tslib.build_model("iTransformer", seq_len=96, pred_len=24, enc_in=7)` returns the model that `run.py --model iTransformer` trains, with the command line's defaults; `tslib.default_args()` returns those defaults. `run.py` keeps its arguments in `build_parser()`.
+- `tslib.forecast(model, x)` returns the forecast for a batch of windows: it builds the decoder input as the experiments do and cuts the output to the horizon. Tested on every forecasting model that neither downloads weights nor reads data.
 
 Speed:
 
