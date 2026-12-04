@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from layers.Embed import time_feature_dim
 
 
 class LayerNorm(nn.Module):
@@ -61,10 +62,7 @@ class Model(nn.Module):
         dropout=configs.dropout
 
         
-        freq_map = {'h': 4, 't': 5, 's': 6,
-                    'm': 1, 'a': 1, 'w': 2, 'd': 3, 'b': 3}
-        
-        self.feature_dim=freq_map[self.freq]
+        self.feature_dim = time_feature_dim(self.freq)
 
 
         flatten_dim = self.seq_len + (self.seq_len + self.pred_len) * self.feature_encode_dim

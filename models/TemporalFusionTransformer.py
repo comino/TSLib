@@ -1,7 +1,7 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from layers.Embed import DataEmbedding, TemporalEmbedding
+from layers.Embed import DataEmbedding, TemporalEmbedding, time_feature_dim
 from torch import Tensor
 from typing import Optional
 from collections import namedtuple
@@ -24,9 +24,7 @@ def get_known_len(embed_type, freq):
         else:
             return 4
     else:
-        freq_map = {'h': 4, 't': 5, 's': 6,
-                    'm': 1, 'a': 1, 'w': 2, 'd': 3, 'b': 3}
-        return freq_map[freq]
+        return time_feature_dim(freq)
 
 
 class TFTTemporalEmbedding(TemporalEmbedding):

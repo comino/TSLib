@@ -94,15 +94,18 @@ class TemporalEmbedding(nn.Module):
         return hour_x + weekday_x + day_x + month_x + minute_x
 
 
+def time_feature_dim(freq):
+    """Number of time features for a --freq; "15min", "3h" or "H" count as "t" and "h"."""
+    freq_map = {'h': 4, 't': 5, 's': 6,
+                'm': 1, 'a': 1, 'w': 2, 'd': 3, 'b': 3}
+    return freq_map[re.sub(r'^\d+', '', freq).lower().replace('min', 't')]
+
+
 class TimeFeatureEmbedding(nn.Module):
     def __init__(self, d_model, embed_type='timeF', freq='h'):
         super(TimeFeatureEmbedding, self).__init__()
 
-        freq_map = {'h': 4, 't': 5, 's': 6,
-                    'm': 1, 'a': 1, 'w': 2, 'd': 3, 'b': 3}
-        # "15min", "3h" or "H" name the same features as "t" and "h"
-        d_inp = freq_map[re.sub(r'^\d+', '', freq).lower().replace('min', 't')]
-        self.embed = nn.Linear(d_inp, d_model, bias=False)
+        self.embed = nn.Linear(time_feature_dim(freq), d_model, bias=False)
 
     def forward(self, x):
         return self.embed(x)
