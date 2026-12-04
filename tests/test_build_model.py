@@ -1,0 +1,40 @@
+"""tslib.build_model gives the model of a run.py call, with the command line's defaults, for every model file."""
+import importlib.util
+from pathlib import Path
+
+import pytest
+import torch
+
+from run import build_parser
+from tslib import build_model, default_args
+
+MODELS = sorted(path.stem for path in (Path(__file__).resolve().parent.parent / "models").glob("*.py") if path.stem != "__init__")
+PRETRAINED = {"Chronos", "Chronos2", "Moirai", "Sundial", "TimeMoE", "TimesFM", "TiRex"}  # building them downloads weights
+READS_DATA = {"Koopa"}  # its constructor loads the training split
+OPTIONAL = {"Mamba": "mamba_ssm", "MambaSingleLayer": "mamba_ssm"}  # package outside the test requirements
+NEEDS = {"ETSformer": dict(d_layers=2),  # as many decoder as encoder layers
+         "Times2D": dict(patch_length=[48, 32, 16, 6, 3])}  # five patch lengths
+
+
+def test_defaults_are_the_command_lines():
+    required = "--task_name long_term_forecast --is_training 1 --model_id test --model Autoformer --data ETTh1".split()
+    command_line, defaults = vars(build_parser().parse_args(required)), vars(default_args())
+    assert defaults.pop("device") == torch.device("cpu") and defaults.pop("use_gpu") is False
+    assert defaults == {key: value for key, value in command_line.items() if key != "use_gpu"}
+
+
+def test_overrides_replace_fields_and_a_typo_is_refused():
+    args = default_args(seq_len=48, num_class=3)
+    assert (args.seq_len, args.num_class, args.pred_len) == (48, 3, 96)
+    with pytest.raises(TypeError, match="seqlen"):
+        default_args(seqlen=48)
+
+
+@pytest.mark.parametrize("name", [name for name in MODELS if name not in PRETRAINED | READS_DATA])
+def test_model_builds_with_the_defaults(name):
+    if name in OPTIONAL and importlib.util.find_spec(OPTIONAL[name]) is None:
+        with pytest.raises(ModuleNotFoundError, match=OPTIONAL[name]):
+            build_model(name)
+        return
+    model = build_model(name, **NEEDS.get(name, {}))
+    assert sum(p.numel() for p in model.parameters()) > 0
