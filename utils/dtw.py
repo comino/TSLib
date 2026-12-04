@@ -133,7 +133,7 @@ def shape_dtw(prototype, sample, return_flag = RETURN_VALUE, slope_constraint="a
         
     cost = np.full((p, s), np.inf)
     for i in range(p):
-        for j in range(max(0, i-window), min(s, i+window)):
+        for j in range(max(0, i-window), min(s, i+window+1)):
             cost[i, j] = np.linalg.norm(sample_pad[j:j+s_feature_len] - prototype_pad[i:i+p_feature_len])
             
     DTW = _cummulative_matrix(cost, slope_constraint=slope_constraint, window=window)
