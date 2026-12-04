@@ -180,6 +180,8 @@ if __name__ == '__main__':
         else:
             args.device = torch.device("cpu")
         print('Using cpu or mps')
+    if args.gpu_type == 'cuda' and not torch.cuda.is_available():
+        args.use_gpu = False  # the experiment would ask for CUDA and crash
 
     if args.use_gpu and args.use_multi_gpu:
         args.devices = args.devices.replace(' ', '')
