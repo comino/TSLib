@@ -5,6 +5,7 @@ from layers.Transformer_EncDec import Encoder, EncoderLayer
 from layers.SelfAttention_Family import AttentionLayer
 from layers.FIS_Interaction import FISInteraction
 from layers.Embed import DataEmbedding_inverted
+from layers.StandardNorm import masked_standardize
 
 
 class Model(nn.Module):
@@ -78,10 +79,7 @@ class Model(nn.Module):
 
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
         # Normalization from Non-stationary Transformer
-        means = x_enc.mean(1, keepdim=True).detach()
-        x_enc = x_enc - means
-        stdev = torch.sqrt(torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5)
-        x_enc /= stdev
+        x_enc, means, stdev = masked_standardize(x_enc, mask)
 
         _, L, N = x_enc.shape
 

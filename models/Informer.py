@@ -51,7 +51,7 @@ class Model(nn.Module):
                 DecoderLayer(
                     AttentionLayer(
                         ProbAttention(True, configs.factor, attention_dropout=configs.dropout, output_attention=False),
-                        configs.d_model, configs.n_heads),
+                        configs.d_model, configs.n_heads, mix=True),  # the authors' default (--mix)
                     AttentionLayer(
                         ProbAttention(False, configs.factor, attention_dropout=configs.dropout, output_attention=False),
                         configs.d_model, configs.n_heads),
@@ -89,6 +89,7 @@ class Model(nn.Module):
         x_enc = x_enc - mean_enc
         std_enc = torch.sqrt(torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5).detach()  # B x 1 x E
         x_enc = x_enc / std_enc
+        x_dec = torch.cat([(x_dec[:, :-self.pred_len] - mean_enc) / std_enc, x_dec[:, -self.pred_len:]], dim=1)
 
         enc_out = self.enc_embedding(x_enc, x_mark_enc)
         dec_out = self.dec_embedding(x_dec, x_mark_dec)

@@ -66,3 +66,13 @@ class Normalize(nn.Module):
         else:
             x = x + self.mean
         return x
+
+
+def masked_standardize(x, mask):
+    """Standardise each series over its observed steps (mask == 1); a masked step becomes 0, the series' mean."""
+    seen = torch.ones_like(x, dtype=torch.bool) if mask is None else mask == 1
+    count = seen.sum(1, keepdim=True).clamp(min=1)
+    means = ((x * seen).sum(1, keepdim=True) / count).detach()
+    x = (x - means) * seen
+    stdev = torch.sqrt((x * x).sum(1, keepdim=True) / count + 1e-5).detach()
+    return x / stdev, means, stdev

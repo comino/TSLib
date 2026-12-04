@@ -4,7 +4,7 @@ import torch.nn.functional as F
 import math
 
 from layers.Embed import PositionalEmbedding
-from layers.StandardNorm import Normalize
+from layers.StandardNorm import Normalize, masked_standardize
 from layers.TimeFilter_layers import TimeFilter_Backbone
 
 
@@ -110,7 +110,7 @@ class Model(nn.Module):
         # x: [B, T, C]
         B, T, C = x.shape
         # Normalization
-        x = self.norm(x, 'norm')
+        x, means, stdev = masked_standardize(x, mask)
         # x: [B, C, T]
         x = x.permute(0, 2, 1).reshape(-1, C * T)  # [B, C*T]
         x = self.patch_embed(x)  # [B, N, D]  N = [C*T / P]
@@ -121,7 +121,7 @@ class Model(nn.Module):
         x = self.head(x.reshape(-1, self.n_vars, self.num_patches, self.dim).flatten(start_dim=-2))  # [B, C, T]
         x = x.permute(0, 2, 1)
         # De-Normalization
-        x = self.norm(x, 'denorm')
+        x = x * stdev + means
 
         return x
 

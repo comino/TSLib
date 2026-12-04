@@ -4,6 +4,7 @@ import torch.nn.functional as F
 import numpy as np
 from scipy import signal
 from scipy import special as ss
+from layers.StandardNorm import masked_standardize
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 
@@ -163,10 +164,7 @@ class Model(nn.Module):
 
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
         # Normalization from Non-stationary Transformer
-        means = x_enc.mean(1, keepdim=True).detach()
-        x_enc = x_enc - means
-        stdev = torch.sqrt(torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5).detach()
-        x_enc /= stdev
+        x_enc, means, stdev = masked_standardize(x_enc, mask)
 
         x_enc = x_enc * self.affine_weight + self.affine_bias
         x_decs = []
