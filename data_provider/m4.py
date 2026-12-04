@@ -23,14 +23,14 @@ from glob import glob
 
 import numpy as np
 import pandas as pd
-import patoolib
-from tqdm import tqdm
 import logging
 import os
 import pathlib
 import sys
 from urllib import request
-from huggingface_hub import hf_hub_download
+from utils.lazy import lazy
+
+hf_hub_download = lazy('huggingface_hub', 'hf_hub_download')
 
 HUGGINGFACE_REPO = "thuml/Time-Series-Library"
 

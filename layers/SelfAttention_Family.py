@@ -3,8 +3,10 @@ import torch.nn as nn
 import numpy as np
 from math import sqrt
 from utils.masking import TriangularCausalMask, ProbMask
-from reformer_pytorch import LSHSelfAttention
+from utils.lazy import lazy
 from einops import rearrange, repeat
+
+LSHSelfAttention = lazy('reformer_pytorch', 'LSHSelfAttention')
 
 
 class DSAttention(nn.Module):
