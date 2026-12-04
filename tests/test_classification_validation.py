@@ -46,6 +46,7 @@ def test_classification_validation(monkeypatch, batch_size, targets, batch_lengt
     # Skip model construction and dataset reads. Exercise the real data provider and validator.
     experiment = Exp_Classification.__new__(Exp_Classification)
     experiment.device = torch.device("cpu")
+    experiment.normalizer = None  # set by __init__ since PR #858
     experiment.model = FixedLogits()
     experiment.args = SimpleNamespace(
         data="UEA", task_name="classification", embed="", freq="h", root_path="",
