@@ -111,13 +111,11 @@ class Exp_Zero_Shot_Forecast(Exp_Basic):
         # dtw calculation
         if self.args.use_dtw:
             dtw_list = []
-            manhattan_distance = lambda x, y: np.abs(x - y)
+            manhattan_distance = lambda x, y: np.abs(x - y).sum()
             for i in range(preds.shape[0]):
-                x = preds[i].reshape(-1, 1)
-                y = trues[i].reshape(-1, 1)
                 if i % 100 == 0:
                     print("calculating dtw iter:", i)
-                d, _, _, _ = accelerated_dtw(x, y, dist=manhattan_distance)
+                d, _, _, _ = accelerated_dtw(preds[i], trues[i], dist=manhattan_distance)  # [pred_len, channels]
                 dtw_list.append(d)
             dtw = np.array(dtw_list).mean()
         else:

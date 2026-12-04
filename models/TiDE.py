@@ -67,18 +67,21 @@ class Model(nn.Module):
 
         flatten_dim = self.seq_len + (self.seq_len + self.pred_len) * self.feature_encode_dim
 
+        def hidden(n):  # n blocks with their own weights; one is drawn even for n = 0, as upstream did: same initial weights
+            return [ResBlock(self.hidden_dim, self.res_hidden, self.hidden_dim, dropout, bias) for _ in range(max(n, 1))][:n]
+
         self.feature_encoder = ResBlock(self.feature_dim, self.res_hidden, self.feature_encode_dim, dropout, bias)
-        self.encoders = nn.Sequential(ResBlock(flatten_dim, self.res_hidden, self.hidden_dim, dropout, bias),*([ ResBlock(self.hidden_dim, self.res_hidden, self.hidden_dim, dropout, bias)]*(self.encoder_num-1)))
+        self.encoders = nn.Sequential(ResBlock(flatten_dim, self.res_hidden, self.hidden_dim, dropout, bias),*hidden(self.encoder_num - 1))
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':
-            self.decoders = nn.Sequential(*([ ResBlock(self.hidden_dim, self.res_hidden, self.hidden_dim, dropout, bias)]*(self.decoder_num-1)),ResBlock(self.hidden_dim, self.res_hidden, self.decode_dim * self.pred_len, dropout, bias))
+            self.decoders = nn.Sequential(*hidden(self.decoder_num - 1),ResBlock(self.hidden_dim, self.res_hidden, self.decode_dim * self.pred_len, dropout, bias))
             self.temporalDecoder = ResBlock(self.decode_dim + self.feature_encode_dim, self.temporalDecoderHidden, 1, dropout, bias)
             self.residual_proj = nn.Linear(self.seq_len, self.pred_len, bias=bias)
         if self.task_name == 'imputation':
-            self.decoders = nn.Sequential(*([ ResBlock(self.hidden_dim, self.res_hidden, self.hidden_dim, dropout, bias)]*(self.decoder_num-1)),ResBlock(self.hidden_dim, self.res_hidden, self.decode_dim * self.seq_len, dropout, bias))
+            self.decoders = nn.Sequential(*hidden(self.decoder_num - 1),ResBlock(self.hidden_dim, self.res_hidden, self.decode_dim * self.seq_len, dropout, bias))
             self.temporalDecoder = ResBlock(self.decode_dim + self.feature_encode_dim, self.temporalDecoderHidden, 1, dropout, bias)
             self.residual_proj = nn.Linear(self.seq_len, self.seq_len, bias=bias)
         if self.task_name == 'anomaly_detection':
-            self.decoders = nn.Sequential(*([ ResBlock(self.hidden_dim, self.res_hidden, self.hidden_dim, dropout, bias)]*(self.decoder_num-1)),ResBlock(self.hidden_dim, self.res_hidden, self.decode_dim * self.seq_len, dropout, bias))
+            self.decoders = nn.Sequential(*hidden(self.decoder_num - 1),ResBlock(self.hidden_dim, self.res_hidden, self.decode_dim * self.seq_len, dropout, bias))
             self.temporalDecoder = ResBlock(self.decode_dim + self.feature_encode_dim, self.temporalDecoderHidden, 1, dropout, bias)
             self.residual_proj = nn.Linear(self.seq_len, self.seq_len, bias=bias)
             

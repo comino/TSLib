@@ -14,10 +14,17 @@
 
 from typing import List
 
+import re
+
 import numpy as np
 import pandas as pd
 from pandas.tseries import offsets
 from pandas.tseries.frequencies import to_offset
+
+
+def base_freq(freq):
+    """'15min', '3h' or 'H' as 't', 'h' and 'h'."""
+    return re.sub(r'^\d+', '', freq).lower().replace('min', 't')
 
 
 class TimeFeature:

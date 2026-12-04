@@ -2,6 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from layers.Embed import DataEmbedding, TemporalEmbedding, time_feature_dim
+from utils.timefeatures import base_freq
 from torch import Tensor
 from typing import Optional
 from collections import namedtuple
@@ -19,7 +20,7 @@ datatype_dict = {'ETTh1': TypePos([], [x for x in range(7)]),
 
 def get_known_len(embed_type, freq):
     if embed_type != 'timeF':
-        if freq == 't':
+        if base_freq(freq) == 't':
             return 5
         else:
             return 4

@@ -6,7 +6,7 @@ import re
 import torch
 from torch.utils.data import Dataset, DataLoader
 from sklearn.preprocessing import StandardScaler
-from utils.timefeatures import time_features
+from utils.timefeatures import base_freq, time_features
 from data_provider.m4 import M4Dataset, M4Meta
 from data_provider.uea import subsample, interpolate_missing, Normalizer
 from utils.lazy import lazy
@@ -67,6 +67,8 @@ class Dataset_ETT_hour(Dataset):
         border1 = border1s[self.set_type]
         border2 = border2s[self.set_type]
 
+        if self.features == 'MS':  # the experiments score the last channel
+            df_raw = df_raw[[c for c in df_raw.columns if c != self.target] + [self.target]]
         if self.features == 'M' or self.features == 'MS':
             cols_data = df_raw.columns[1:]
             df_data = df_raw[cols_data]
@@ -87,7 +89,7 @@ class Dataset_ETT_hour(Dataset):
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
             df_stamp['weekday'] = df_stamp.date.apply(lambda row: row.weekday(), 1)
             df_stamp['hour'] = df_stamp.date.apply(lambda row: row.hour, 1)
-            data_stamp = df_stamp.drop(['date'], 1).values
+            data_stamp = df_stamp.drop(columns=['date']).values
         elif self.timeenc == 1:
             data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0) 
@@ -96,6 +98,7 @@ class Dataset_ETT_hour(Dataset):
         self.data_y = data[border1:border2]
 
         if self.set_type == 0 and self.args.augmentation_ratio > 0:
+            np.random.seed(self.args.seed)  # one draw per training set
             self.data_x, self.data_y, augmentation_tags = run_augmentation_single(self.data_x, self.data_y, self.args)
 
         self.data_stamp = data_stamp
@@ -167,6 +170,8 @@ class Dataset_ETT_minute(Dataset):
         border1 = border1s[self.set_type]
         border2 = border2s[self.set_type]
 
+        if self.features == 'MS':  # the experiments score the last channel
+            df_raw = df_raw[[c for c in df_raw.columns if c != self.target] + [self.target]]
         if self.features == 'M' or self.features == 'MS':
             cols_data = df_raw.columns[1:]
             df_data = df_raw[cols_data]
@@ -189,7 +194,7 @@ class Dataset_ETT_minute(Dataset):
             df_stamp['hour'] = df_stamp.date.apply(lambda row: row.hour, 1)
             df_stamp['minute'] = df_stamp.date.apply(lambda row: row.minute, 1)
             df_stamp['minute'] = df_stamp.minute.map(lambda x: x // 15)
-            data_stamp = df_stamp.drop(['date'], 1).values
+            data_stamp = df_stamp.drop(columns=['date']).values
         elif self.timeenc == 1:
             data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0)
@@ -198,6 +203,7 @@ class Dataset_ETT_minute(Dataset):
         self.data_y = data[border1:border2]
 
         if self.set_type == 0 and self.args.augmentation_ratio > 0:
+            np.random.seed(self.args.seed)  # one draw per training set
             self.data_x, self.data_y, augmentation_tags = run_augmentation_single(self.data_x, self.data_y, self.args)
 
         self.data_stamp = data_stamp
@@ -299,7 +305,9 @@ class Dataset_Custom(Dataset):
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
             df_stamp['weekday'] = df_stamp.date.apply(lambda row: row.weekday(), 1)
             df_stamp['hour'] = df_stamp.date.apply(lambda row: row.hour, 1)
-            data_stamp = df_stamp.drop(['date'], 1).values
+            if base_freq(self.freq) == 't':
+                df_stamp['minute'] = df_stamp.date.apply(lambda row: row.minute // 15, 1)
+            data_stamp = df_stamp.drop(columns=['date']).values
         elif self.timeenc == 1:
             data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0)
@@ -308,6 +316,7 @@ class Dataset_Custom(Dataset):
         self.data_y = data[border1:border2]
 
         if self.set_type == 0 and self.args.augmentation_ratio > 0:
+            np.random.seed(self.args.seed)  # one draw per training set
             self.data_x, self.data_y, augmentation_tags = run_augmentation_single(self.data_x, self.data_y, self.args)
 
         self.data_stamp = data_stamp
@@ -737,10 +746,11 @@ class UEAloader(Dataset):
     """
 
     def __init__(self, args, root_path, file_list=None, limit_size=None, flag=None,
-                 normalizer=None):
+                 normalizer=None, class_names=None):
         self.args = args
         self.root_path = root_path
         self.flag = flag
+        self.class_names = class_names  # the training split's, so a class has one index in both splits
         self.all_df, self.labels_df = self.load_all(root_path, file_list=file_list, flag=flag)
         self.all_IDs = self.all_df.index.unique()  # all sample IDs (integer indices 0 ... num_samples-1)
 
@@ -790,7 +800,9 @@ class UEAloader(Dataset):
     def load_single(self, filepath):
         df, labels = load_from_tsfile_to_dataframe(filepath, return_separate_X_and_y=True,
                                                              replace_missing_vals_with='NaN')
-        labels = pd.Series(labels, dtype="category")
+        labels = pd.Series(pd.Categorical(labels, categories=self.class_names))  # None: this file's own classes
+        if labels.isna().any():
+            raise ValueError(f'{filepath} has a class the training split lacks')
         self.class_names = labels.cat.categories
         labels_df = pd.DataFrame(labels.cat.codes,
                                  dtype=np.int8)  # int8-32 gives an error when using nn.CrossEntropyLoss

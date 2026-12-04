@@ -1,0 +1,121 @@
+"""Bug hunt, models Autoformer to MultiPatchFormer: each test states a requirement from outside the code."""
+import math
+
+import numpy as np
+import pytest
+import torch
+
+from tslib import build_model, forecast
+from tests.known import known_deviation
+
+SMALL = dict(seq_len=96, label_len=48, pred_len=24, enc_in=3, dec_in=3, c_out=3, d_model=32, d_ff=32, n_heads=2)
+IMPUTATION = {**SMALL, "task_name": "imputation", "label_len": 0, "pred_len": 0}
+
+
+@known_deviation("Informer short-term forecast feeds its decoder the un-normalised window")
+def test_informer_short_term_forecast_shifts_with_the_window():
+    # Informer.short_forecast normalises each window by its mean and std and de-normalises the output (as the
+    # Non-stationary Transformer does): a window moved by a constant must move the forecast by that constant.
+    torch.manual_seed(0)
+    model = build_model("Informer", task_name="short_term_forecast", seq_len=24, label_len=12, pred_len=12,
+                        enc_in=1, dec_in=1, c_out=1, d_model=32, d_ff=32, n_heads=2).eval()
+    x = torch.randn(4, 24, 1)
+
+    def run(window, decoder_window):  # exp_short_term_forecasting: model(batch_x, None, dec_inp, None)
+        decoder_input = torch.cat([decoder_window[:, -12:], torch.zeros(4, 12, 1)], dim=1)
+        torch.manual_seed(1)  # ProbSparse attention samples its keys at random
+        with torch.no_grad():
+            return model(window, None, decoder_input, None)
+
+    torch.testing.assert_close(run(x + 100.0, x + 100.0), run(x, x) + 100.0, atol=1e-2, rtol=0)
+
+
+@known_deviation("ETSformer level does not accumulate the growth, as in the authors' code")
+def test_etsformer_level_smooths_the_growth_over_time():
+    # ETSformer paper, level equation: E_t = a (x_t - s_t) + (1 - a) (E_{t-1} + b_{t-1}), with v0 before the first step.
+    from layers.ETSformer_EncDec import ExponentialSmoothing
+    torch.manual_seed(0)
+    smoothing = ExponentialSmoothing(1, 2, dropout=0.0, aux=True).eval()  # as LevelLayer builds it: one head per channel
+    steps = 6
+    deseasoned, growth = torch.randn(1, steps, 2, 1), torch.randn(1, steps, 2, 1)
+    keep = smoothing.weight  # 1 - a, per head
+
+    def by_recursion(growth):
+        level, levels = smoothing.v0[0, 0], []
+        for t in range(steps):
+            level = (1 - keep) * deseasoned[0, t] + keep * (level + growth[0, t])
+            levels.append(level)
+        return torch.stack(levels)[None]
+
+    with torch.no_grad():
+        torch.testing.assert_close(smoothing(deseasoned), by_recursion(torch.zeros_like(growth)), atol=1e-5, rtol=0)  # holds
+        torch.testing.assert_close(smoothing(deseasoned, aux_values=growth), by_recursion(growth), atol=1e-5, rtol=0)
+
+
+def test_frets_channel_independence_0_lets_channels_see_each_other():
+    # run.py --channel_independence: "0: channel dependence 1: channel independence for FreTS model"
+    # (0 switches on the paper's frequency channel learner).
+    torch.manual_seed(0)
+    model = build_model("FreTS", **SMALL, channel_independence=0).eval()
+    x = 5 * torch.randn(2, 96, 3)
+    other = x.clone()
+    other[:, :, 1:] = 5 * torch.randn(2, 96, 2)
+    with torch.no_grad():
+        moved = (forecast(model, other) - forecast(model, x))[:, :, 0].abs().max().item()
+    assert moved > 1e-5, "the forecast of channel 0 ignores channels 1 and 2"
+
+
+@known_deviation("FreTS frequency MLP uses only the diagonal of its weight, as in the authors' code")
+def test_frets_frequency_mlp_multiplies_by_the_weight_matrix():
+    # FreTS paper, frequency-domain MLP: Y = ReLU(X W + B) with a complex d x d weight matrix W = r + j i.
+    model = build_model("FreTS", **SMALL).eval()
+    d = model.embed_size
+    x = torch.zeros(1, 1, 2, d, dtype=torch.cfloat)
+    x[..., 0] = 1.0  # only feature 0 is set
+    weight = torch.zeros(d, d)
+    weight[0, 1] = weight[1, 0] = 1.0  # W connects features 0 and 1
+    with torch.no_grad():
+        y = model.FreMLP(1, 1, 2, x, weight, torch.zeros(d, d), torch.zeros(d), torch.zeros(d))
+    assert y.real[0, 0, 0, 1].item() == pytest.approx(1.0, abs=0.02)  # 1, less the model's sparsity threshold of 0.01
+
+
+@known_deviation("imputation normalises over the masked zeros")
+@pytest.mark.parametrize("name", ["iTransformer", "FISformer", "FiLM", "MSGNet"])
+def test_imputation_shifts_with_the_observed_values(name):
+    # These models normalise each window by its mean and std and de-normalise the output. A masked step has no value
+    # (exp_imputation fills it with 0 and passes the mask), so moving the observed values by a constant must move the
+    # imputation by it; TimesNet and PatchTST take mean and std over the observed steps and pass this test.
+    torch.manual_seed(0)
+    model = build_model(name, **IMPUTATION).eval()
+    x = torch.randn(2, 96, 3)
+    mask = (torch.rand(2, 96, 3) > 0.25).float()  # 1: observed
+
+    def impute(series):
+        with torch.no_grad():
+            return model(series.masked_fill(mask == 0, 0), None, None, None, mask)
+
+    torch.testing.assert_close(impute(x + 10.0), impute(x) + 10.0, atol=1e-2, rtol=0)
+
+
+def test_fedformer_state_dict_carries_the_selected_frequency_modes():
+    # A loaded checkpoint must forecast as the saved model did; FEDformer's randomly selected modes are part of the model.
+    np.random.seed(0)
+    saved = build_model("FEDformer", **SMALL).eval()
+    np.random.seed(1)
+    loaded = build_model("FEDformer", **SMALL).eval()
+    loaded.load_state_dict(saved.state_dict())
+    torch.manual_seed(0)
+    x = torch.randn(2, 96, 3)
+    with torch.no_grad():
+        torch.testing.assert_close(forecast(loaded, x), forecast(saved, x), atol=1e-5, rtol=0)
+
+
+@known_deviation("LMSAutoTSF low-pass filter passes all negative frequencies, as in the authors' code")
+def test_lmsautotsf_low_pass_filter_damps_the_fastest_oscillation():
+    # A low-pass filter damps what lies above its cutoff. LMS-AutoTSF: mask = sigmoid(-(f - cutoff) * steepness), f the frequency.
+    from models.LMSAutoTSF import Model
+    n, cutoff, steepness = 96, torch.tensor([0.2]), torch.tensor([10.0])  # the model's initial values
+    fastest = torch.tensor([1.0, -1.0]).repeat(n // 2).reshape(1, n, 1)  # period 2: frequency 0.5
+    low = torch.fft.ifft(Model.low_pass_filter(None, torch.fft.fft(fastest, dim=1), n, cutoff, steepness), dim=1).real
+    gain = (low.norm() / fastest.norm()).item()
+    assert gain == pytest.approx(1 / (1 + math.exp((0.5 - 0.2) * 10)), abs=1e-3)

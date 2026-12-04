@@ -15,7 +15,7 @@ warnings.filterwarnings('ignore')
 
 class Exp_Classification(Exp_Basic):
     def __init__(self, args):
-        self.normalizer = None
+        self.normalizer = self.class_names = None
         super(Exp_Classification, self).__init__(args)
 
     def _build_model(self):
@@ -38,9 +38,10 @@ class Exp_Classification(Exp_Basic):
             self.args,
             flag,
             normalizer=None if is_train else self.normalizer,
+            class_names=None if is_train else self.class_names,
         )
         if is_train:
-            self.normalizer = data_set.normalizer
+            self.normalizer, self.class_names = data_set.normalizer, data_set.class_names
         return data_set, data_loader
 
     def _select_optimizer(self):

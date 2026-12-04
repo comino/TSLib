@@ -102,7 +102,7 @@ class Model(nn.Module):
         x = self.tokenEmb(x_enc)
         bias = x
         # [B, N, T, D]
-        if self.channel_independence == '0':
+        if self.channel_independence == 0:
             x = self.MLP_channel(x, B, N, T)
         # [B, N, T, D]
         x = self.MLP_temporal(x, B, N, T)

@@ -279,7 +279,7 @@ class Model(nn.Module):
                                        wavelet_name=wavelet,
                                        level=level,
                                        batch_size=self.args.batch_size,
-                                       channel=self.args.c_out,
+                                       channel=self.args.enc_in,
                                        d_model=self.args.d_model,
                                        dropout=self.args.dropout,
                                        embedding_dropout=self.args.dropout,
@@ -302,8 +302,8 @@ class Model(nn.Module):
         pred = pred[:, :, -self.args.c_out:]
 
         # De-Normalization
-        dec_out = pred * (stdev[:, 0].unsqueeze(1).repeat(1, self.args.pred_len, 1))
-        dec_out = dec_out + (means[:, 0].unsqueeze(1).repeat(1, self.args.pred_len, 1))
+        dec_out = pred * (stdev[:, 0, -self.args.c_out:].unsqueeze(1).repeat(1, self.args.pred_len, 1))
+        dec_out = dec_out + (means[:, 0, -self.args.c_out:].unsqueeze(1).repeat(1, self.args.pred_len, 1))
         return dec_out
 
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):

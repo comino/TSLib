@@ -31,7 +31,7 @@ def permutation(x, max_segments=5, seg_mode="equal"):
                 splits = np.split(orig_steps, split_points)
             else:
                 splits = np.array_split(orig_steps, num_segs[i])
-            warp = np.concatenate(np.random.permutation(splits)).ravel()
+            warp = np.concatenate([splits[k] for k in np.random.permutation(len(splits))]).ravel()
             # ? Question: What is the point of making segments?
             # for i in range(len(splits)):
             #     permute = np.random.permutation(splits[i])
@@ -120,7 +120,7 @@ def spawner(x, labels, sigma=0.05, verbose=0):
         # guarentees that same one isnt selected
         choices = np.delete(np.arange(x.shape[0]), i)
         # remove ones of different classes
-        choices = np.where(l[choices] == l[i])[0]
+        choices = choices[l[choices] == l[i]]
         if choices.size > 0:     
             random_sample = x[np.random.choice(choices)]
             # SPAWNER splits the path into two randomly
@@ -223,7 +223,7 @@ def random_guided_warp(x, labels, slope_constraint="symmetric", use_window=True,
         # guarentees that same one isnt selected
         choices = np.delete(np.arange(x.shape[0]), i)
         # remove ones of different classes
-        choices = np.where(l[choices] == l[i])[0]
+        choices = choices[l[choices] == l[i]]
         if choices.size > 0:        
             # pick random intra-class pattern
             random_prototype = x[np.random.choice(choices)]
@@ -271,8 +271,8 @@ def discriminative_guided_warp(x, labels, batch_size=6, slope_constraint="symmet
         choices = np.delete(np.arange(x.shape[0]), i)
         
         # remove ones of different classes
-        positive = np.where(l[choices] == l[i])[0]
-        negative = np.where(l[choices] != l[i])[0]
+        positive = choices[l[choices] == l[i]]
+        negative = choices[l[choices] != l[i]]
         
         if positive.size > 0 and negative.size > 0:
             pos_k = min(positive.size, positive_batch)
@@ -348,7 +348,6 @@ def run_augmentation(x, y, args):
 
 def run_augmentation_single(x, y, args):
     # print("Augmenting %s"%args.data)
-    np.random.seed(args.seed)
 
     x_aug = x
     y_aug = y

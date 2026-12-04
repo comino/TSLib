@@ -1,9 +1,9 @@
-import re
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.nn.utils import weight_norm
 import math
+from utils.timefeatures import base_freq
 
 
 class PositionalEmbedding(nn.Module):
@@ -75,7 +75,7 @@ class TemporalEmbedding(nn.Module):
         month_size = 13
 
         Embed = FixedEmbedding if embed_type == 'fixed' else nn.Embedding
-        if freq == 't':
+        if base_freq(freq) == 't':
             self.minute_embed = Embed(minute_size, d_model)
         self.hour_embed = Embed(hour_size, d_model)
         self.weekday_embed = Embed(weekday_size, d_model)
@@ -98,7 +98,8 @@ def time_feature_dim(freq):
     """Number of time features for a --freq; "15min", "3h" or "H" count as "t" and "h"."""
     freq_map = {'h': 4, 't': 5, 's': 6,
                 'm': 1, 'a': 1, 'w': 2, 'd': 3, 'b': 3}
-    return freq_map[re.sub(r'^\d+', '', freq).lower().replace('min', 't')]
+    return freq_map[base_freq(freq)]
+
 
 
 class TimeFeatureEmbedding(nn.Module):
