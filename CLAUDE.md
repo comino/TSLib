@@ -1,6 +1,6 @@
 # TSLib (comino/TSLib)
 
-A public fork of thuml/Time-Series-Library that takes in open upstream pull requests and bug fixes. Everything here is public: no private paths, names or data in code, commits or pull requests.
+A public fork of thuml/Time-Series-Library that takes in open upstream pull requests and bug fixes. Everything here is public: no private paths or data in code, commits or pull requests.
 
 ## Release path
 Branch → pull request on **comino/TSLib** → CI green → merge to `main`. There is no deployment; `main` is the release. Nothing is posted to thuml/Time-Series-Library: in a fork `gh pr create` targets the parent, so pass `-R comino/TSLib`.
@@ -11,7 +11,7 @@ Taking in an upstream pull request: fetch it (`git fetch upstream pull/<n>/head:
 `main` on GitHub; `CHANGELOG.md` lists what differs from upstream.
 
 ## Required gates
-The `tests` workflow (`.github/workflows/tests.yml`); run its three lines locally for the same result. Every fix comes with a test that is red without it.
+The `tests` workflow (`.github/workflows/tests.yml`); run its three lines locally for the same result. Every change of behaviour comes with a test that is red without it.
 
 ## Exercise path
 The tests build their inputs in memory or in a temp folder; none downloads a dataset or trains a model.
