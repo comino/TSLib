@@ -9,9 +9,9 @@ import torch
 from torch import nn
 
 ROOT = Path(__file__).resolve().parent.parent
-CONFIG = dict(task_name="long_term_forecast", features="M", seq_len=48, label_len=24, pred_len=24, enc_in=4, dec_in=4,
+CONFIG = dict(task_name="long_term_forecast", features="M", seq_len=48, label_len=48, pred_len=24, enc_in=4, dec_in=4,
               c_out=4, d_model=16, d_ff=32, n_heads=2, e_layers=1, d_layers=1, factor=1, dropout=0.0, embed="timeF",
-              freq="h", activation="gelu", moving_avg=25, patch_len=16, use_norm=1)
+              freq="h", activation="gelu", moving_avg=25, patch_len=16, use_norm=1, conv_kernel=[12, 16])
 
 
 def pointwise():  # imported in the test body, so a missing class is a failure and not a collection error
@@ -36,15 +36,16 @@ def test_anything_but_a_plain_kernel_1_convolution_is_refused(kwargs):
         pointwise()(4, 8, **kwargs)
 
 
-@pytest.mark.parametrize("name", ["Transformer", "iTransformer", "Autoformer", "TimeXer"])
+@pytest.mark.parametrize("name", ["Transformer", "iTransformer", "Autoformer", "TimeXer", "MICN"])
 def test_model_forecasts_the_same_as_with_the_convolution(name, monkeypatch):
     torch.manual_seed(0)
     model = importlib.import_module(f"models.{name}").Model(SimpleNamespace(**CONFIG)).eval()
     assert any(isinstance(m, pointwise()) for m in model.modules())
     x, marks = torch.randn(2, 48, 4), torch.randn(2, 48, 4)
-    fast = model(x, marks, x, marks)
+    dec, dec_marks = torch.randn(2, 72, 4), torch.randn(2, 72, 4)  # label_len + pred_len
+    fast = model(x, marks, dec, dec_marks)
     monkeypatch.setattr(pointwise(), "forward", nn.Conv1d.forward)  # the same modules and weights, as a convolution
-    torch.testing.assert_close(fast, model(x, marks, x, marks), atol=1e-5, rtol=1e-5)
+    torch.testing.assert_close(fast, model(x, marks, dec, dec_marks), atol=1e-5, rtol=1e-5)
 
 
 def test_no_plain_kernel_1_convolution_is_left():

@@ -65,7 +65,7 @@ class PointwiseConv1d(nn.Conv1d):
     """A kernel-1 Conv1d applied as a linear map over the channel axis.
 
     Same weights, parameter names and output as a kernel-1 nn.Conv1d, so checkpoints stay valid.
-    On Apple Silicon the convolution is 40 to 110 times slower per call than this, on x86 Linux 1.1 to 1.6 times.
+    On Apple Silicon CPUs a training step is 3 to 7 times faster with it, on x86 Linux 1.0 to 1.4 times.
     """
 
     def __init__(self, in_channels, out_channels, kernel_size=1, **kwargs):
