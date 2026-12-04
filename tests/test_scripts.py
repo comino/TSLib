@@ -18,7 +18,8 @@ def test_scripts_pass_only_arguments_run_py_knows():
         for line in script.read_text().replace("\\\n", " ").splitlines():
             if "run.py" in line:
                 commands += 1
-                flags = sorted({flag for flag in re.findall(r"\s(--\w+)", line) if not known(flag)})
+                arguments = line.split("run.py", 1)[1]  # one dash counts too: argparse knows no such option here
+                flags = sorted({flag for flag in re.findall(r"\s(--?[A-Za-z_]\w*)", arguments) if not known(flag)})
                 if flags:
                     unknown[str(script.relative_to(SCRIPTS))] = flags
     assert commands > 1000  # the scan found the commands
