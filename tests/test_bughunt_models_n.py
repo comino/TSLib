@@ -52,7 +52,6 @@ def test_timemixer_conv_downsampling_is_deterministic_in_eval():
         torch.testing.assert_close(forecast(model, x), forecast(model, x))
 
 
-@known_deviation("Pyraformer loses the time features and --dropout")
 def test_pyraformer_forecast_reads_the_time_features():
     # --embed timeF, the default ("time features encoding"): the time features reach the forecast.
     model = build("Pyraformer")
@@ -77,7 +76,6 @@ def test_tide_layers_have_their_own_weights(stack, layers, task, horizon):
     assert sum(p.numel() for p in getattr(model, stack).parameters()) == expected
 
 
-@known_deviation("SCINet ignores --dropout")
 def test_scinet_applies_the_dropout_argument():
     # --dropout: the SCI blocks drop out between their two convolutions (paper, figure 2; SCIBlock takes dropout).
     model = build("SCINet", dropout=0.5)

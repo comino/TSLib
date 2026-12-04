@@ -5,7 +5,6 @@ import pytest
 
 from data_provider.data_factory import data_provider
 from tslib import default_args
-from tests.known import known_deviation
 
 ETT_ROWS = {'ETTh1': 20 * 30 * 24, 'ETTm1': 20 * 30 * 24 * 4, 'custom': 200}
 ETT_TRAIN = {'ETTh1': 12 * 30 * 24, 'ETTm1': 12 * 30 * 24 * 4}
@@ -43,7 +42,6 @@ def m4_args(root):  # the window sizes Exp_Short_Term_Forecast sets for Yearly: 
                         seq_len=12, label_len=6, pred_len=6, num_workers=0)
 
 
-@known_deviation("M4 training targets are shifted for short series")
 def test_m4_training_target_is_what_follows_the_input_window(tmp_path):
     # Forecast step j is the value j steps after the last input (N-BEATS sampling; the loss reads batch_y[:, -pred_len:]).
     series = np.arange(1.0, 14.0)  # 13 points, the shortest M4 yearly series; value = position + 1
@@ -57,6 +55,8 @@ def test_m4_training_target_is_what_follows_the_input_window(tmp_path):
         expected = np.pad(future, (0, 6 - len(future)))
         target = outsample[-6:, 0].tolist()
         assert target == expected.tolist(), f'input ends at {cut}, target {target}, the series goes on {expected.tolist()}'
+        # the decoder's start tokens (exp_short_term_forecasting: batch_y[:, :label_len]) are the last inputs
+        assert outsample[:6, 0].tolist() == insample[-6:, 0].tolist(), f'input ends at {cut}'
 
 
 # --- ETT, custom ----------------------------------------------------------------------------------------------------
@@ -99,7 +99,6 @@ def uea_args(root, name, **overrides):
                         num_workers=0, **overrides)
 
 
-@known_deviation("EthanolConcentration scales by the deviation across channels")
 def test_ethanol_instance_norm_standardises_each_channel_over_time(tmp_path):
     # UEAloader.instance_norm removes each channel's mean over time, so its scale is that channel's deviation over time.
     root = tmp_path / 'EthanolConcentration'
