@@ -151,8 +151,9 @@ def test_dtw_of_a_multivariate_forecast_warps_time_not_channels(monkeypatch, tmp
     assert dtw == pytest.approx(10)
 
 
-def test_no_experiment_loads_from_a_fixed_checkpoint_folder():
+def test_every_experiment_loads_its_checkpoint_from_checkpoints():
     # run.py --checkpoints: "location of model checkpoints", for every experiment that loads one
-    sources = {path.name: path.read_text() for path in (RUN.parent / "exp").glob("exp_*.py")}
-    assert len(sources) == 7
-    assert not [name for name, source in sources.items() if "'./checkpoints/'" in source or '"./checkpoints/"' in source]
+    loads = [line.strip() for path in (RUN.parent / "exp").glob("exp_*.py") for line in path.read_text().splitlines()
+             if "torch.load(" in line]
+    assert len(loads) == 10  # five experiments: after training, and with --is_training 0
+    assert not [line for line in loads if "best_model_path" not in line and "self.args.checkpoints, setting" not in line]
