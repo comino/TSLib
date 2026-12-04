@@ -85,7 +85,7 @@ class Normalizer(object):
         if self.norm_type == "standardization":
             if self.mean is None:
                 self.mean = df.mean()
-                self.std = df.std()
+                self.std = df.std().replace(0, 1.0)  # a constant feature keeps its offset, not 1/eps
             return (df - self.mean) / (self.std + np.finfo(float).eps)
 
         elif self.norm_type == "minmax":

@@ -15,6 +15,7 @@ Not taken: PPDformer ([#691](https://github.com/thuml/Time-Series-Library/pull/6
 
 Fixes found while taking the models in:
 
+- Classification: a feature that is constant in the training split no longer blows up in the test split (it was divided by machine epsilon once the test split used the training statistics).
 - `run.py` finds the models when started from another directory than the repository root.
 - `run.py` falls back to the CPU when CUDA is not there; before, it crashed unless `--no_use_gpu` was passed.
 
