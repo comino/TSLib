@@ -17,10 +17,10 @@ class DFT_series_decomp(nn.Module):
 
     def forward(self, x):
         xf = torch.fft.rfft(x, dim=1)
+        xf[:, 0] = 0  # the mean belongs to the trend
         freq = abs(xf)
-        freq[0] = 0
-        top_k_freq, top_list = torch.topk(freq, k=self.top_k)
-        xf[freq <= top_k_freq.min()] = 0
+        kth = torch.topk(freq, self.top_k, dim=1).values[:, -1:]  # per series
+        xf[freq < kth] = 0
         x_season = torch.fft.irfft(xf, dim=1)
         x_trend = x - x_season
         return x_season, x_trend
@@ -184,6 +184,19 @@ class PastDecomposableMixing(nn.Module):
         return out_list
 
 
+def down_pool(configs):
+    """The layer of --down_sampling_method, built once so a conv is trained and saved; None without a method."""
+    method, window = configs.down_sampling_method, configs.down_sampling_window
+    if method == 'max':
+        return nn.MaxPool1d(window, return_indices=False)
+    if method == 'avg':
+        return nn.AvgPool1d(window)
+    if method == 'conv':
+        padding = 1 if torch.__version__ >= '1.5.0' else 2
+        return nn.Conv1d(configs.enc_in, configs.enc_in, kernel_size=3, padding=padding, stride=window,
+                         padding_mode='circular', bias=False)
+
+
 class Model(nn.Module):
 
     def __init__(self, configs):
@@ -195,6 +208,7 @@ class Model(nn.Module):
         self.pred_len = configs.pred_len
         self.down_sampling_window = configs.down_sampling_window
         self.channel_independence = configs.channel_independence
+        self.down_pool = down_pool(configs)
         self.pdm_blocks = nn.ModuleList([PastDecomposableMixing(configs)
                                          for _ in range(configs.e_layers)])
 
@@ -287,18 +301,8 @@ class Model(nn.Module):
             return (out1_list, out2_list)
 
     def __multi_scale_process_inputs(self, x_enc, x_mark_enc):
-        if self.configs.down_sampling_method == 'max':
-            down_pool = torch.nn.MaxPool1d(self.configs.down_sampling_window, return_indices=False)
-        elif self.configs.down_sampling_method == 'avg':
-            down_pool = torch.nn.AvgPool1d(self.configs.down_sampling_window)
-        elif self.configs.down_sampling_method == 'conv':
-            padding = 1 if torch.__version__ >= '1.5.0' else 2
-            down_pool = nn.Conv1d(in_channels=self.configs.enc_in, out_channels=self.configs.enc_in,
-                                  kernel_size=3, padding=padding,
-                                  stride=self.configs.down_sampling_window,
-                                  padding_mode='circular',
-                                  bias=False)
-        else:
+        down_pool = self.down_pool
+        if down_pool is None:
             return x_enc, x_mark_enc
         # B,T,C -> B,C,T
         x_enc = x_enc.permute(0, 2, 1)

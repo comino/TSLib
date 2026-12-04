@@ -24,8 +24,19 @@ def get_frequency_modes(seq_len, modes=64, mode_select_method='random'):
     return index
 
 
+class SavedModes(nn.Module):
+    """Keeps the selected frequency modes in the state dict; a checkpoint from before loads with the model's own."""
+
+    def _load_from_state_dict(self, state_dict, prefix, *args, **kwargs):
+        for name, modes in self.named_buffers(recurse=False):
+            state_dict.setdefault(prefix + name, modes)
+        super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
+
+
 # ########## fourier layer #############
-class FourierBlock(nn.Module):
+class FourierBlock(SavedModes):
+    index = property(lambda self: self.modes.tolist())
+
     def __init__(self, in_channels, out_channels, n_heads, seq_len, modes=0, mode_select_method='random'):
         super(FourierBlock, self).__init__()
         print('fourier enhanced block used!')
@@ -34,7 +45,7 @@ class FourierBlock(nn.Module):
         it does FFT, linear transform, and Inverse FFT.    
         """
         # get modes on frequency domain
-        self.index = get_frequency_modes(seq_len, modes=modes, mode_select_method=mode_select_method)
+        self.register_buffer('modes', torch.tensor(get_frequency_modes(seq_len, modes=modes, mode_select_method=mode_select_method)))
         print('modes={}, index={}'.format(modes, self.index))
 
         self.n_heads = n_heads
@@ -80,7 +91,10 @@ class FourierBlock(nn.Module):
         return (x, None)
 
 # ########## Fourier Cross Former ####################
-class FourierCrossAttention(nn.Module):
+class FourierCrossAttention(SavedModes):
+    index_q = property(lambda self: self.modes_q.tolist())
+    index_kv = property(lambda self: self.modes_kv.tolist())
+
     def __init__(self, in_channels, out_channels, seq_len_q, seq_len_kv, modes=64, mode_select_method='random',
                  activation='tanh', policy=0, num_heads=8):
         super(FourierCrossAttention, self).__init__()
@@ -92,8 +106,8 @@ class FourierCrossAttention(nn.Module):
         self.in_channels = in_channels
         self.out_channels = out_channels
         # get modes for queries and keys (& values) on frequency domain
-        self.index_q = get_frequency_modes(seq_len_q, modes=modes, mode_select_method=mode_select_method)
-        self.index_kv = get_frequency_modes(seq_len_kv, modes=modes, mode_select_method=mode_select_method)
+        self.register_buffer('modes_q', torch.tensor(get_frequency_modes(seq_len_q, modes=modes, mode_select_method=mode_select_method)))
+        self.register_buffer('modes_kv', torch.tensor(get_frequency_modes(seq_len_kv, modes=modes, mode_select_method=mode_select_method)))
 
         print('modes_q={}, index_q={}'.format(len(self.index_q), self.index_q))
         print('modes_kv={}, index_kv={}'.format(len(self.index_kv), self.index_kv))
