@@ -5,6 +5,10 @@ newest first. The fork started from upstream `4e938a1` (2026-04-18).
 
 ## Unreleased
 
+Tools:
+
+- `tslib.build_model("iTransformer", seq_len=96, pred_len=24, enc_in=7)` returns the model that `run.py --model iTransformer` trains, with the command line's defaults; `tslib.default_args()` returns those defaults. `run.py` keeps its arguments in `build_parser()`.
+
 Speed:
 
 - Kernel-1 convolutions run as linear maps (`PointwiseConv1d`, 21 places: the feed-forward layers of the Transformer and Autoformer families, TimeXer, MSGNet, MICN, SCINet, Times2D, KANAD, MultiPatchFormer). Same weights and parameter names, so checkpoints stay valid; outputs differ in the last bits (1e-7), and a run with the same seed draws the same dropout masks. Training step on CPU, median of 15 (`benchmarks/pointwise_conv.py`: batch 32, window 96, `d_model` 128, torch 2.5.1), times faster:
