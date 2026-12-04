@@ -39,7 +39,7 @@ Bugs found by a hunt for failing tests (six hunters wrote tests against the help
 
 Fixed where TSLib's own code was wrong, measured against the authors' code or a sibling model in this library. Each **changes results** of the model or dataset it names; how far a benchmark number moves is not measured:
 
-- Pyraformer: the encoder passed `--dropout` as the embedding type, so the time features were lost and `--freq` and `--dropout` did not reach the embedding. Checkpoints written with the default `--embed timeF` do not load: the embedding has other weights.
+- Pyraformer: the encoder passed `--dropout` as the embedding type, so the time features were lost and `--freq` and `--dropout` did not reach the embedding. Checkpoints written before load only with `--embed learned` and a `--freq` that is not minute-based; with any other setting the embedding has other weights.
 - Informer: ProbSparse attention returned its axes in another order than its caller reads. The authors' code returns the caller's order and interleaves the heads only in the decoder's self-attention (`mix`), which is kept. Every Informer run with more than one head changes.
 - Informer: the distilling layer halves the sequence (48 steps from 96, was 49), as the authors' code does.
 - Informer on M4: the decoder's start tokens are normalised like the encoder's window; they were left on the raw scale.
