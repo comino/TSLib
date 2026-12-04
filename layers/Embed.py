@@ -1,9 +1,9 @@
-import re
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.nn.utils import weight_norm
 import math
+from utils.timefeatures import base_freq
 
 
 class PositionalEmbedding(nn.Module):
@@ -100,9 +100,6 @@ def time_feature_dim(freq):
                 'm': 1, 'a': 1, 'w': 2, 'd': 3, 'b': 3}
     return freq_map[base_freq(freq)]
 
-
-def base_freq(freq):
-    return re.sub(r'^\d+', '', freq).lower().replace('min', 't')
 
 
 class TimeFeatureEmbedding(nn.Module):

@@ -8,7 +8,7 @@ newest first. The fork started from upstream `4e938a1` (2026-04-18).
 Tools:
 
 - `tslib.build_model("iTransformer", seq_len=96, pred_len=24, enc_in=7)` returns the model that `run.py --model iTransformer` trains, with the command line's defaults; `tslib.default_args()` returns those defaults. `run.py` keeps its arguments in `build_parser()`.
-- `tslib.forecast(model, x)` returns the forecast for a batch of windows: it builds the decoder input as the experiments do and cuts the output to the horizon. Tested on 34 forecasting models: all but those that download weights, Koopa (reads data when built) and Mamba (needs `mamba_ssm`).
+- `tslib.forecast(model, x)` returns the forecast for a batch of windows: it builds the decoder input as the experiments do and cuts the output to the horizon. Tested on 33 forecasting models: all but those that download weights, Koopa (reads data when built) and Mamba (needs `mamba_ssm`).
 - Light core: `requirements-core.txt` (numpy, pandas, scikit-learn, scipy, einops, plus PyTorch) is enough to build the models, forecast and load local files. reformer-pytorch, matplotlib, sktime, datasets and huggingface_hub are imported when used; unused imports of matplotlib, patool and tqdm are gone. Before, every attention model needed reformer-pytorch and every data loader sktime and the Hugging Face packages.
 
 Speed:
@@ -24,22 +24,22 @@ Speed:
 
   The gain is on Apple Silicon; on x86 Linux it is within the noise. Not measured on a GPU.
 
-Bugs found by a hunt for failing tests (six hunters wrote tests against the help texts, the papers and the authors' code; three verifiers tried to refute each finding). Each fix has a test that fails without it. Initial weights, forecasts, gradients and loader output of the 34 forecasting models are bit-equal to before; the one fix that changes results is marked.
+Bugs found by a hunt for failing tests (six hunters wrote tests against the help texts, the papers and the authors' code; three verifiers tried to refute each finding). Each fix has a test that fails without it. Initial weights, forecasts and gradients of the 33 forecasting models and the output of the forecasting loaders are bit-equal to before; the one fix that changes results is marked.
 
 - Runs that stopped: `--embed fixed` and `--embed learned` in the ETT and custom loaders (pandas 2); `--gpu_type mps` after its first run; `short_term_forecast` with the default `--loss MSE`; `--permutation` and `--randompermutation` with segments of unequal length (NumPy 1.24 and later); WPMixer with `--features MS --c_out 1`.
-- Options that were ignored or misread: `--is_training 0` loads from `--checkpoints`, no longer always from `./checkpoints/`; the ETT loaders honour `--target` with `--features MS`; `--use_dtw` warps the time steps of a multivariate forecast and no longer strings its channels into one series; FreTS takes `--channel_independence 0`; `--freq 15min` with `--embed fixed` or `learned` uses the minute.
+- Options that were ignored or misread: `--is_training 0` loads from `--checkpoints`, no longer always from `./checkpoints/`; the ETT loaders honour `--target` with `--features MS`; `--use_dtw` warps the time steps of a multivariate forecast and no longer strings its channels into one series; FreTS takes `--channel_independence 0`; `--freq 15min` with `--embed fixed` or `learned` uses the minute (ETT minute and custom loaders, TemporalFusionTransformer included).
 - TiDE with three or more encoder or decoder layers gives each layer its own weights; they were one shared block. One and two layers are unchanged.
 - TimeMixer: `--decomp_method dft_decomp` keeps each series' strongest frequencies (it erased the first window of a batch and took one threshold for the whole batch); `--down_sampling_method conv` trains and saves its convolution (it was a new random one in every forward pass). No script uses either.
 - Early stopping keeps the best checkpoint when the validation loss turns NaN; it overwrote it.
 - FEDformer saves its randomly selected frequency modes in the checkpoint, so a checkpoint reproduces the model outside the run that wrote it. Older checkpoints load as before.
 - Informer with `--n_heads 1`: ProbSparse attention no longer mixes the windows of a batch.
-- UEA classification reads the class list a file declares, so a split that lacks a class keeps the other split's class indices.
+- UEA classification indexes the test split's classes as the training split does; a test split that lacked a class got other indices. A test split with a class the training split lacks is refused.
 - **Changes results:** UEA classification with augmentation flags. The augmentation reseeded on every sample: each sample got the same noise in every epoch, and `--permutation` did nothing at the default seed. Samples now get their own draw. Forecasting augmentation is unchanged.
 - Fixed though no run reaches them: the `CORR` metric's denominator, the band of `shape_dtw`, and the class pairing of the guided augmentations.
 
 Known deviations the hunt confirmed and this fork leaves as they are, because a fix would move a model's numbers away from upstream's. Their tests are in `tests/`, marked `known_deviation`:
 
-- Differs from the authors' code or the stated intent: Pyraformer loses its time features and `--dropout`; Informer's ProbSparse attention returns its axes in another order than its caller reads, its distilling layer returns 49 steps from 96, and its M4 forecast feeds the decoder the un-normalised window; SCINet ignores `--dropout`; iTransformer, FISformer, FiLM and MSGNet normalise an imputation window over its masked zeros; M4 training targets are shifted for series shorter than 2.5 horizons; EthanolConcentration is scaled by the deviation across channels.
+- Differs from the authors' code or the stated intent: Pyraformer loses its time features and `--dropout`; Informer's ProbSparse attention returns its axes in another order than its caller reads, its distilling layer returns 49 steps from 96, and its M4 forecast feeds the decoder the un-normalised window; SCINet ignores `--dropout`; iTransformer, FISformer, FiLM and MSGNet normalise an imputation window over its masked zeros (tested; TiDE has the same lines); M4 training targets are shifted when a window is cut fewer than `label_len` steps into its series; EthanolConcentration is scaled by the deviation across channels.
 - Same as the authors' code, other than the paper: TimeMixer pairs a window's channels with another window's time features; FEDformer's Fourier block returns its axes permuted; ETSformer's level never accumulates the growth; FreTS's frequency MLP uses only the diagonal of its weight matrix; LMSAutoTSF's low-pass filter passes all negative frequencies.
 
 Models taken from open upstream pull requests. Each trains in the test suite and was run against its paper on CPU (ETTh1, horizon 96, the authors' script settings, unless noted):

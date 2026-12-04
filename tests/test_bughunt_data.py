@@ -124,13 +124,48 @@ def test_uea_jitter_differs_between_samples_and_epochs(tmp_path):
     assert not np.allclose(noise[0], noise[2]), 'one sample got the same noise in two epochs'
 
 
+def classification_splits(root):
+    """The TRAIN and TEST sets as Exp_Classification loads them."""
+    from exp.exp_classification import Exp_Classification
+    exp = Exp_Classification.__new__(Exp_Classification)
+    exp.args, exp.normalizer, exp.class_names = uea_args(root, 'Synthetic'), None, None
+    return exp._get_data('TRAIN')[0], exp._get_data('TEST')[0]
+
+
 def test_uea_class_index_is_the_same_in_both_splits(tmp_path):
     # A class has one index: the model learns the training split's, the test split is scored against it.
+    series = [[1.0, 2.0, 3.0]]  # class names as EthanolConcentration writes them: E35 E38 E40 E45
+    write_ts(tmp_path, 'Synthetic', 'TRAIN', [(series, 'E35'), (series, 'E38'), (series, 'E40')], classes='E35 E38 E40')
+    write_ts(tmp_path, 'Synthetic', 'TEST', [(series, 'E38'), (series, 'E40')], classes='E35 E38 E40')
+    train, test = classification_splits(tmp_path)
+    assert [int(train[i][1]) for i in range(3)] == [0, 1, 2]
+    assert [train.class_names[int(test[i][1])].upper() for i in range(len(test))] == ['E38', 'E40']
+
+
+def test_uea_test_split_with_an_unseen_class_is_refused(tmp_path):
+    # A model has no output for a class it was not trained on: scoring it needs a clear error, not a shifted index.
     series = [[1.0, 2.0, 3.0]]
-    write_ts(tmp_path, 'Synthetic', 'TRAIN', [(series, 'a'), (series, 'b'), (series, 'c')], classes='a b c')
-    write_ts(tmp_path, 'Synthetic', 'TEST', [(series, 'b'), (series, 'c')], classes='a b c')
-    args = uea_args(tmp_path, 'Synthetic')
-    train, _ = data_provider(args, 'TRAIN')
-    test, _ = data_provider(args, 'TEST', normalizer=train.normalizer)
-    names = [train.class_names[int(test[i][1])] for i in range(len(test))]
-    assert names == ['b', 'c']
+    write_ts(tmp_path, 'Synthetic', 'TRAIN', [(series, 'a'), (series, 'c')], classes='a b c')
+    write_ts(tmp_path, 'Synthetic', 'TEST', [(series, 'a'), (series, 'b')], classes='a b c')
+    with pytest.raises(ValueError, match='class the training split lacks'):
+        classification_splits(tmp_path)
+
+
+def test_custom_loader_gives_the_minute_for_freq_15min(tmp_path):
+    # run.py --freq: "you can also use more detailed freq like 15min"; TemporalEmbedding reads minute // 15 as fifth mark.
+    ett_frame(tmp_path, 'ETTm1')
+    train, _ = data_provider(forecast_args(tmp_path, 'custom', embed='fixed', freq='15min'), 'train')
+    assert train[0][2][5].tolist() == [1, 1, 0, 1, 1]  # 2024-01-01 01:15, a Monday
+
+
+@pytest.mark.parametrize('data', ['ETTh1', 'ETTm1', 'custom'])
+def test_forecasting_augmentation_is_drawn_from_seed(tmp_path, data):
+    # run.py --seed: "Randomization seed" of the augmentation: the training set does not depend on earlier draws.
+    ett_frame(tmp_path, data)
+    plain, _ = data_provider(forecast_args(tmp_path, data), 'train')
+    sets = []
+    for earlier in (1, 5):
+        np.random.seed(earlier)
+        sets.append(data_provider(forecast_args(tmp_path, data, augmentation_ratio=1, jitter=True), 'train')[0].data_x)
+    assert not np.array_equal(sets[0], plain.data_x), 'nothing was augmented'
+    assert np.array_equal(sets[0], sets[1])

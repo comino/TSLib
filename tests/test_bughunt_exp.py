@@ -89,7 +89,8 @@ def test_short_term_forecast_trains_with_the_default_loss(monkeypatch, tmp_path)
         pytest.fail(f"--loss MSE, the default, stops the first training step: {error}")
 
 
-def test_run_py_finishes_a_run_on_mps(monkeypatch):
+@pytest.mark.parametrize("is_training", ["1", "0"])
+def test_run_py_finishes_a_run_on_mps(monkeypatch, is_training):
     # run.py --gpu_type: "gpu type", cuda or mps; after each run the script frees that device's cache
     class Done:
         __init__ = train = test = lambda self, *args, **kwargs: None
@@ -97,7 +98,7 @@ def test_run_py_finishes_a_run_on_mps(monkeypatch):
     monkeypatch.setattr("exp.exp_long_term_forecasting.Exp_Long_Term_Forecast", Done)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.setattr(torch.mps, "empty_cache", lambda: None)  # the call that exists; the real one needs a Mac
-    monkeypatch.setattr(sys, "argv", ["run.py", "--task_name", "long_term_forecast", "--is_training", "1",
+    monkeypatch.setattr(sys, "argv", ["run.py", "--task_name", "long_term_forecast", "--is_training", is_training,
                                       "--model_id", "mps", "--model", "DLinear", "--data", "custom",
                                       "--gpu_type", "mps"])
     try:
@@ -148,3 +149,10 @@ def test_dtw_of_a_multivariate_forecast_warps_time_not_channels(monkeypatch, tmp
     channels = sum(dtw_l1(pred[0, :, [c]].numpy(), true[0, :, [c]].numpy()) for c in range(2))
     assert dtw_l1(pred[0].numpy(), true[0].numpy()) == channels == 10  # both multivariate definitions agree here
     assert dtw == pytest.approx(10)
+
+
+def test_no_experiment_loads_from_a_fixed_checkpoint_folder():
+    # run.py --checkpoints: "location of model checkpoints", for every experiment that loads one
+    sources = {path.name: path.read_text() for path in (RUN.parent / "exp").glob("exp_*.py")}
+    assert len(sources) == 7
+    assert not [name for name, source in sources.items() if "'./checkpoints/'" in source or '"./checkpoints/"' in source]

@@ -27,7 +27,7 @@ class ClassificationNormalizationTest(unittest.TestCase):
                 header + '101,102:a\n103,104:b\n', encoding='utf-8',
             )
             experiment = Exp_Classification.__new__(Exp_Classification)
-            experiment.normalizer = None
+            experiment.normalizer = experiment.class_names = None
             experiment.args = SimpleNamespace(
                 data='UEA', embed='timeF', batch_size=2, freq='h',
                 task_name='classification', root_path=str(root), num_workers=0,
@@ -94,21 +94,21 @@ class ClassificationNormalizationTest(unittest.TestCase):
     def test_experiment_passes_training_normalizer_to_test_split(self):
         experiment = Exp_Classification.__new__(Exp_Classification)
         experiment.args = SimpleNamespace()
-        experiment.normalizer = None
+        experiment.normalizer = experiment.class_names = None
         training_normalizer = object()
         calls = []
 
-        def provide_data(_args, flag, normalizer=None):
-            calls.append((flag, normalizer))
-            data_set = SimpleNamespace(normalizer=training_normalizer)
+        def provide_data(_args, flag, normalizer=None, class_names=None):
+            calls.append((flag, normalizer, class_names))
+            data_set = SimpleNamespace(normalizer=training_normalizer, class_names=['a', 'b'])
             return data_set, object()
 
         with patch('exp.exp_classification.data_provider', new=provide_data):
             experiment._get_data('TRAIN')
             experiment._get_data('TEST')
 
-        self.assertEqual(calls[0], ('TRAIN', None))
-        self.assertEqual(calls[1], ('TEST', training_normalizer))
+        self.assertEqual(calls[0], ('TRAIN', None, None))
+        self.assertEqual(calls[1], ('TEST', training_normalizer, ['a', 'b']))
 
 
 if __name__ == '__main__':

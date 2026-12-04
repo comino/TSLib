@@ -19,7 +19,7 @@ data_dict = {
 }
 
 
-def data_provider(args, flag, normalizer=None):
+def data_provider(args, flag, normalizer=None, class_names=None):
     Data = data_dict[args.data]
     timeenc = 0 if args.embed != 'timeF' else 1
 
@@ -51,6 +51,7 @@ def data_provider(args, flag, normalizer=None):
             root_path=args.root_path,
             flag=flag,
             normalizer=normalizer,
+            class_names=class_names,
         )
 
         data_loader = DataLoader(

@@ -78,3 +78,23 @@ def test_shape_dtw_is_symmetric_within_its_window():
     b = np.roll(a, 2, axis=0)
     there = shape_dtw(a, b, slope_constraint='symmetric', window=2)
     assert shape_dtw(b, a, slope_constraint='symmetric', window=2) == pytest.approx(there)
+
+
+def test_early_stopping_saves_the_first_finite_loss_after_nan(tmp_path):
+    # a NaN loss is no best score: the first finite one after it is the "validation loss decreased" case
+    stopper = EarlyStopping(patience=3)
+    model = torch.nn.Linear(1, 1)
+    for loss, weight in [(float('nan'), 1.0), (0.5, 2.0), (float('nan'), 3.0)]:
+        torch.nn.init.constant_(model.weight, weight)
+        stopper(loss, model, str(tmp_path))
+    assert torch.load(tmp_path / 'checkpoint.pth')['weight'].item() == 2.0
+
+
+def test_discriminative_guided_warp_draws_prototypes_by_class(monkeypatch):
+    # guided warping (Iwana & Uchida 2021): positives are the sample's classmates, negatives the other classes
+    drawn, choice = [], np.random.choice
+    monkeypatch.setattr(np.random, 'choice', lambda a, *args, **kwargs: drawn.append(set(np.atleast_1d(a).tolist()))
+                        or choice(a, *args, **kwargs))
+    x, labels = np.stack([RAMP, STEP, RAMP, STEP + 1]), np.array([0, 1, 0, 1])
+    augmentation.discriminative_guided_warp(x, labels, use_variable_slice=False)
+    assert drawn[:2] == [{2}, {1, 3}]  # sample 0: its classmate, then the two of the other class

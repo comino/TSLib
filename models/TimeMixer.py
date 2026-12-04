@@ -19,7 +19,7 @@ class DFT_series_decomp(nn.Module):
         xf = torch.fft.rfft(x, dim=1)
         xf[:, 0] = 0  # the mean belongs to the trend
         freq = abs(xf)
-        kth = torch.topk(freq, self.top_k, dim=1).values[:, -1:]  # per series
+        kth = torch.topk(freq, min(self.top_k, freq.shape[1]), dim=1).values[:, -1:]  # per series
         xf[freq < kth] = 0
         x_season = torch.fft.irfft(xf, dim=1)
         x_trend = x - x_season

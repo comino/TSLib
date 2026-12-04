@@ -6,7 +6,7 @@ import re
 import torch
 from torch.utils.data import Dataset, DataLoader
 from sklearn.preprocessing import StandardScaler
-from utils.timefeatures import time_features
+from utils.timefeatures import base_freq, time_features
 from data_provider.m4 import M4Dataset, M4Meta
 from data_provider.uea import subsample, interpolate_missing, Normalizer
 from utils.lazy import lazy
@@ -305,6 +305,8 @@ class Dataset_Custom(Dataset):
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
             df_stamp['weekday'] = df_stamp.date.apply(lambda row: row.weekday(), 1)
             df_stamp['hour'] = df_stamp.date.apply(lambda row: row.hour, 1)
+            if base_freq(self.freq) == 't':
+                df_stamp['minute'] = df_stamp.date.apply(lambda row: row.minute // 15, 1)
             data_stamp = df_stamp.drop(columns=['date']).values
         elif self.timeenc == 1:
             data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
@@ -725,14 +727,6 @@ class SWATSegLoader(Dataset):
                 self.test_labels[index // self.step * self.win_size:index // self.step * self.win_size + self.win_size])
 
 
-def declared_classes(filepath):
-    """The classes a .ts file declares (@classLabel true a b c), sorted: a class has one index in every split."""
-    with open(filepath, encoding='utf-8') as handle:
-        for line in handle:
-            if line.lower().startswith('@classlabel'):
-                return sorted(line.split()[2:]) or None
-
-
 class UEAloader(Dataset):
     """
     Dataset class for datasets included in:
@@ -752,10 +746,11 @@ class UEAloader(Dataset):
     """
 
     def __init__(self, args, root_path, file_list=None, limit_size=None, flag=None,
-                 normalizer=None):
+                 normalizer=None, class_names=None):
         self.args = args
         self.root_path = root_path
         self.flag = flag
+        self.class_names = class_names  # the training split's, so a class has one index in both splits
         self.all_df, self.labels_df = self.load_all(root_path, file_list=file_list, flag=flag)
         self.all_IDs = self.all_df.index.unique()  # all sample IDs (integer indices 0 ... num_samples-1)
 
@@ -805,7 +800,9 @@ class UEAloader(Dataset):
     def load_single(self, filepath):
         df, labels = load_from_tsfile_to_dataframe(filepath, return_separate_X_and_y=True,
                                                              replace_missing_vals_with='NaN')
-        labels = pd.Series(pd.Categorical(labels, categories=declared_classes(filepath)))
+        labels = pd.Series(pd.Categorical(labels, categories=self.class_names))  # None: this file's own classes
+        if labels.isna().any():
+            raise ValueError(f'{filepath} has a class the training split lacks')
         self.class_names = labels.cat.categories
         labels_df = pd.DataFrame(labels.cat.codes,
                                  dtype=np.int8)  # int8-32 gives an error when using nn.CrossEntropyLoss
