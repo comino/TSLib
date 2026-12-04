@@ -1,6 +1,13 @@
 # Time Series Library (TSLib)
 
-> **About this fork.** This is a community-maintained fork of thuml/Time-Series-Library. It takes in open upstream pull requests and bug fixes, each with a test; see CHANGELOG.md for what differs from upstream. Maintenance is AI-assisted (Claude) and reviewed by the maintainer.
+> **About this fork.** This is an AI-driven fork of [thuml/Time-Series-Library](https://github.com/thuml/Time-Series-Library). It aims to include modern models and to provide modern tools and benchmark datasets. Changes are written and tested by AI agents (Claude); the maintainer sets the direction.
+
+[![tests](https://github.com/comino/TSLib/actions/workflows/tests.yml/badge.svg)](https://github.com/comino/TSLib/actions/workflows/tests.yml)
+
+**What this fork adds** (details and upstream pull request numbers in [CHANGELOG.md](./CHANGELOG.md)):
+- **Models:** FISformer, Times2D and LMSAutoTSF, each run against the numbers of its paper.
+- **Fixes:** open upstream bug fixes for classification, M4, DLinear and `--freq`; `run.py` works on a machine without a GPU and from any directory.
+- **Tests:** a pytest suite and CI. Every change of behaviour comes with a test.
 
 TSLib is an open-source library for deep learning researchers, especially for deep time series analysis.
 
@@ -66,7 +73,9 @@ Till March 2024, the top three models for five different tasks are:
 See our latest paper [[TimesNet]](https://arxiv.org/abs/2210.02186) for the comprehensive benchmark. We will release a real-time updated online version soon.
 
 **Newly added baselines.** We will add them to the leaderboard after a comprehensive evaluation.
-  - [x] **FISformer** - FISformer: Replacing Self-Attention With a Fuzzy Inference System in Transformer Models for Time Series Forecasting [[IEEE TFS 2026]](https://doi.org/10.1109/TFUZZ.2026.3690012) [[Code]](https://github.com/thuml/Time-Series-Library/blob/main/models/FISformer.py)
+  - [x] **FISformer** - FISformer: Replacing Self-Attention With a Fuzzy Inference System in Transformer Models for Time Series Forecasting [[IEEE TFS 2026]](https://doi.org/10.1109/TFUZZ.2026.3690012) [[Code]](https://github.com/comino/TSLib/blob/main/models/FISformer.py)
+  - [x] **Times2D** - Times2D: Multi-Period Decomposition and Derivative Mapping for General Time Series Forecasting [[AAAI 2025]](https://arxiv.org/abs/2504.00118) [[Code]](https://github.com/comino/TSLib/blob/main/models/Times2D.py)
+  - [x] **LMSAutoTSF** - LMS-AutoTSF: Learnable Multi-Scale Decomposition and Integrated Autocorrelation for Time Series Forecasting [[arXiv 2024]](https://arxiv.org/abs/2412.06866) [[Code]](https://github.com/comino/TSLib/blob/main/models/LMSAutoTSF.py)
   - [x] **MambaSL** - MambaSL: Exploring Single-Layer Mamba for Time Series Classification [[ICLR 2026]](https://openreview.net/forum?id=YDl4vqQqGP) [[Code]](https://github.com/thuml/Time-Series-Library/blob/main/models/MambaSingleLayer.py)
   - [x] **TimeFilter** - TimeFilter: Patch-Specific Spatial-Temporal Graph Filtration for Time Series Forecasting [[ICML 2025]](https://arxiv.org/abs/2501.13041) [[Code]](https://github.com/thuml/Time-Series-Library/blob/main/models/TimeFilter.py)
   - [x] **KAN-AD** - KAN-AD: Time Series Anomaly Detection with Kolmogorov-Arnold Networks [[ICML 2025]](https://arxiv.org/abs/2411.00278) [[Code]](https://github.com/thuml/Time-Series-Library/blob/main/models/KANAD.py)

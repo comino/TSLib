@@ -1,6 +1,6 @@
 # TSLib (comino/TSLib)
 
-A public fork of thuml/Time-Series-Library that takes in open upstream pull requests and bug fixes. Everything here is public: no private paths or data in code, commits or pull requests.
+A public, AI-driven fork of thuml/Time-Series-Library that aims to include modern models and to provide modern tools and benchmark datasets. Everything here is public: no private paths or data in code, commits or pull requests.
 
 ## Release path
 Branch → pull request on **comino/TSLib** → CI green → merge to `main`. There is no deployment; `main` is the release. Nothing is posted to thuml/Time-Series-Library: in a fork `gh pr create` targets the parent, so pass `-R comino/TSLib`.
