@@ -5,6 +5,19 @@ newest first. The fork started from upstream `4e938a1` (2026-04-18).
 
 ## Unreleased
 
+Models taken from open upstream pull requests. Each trains in the test suite and was run against its paper on CPU (ETTh1, horizon 96, the authors' script settings, unless noted):
+
+- **FISformer** ([#862](https://github.com/thuml/Time-Series-Library/pull/862), Bülent Haznedar). Mean over the four ETT datasets and four horizons: MSE 0.3765, MAE 0.3952; the authors' README gives 0.375 and 0.395.
+- **Times2D** ([#800](https://github.com/thuml/Time-Series-Library/pull/800), Reza Nematirad). MSE 0.3685, MAE 0.3992; paper 0.362 and 0.395. The five periods are fixed in the model, so `--period_list` has no effect and `--patch_length` needs five values.
+- **LMSAutoTSF** ([#622](https://github.com/thuml/Time-Series-Library/pull/622), Ibrahim Delibasoglu). MSE 0.3828, MAE 0.3976; paper 0.383 and 0.397.
+
+Not taken: PPDformer ([#691](https://github.com/thuml/Time-Series-Library/pull/691)). Its noise canceller keeps weights with the batch size as first axis, outside the model's parameters, so a run stops at the first batch of another size and a reloaded checkpoint gives other numbers.
+
+Fixes found while taking the models in:
+
+- `run.py` finds the models when started from another directory than the repository root.
+- `run.py` falls back to the CPU when CUDA is not there; before, it crashed unless `--no_use_gpu` was passed.
+
 Bug fixes taken from open upstream pull requests. Each has a test that fails without it, except the typo fix, which changes no behaviour:
 
 - **Changes results:** UEA classification normalises the test split with the training split's statistics, no longer with its own. Classification numbers differ from upstream's. ([#858](https://github.com/thuml/Time-Series-Library/pull/858), Weiping Yan)
