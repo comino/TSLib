@@ -5,6 +5,19 @@ newest first. The fork started from upstream `4e938a1` (2026-04-18).
 
 ## Unreleased
 
+Speed:
+
+- Kernel-1 convolutions run as linear maps (`PointwiseConv1d`, 21 places: the feed-forward layers of the Transformer and Autoformer families, TimeXer, MSGNet, MICN, SCINet, Times2D, KANAD, MultiPatchFormer). Same weights and parameter names, so checkpoints stay valid; outputs differ in the last bits (1e-7), and a run with the same seed draws the same dropout masks. Training step on CPU, median of 15 (`benchmarks/pointwise_conv.py`: batch 32, window 96, `d_model` 128, torch 2.5.1), times faster:
+
+  | Model | Apple Silicon, 1 thread | x86 Linux, 1 thread | x86 Linux, 4 threads |
+  | -- | -- | -- | -- |
+  | Transformer | 2.9 | 1.06 | 1.12 |
+  | iTransformer | 5.5 | 1.05 | 1.09 |
+  | Autoformer | 2.9 | 0.99 | 0.99 |
+  | TimeXer | 4.4 | 1.04 | 1.03 |
+
+  The gain is on Apple Silicon; on x86 Linux it is within the noise. Not measured on a GPU.
+
 Models taken from open upstream pull requests. Each trains in the test suite and was run against its paper on CPU (ETTh1, horizon 96, the authors' script settings, unless noted):
 
 - **FISformer** ([#862](https://github.com/thuml/Time-Series-Library/pull/862), Bülent Haznedar). Mean over the four ETT datasets and four horizons: MSE 0.3765, MAE 0.3952; the authors' README gives 0.375 and 0.395.

@@ -2,6 +2,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 from einops import rearrange
+from layers.Conv_Blocks import PointwiseConv1d
 
 
 class KANADModel(nn.Module):
@@ -16,7 +17,7 @@ class KANADModel(nn.Module):
                 0
             ),  # (1, order, window)
         )
-        self.out_conv = nn.Conv1d(self.channels, 1, 1, bias=False)
+        self.out_conv = PointwiseConv1d(self.channels, 1, 1, bias=False)
         self.act = nn.GELU()
         self.bn1 = nn.BatchNorm1d(self.channels)
         self.bn3 = nn.BatchNorm1d(1)

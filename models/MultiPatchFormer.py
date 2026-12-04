@@ -4,6 +4,7 @@ import math
 from einops import rearrange
 
 from layers.SelfAttention_Family import AttentionLayer, FullAttention
+from layers.Conv_Blocks import PointwiseConv1d
 
 
 class FeedForward(nn.Module):
@@ -35,7 +36,7 @@ class Encoder(nn.Module):
 
         self.channel_wise = channel_wise
         if self.channel_wise:
-            self.conv = torch.nn.Conv1d(
+            self.conv = PointwiseConv1d(
                 in_channels=d_model,
                 out_channels=d_model,
                 kernel_size=1,
@@ -157,7 +158,7 @@ class Model(nn.Module):
         pe = pe.unsqueeze(0)  # add a batch dimention to your pe matrix
         self.register_buffer("pe", pe)
 
-        self.embedding_channel = nn.Conv1d(
+        self.embedding_channel = PointwiseConv1d(
             in_channels=self.d_model * self.patch_num1,
             out_channels=self.d_model,
             kernel_size=1,

@@ -3,6 +3,7 @@ import torch.nn as nn
 from layers.Embed import DataEmbedding
 from layers.Autoformer_EncDec import series_decomp, series_decomp_multi
 import torch.nn.functional as F
+from layers.Conv_Blocks import PointwiseConv1d
 
 
 class MIC(nn.Module):
@@ -36,8 +37,8 @@ class MIC(nn.Module):
                                      kernel_size=(len(self.conv_kernel), 1))
 
         # feedforward network
-        self.conv1 = nn.Conv1d(in_channels=feature_size, out_channels=feature_size * 4, kernel_size=1)
-        self.conv2 = nn.Conv1d(in_channels=feature_size * 4, out_channels=feature_size, kernel_size=1)
+        self.conv1 = PointwiseConv1d(in_channels=feature_size, out_channels=feature_size * 4, kernel_size=1)
+        self.conv2 = PointwiseConv1d(in_channels=feature_size * 4, out_channels=feature_size, kernel_size=1)
         self.norm1 = nn.LayerNorm(feature_size)
         self.norm2 = nn.LayerNorm(feature_size)
 
