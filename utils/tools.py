@@ -2,11 +2,9 @@ import os
 
 import numpy as np
 import torch
-import matplotlib.pyplot as plt
 import pandas as pd
 import math
 
-plt.switch_backend('agg')
 
 
 def adjust_learning_rate(optimizer, epoch, args):
@@ -84,6 +82,8 @@ def visual(true, preds=None, name='./pic/test.pdf'):
     """
     Results visualization
     """
+    import matplotlib.pyplot as plt  # here, so that only plotting needs matplotlib
+    plt.switch_backend('agg')
     plt.figure()
     if preds is not None:
         plt.plot(preds, label='Prediction', linewidth=2)

@@ -1,0 +1,8 @@
+# Enough to build the models, forecast and load local files (tslib.build_model, tslib.forecast, data_provider).
+# PyTorch comes from https://pytorch.org for your platform. Every other package in requirements.txt is imported
+# only by the model or dataset that uses it; run.py's test step also needs matplotlib for its plots.
+numpy
+pandas
+scikit-learn
+scipy
+einops
