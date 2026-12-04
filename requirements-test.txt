@@ -3,6 +3,10 @@
 numpy==2.1.2
 pandas==2.3.3
 scikit-learn==1.7.2
+scipy==1.16.3
+einops==0.8.1
+reformer-pytorch==1.4.4
+PyWavelets==1.9.0
 sktime==0.40.1
 matplotlib==3.10.8
 tqdm==4.66.5
