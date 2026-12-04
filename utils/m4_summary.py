@@ -26,7 +26,7 @@ import os
 
 
 def group_values(values, groups, group_name):
-    return np.array([v[~np.isnan(v)] for v in values[groups == group_name]])
+    return [v[~np.isnan(v)] for v in values[groups == group_name]]
 
 
 def mase(forecast, insample, outsample, frequency):
@@ -64,7 +64,6 @@ class M4Summary:
         grouped_owa = OrderedDict()
 
         naive2_forecasts = pd.read_csv(self.naive_path).values[:, 1:].astype(np.float32)
-        naive2_forecasts = np.array([v[~np.isnan(v)] for v in naive2_forecasts])
 
         model_mases = {}
         naive2_smapes = {}
@@ -76,8 +75,8 @@ class M4Summary:
             if os.path.exists(file_name):
                 model_forecast = pd.read_csv(file_name).values
 
-            naive2_forecast = group_values(naive2_forecasts, self.test_set.groups, group_name)
-            target = group_values(self.test_set.values, self.test_set.groups, group_name)
+            naive2_forecast = np.array(group_values(naive2_forecasts, self.test_set.groups, group_name))
+            target = np.array(group_values(self.test_set.values, self.test_set.groups, group_name))
             # all timeseries within group have same frequency
             frequency = self.training_set.frequencies[self.test_set.groups == group_name][0]
             insample = group_values(self.training_set.values, self.test_set.groups, group_name)

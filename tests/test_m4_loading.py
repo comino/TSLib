@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import torch
 
 from data_provider import data_loader
 from data_provider.data_loader import Dataset_M4
@@ -15,6 +16,15 @@ GROUPS = ["Monthly", "Monthly", "Yearly"]
 def fake_m4(**_):
     return SimpleNamespace(ids=np.array(list(SERIES)), groups=np.array(GROUPS),
                            values=np.array(list(SERIES.values())))
+
+
+def test_equal_length_series_stay_numeric(monkeypatch):
+    """The test split holds one horizon per pattern; the experiment turns it into a tensor."""
+    fake = SimpleNamespace(ids=np.array(["M1", "M2"]), groups=np.array(["Monthly"] * 2),
+                           values=np.array([[1.0, 2.0], [3.0, 4.0]]))
+    monkeypatch.setattr(data_loader.M4Dataset, "load", staticmethod(lambda **_: fake))
+    data = Dataset_M4(args=None, root_path="", flag="test", size=[4, 2, 2], seasonal_patterns="Monthly")
+    assert torch.from_numpy(np.array(data.timeseries)).tolist() == [[1.0, 2.0], [3.0, 4.0]]
 
 
 @pytest.mark.parametrize("flag", ["train", "test"])
