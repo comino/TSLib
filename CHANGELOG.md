@@ -33,6 +33,7 @@ Not taken: PPDformer ([#691](https://github.com/thuml/Time-Series-Library/pull/6
 
 Fixes found while taking the models in:
 
+- `scripts/imputation/ETT_script/MICN_ETTh1.sh` runs: its four commands passed `--conv_kernel 12 16`, which `run.py` does not know (the values are MICN's fixed ones). A test checks the arguments of all 1132 `run.py` commands in `scripts/`.
 - Classification: a feature that is constant in the training split no longer blows up in the test split (it was divided by machine epsilon once the test split used the training statistics).
 - `run.py` finds the models when started from another directory than the repository root.
 - `run.py` falls back to the CPU when CUDA is not there; before, it crashed unless `--no_use_gpu` was passed.
