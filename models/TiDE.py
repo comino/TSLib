@@ -130,7 +130,7 @@ class Model(nn.Module):
             dec_out = torch.stack([self.forecast(x_enc[:, :, feature], x_mark_enc, x_dec, batch_y_mark) for feature in range(x_enc.shape[-1])],dim=-1)
             return dec_out # [B, L, D]
         if self.task_name == 'imputation':
-            dec_out = torch.stack([self.imputation(x_enc[:, :, feature], x_mark_enc, x_dec, batch_y_mark, mask[:, :, feature]) for feature in range(x_enc.shape[-1])],dim=-1)
+            dec_out = torch.stack([self.imputation(x_enc[:, :, feature], x_mark_enc, x_dec, batch_y_mark, None if mask is None else mask[:, :, feature]) for feature in range(x_enc.shape[-1])],dim=-1)
             return dec_out  # [B, L, D]
         if self.task_name == 'anomaly_detection':
             raise NotImplementedError("Task anomaly_detection for Tide is temporarily not supported")
