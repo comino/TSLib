@@ -29,4 +29,15 @@ with torch.no_grad():
     future = tslib.forecast(model, ((window - mean) / std)[None])[0] * std + mean
 ```
 
-The series are in the order of the file, with the `--target` column last. A run with `--features MS` forecasts the target only: turn its forecast back with `mean[-1:]` and `std[-1:]`. A model that uses calendar features needs them here too, as `forecast(model, x, x_mark, y_mark)`; DLinear and PatchTST do not.
+The series are in the order of the file, with the `--target` column last. A run with `--features MS` forecasts the target only: turn its forecast back with `mean[-1:]` and `std[-1:]`. DLinear and PatchTST read the values only. Most other models also read calendar features, as the run gave them. Without them the call still runs, and gives a different forecast than the run would:
+
+```text
+from tslib.utils.timefeatures import time_features
+
+stamps = ...                                                 # pandas DatetimeIndex: the window's rows, then pred_len future ones
+marks = torch.tensor(time_features(stamps, freq=model.args.freq).T, dtype=torch.float32)[None]
+seq_len, label_len = model.args.seq_len, model.args.label_len
+future = tslib.forecast(model, x, marks[:, :seq_len], marks[:, seq_len - label_len:])
+```
+
+A classification run stores the mean and standard deviation it standardised its series with in the same place.

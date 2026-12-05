@@ -75,11 +75,13 @@ def load_model(folder, device='cpu'):
     """The trained model of a run.py run from its folder under ./checkpoints, in eval mode on `device`.
 
     model.args are the run's arguments. model.scaling holds the 'mean' and 'std' of each series the model reads, as
-    the run scaled its data: scale a window with it before a call and turn the result back. It is None where the
-    run has no such scaling (M4; classification, whose normalisation is not stored). A model whose constructor
-    reads the training data (Koopa) needs that data in place again.
+    the run scaled its data: scale a window with it before a call and turn the result back. It is None for a run
+    that scaled nothing this way (M4). A model whose constructor reads the training data (Koopa) needs that data
+    in place again.
     """
     folder = Path(folder)
+    if not (folder / 'checkpoint.pth').exists():
+        raise FileNotFoundError(f'{folder} is not the folder of a run: it has no checkpoint.pth')
     if not (folder / 'config.json').exists():
         raise FileNotFoundError(f'{folder} has no config.json: runs write it since load_model exists; '
                                 'for an older run use build_model with its arguments')
