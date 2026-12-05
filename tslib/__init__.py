@@ -3,6 +3,8 @@ import importlib
 
 import torch
 
+from tslib import registry
+
 
 def default_args(**overrides):
     """The arguments of a bare run.py call, on the CPU; overrides replace fields (seq_len=96, d_model=64)."""
@@ -20,12 +22,26 @@ def default_args(**overrides):
 
 
 def list_models(task=None):
-    return []
+    """The model names, or those that offer a task (one of registry.TASKS)."""
+    if task is not None and task not in registry.TASKS:
+        raise ValueError(f'no task {task!r}; the tasks: {", ".join(registry.TASKS)}')
+    return sorted(name for name, entry in registry.MODELS.items() if task is None or task in entry.tasks)
 
 
 def build_model(name, **overrides):
-    """build_model('iTransformer', seq_len=96, pred_len=24, enc_in=7): the model `run.py --model iTransformer` trains."""
+    """build_model('iTransformer', seq_len=96, pred_len=24, enc_in=7): the model `run.py --model iTransformer` trains.
+
+    Arguments are run.py's, with its defaults. Two exceptions, both only where the caller gives nothing: a model
+    that cannot run on a default gets the value its registry entry names, and a model that does not offer
+    run.py's default task is built for its own first task.
+    """
+    entry = registry.entry(name)
     args = default_args(model=name, **overrides)
+    if 'task_name' not in overrides and args.task_name not in entry.tasks:
+        args.task_name = entry.tasks[0]
+    registry.entry(name, args.task_name)
+    if entry.defaults:
+        vars(args).update({key: value for key, value in entry.defaults(args).items() if key not in overrides})
     model = importlib.import_module(f'tslib.models.{name}').Model(args).float()
     model.args = args  # forecast() reads label_len, pred_len and features from it
     return model

@@ -1,5 +1,6 @@
 import os
 import torch
+from tslib import registry
 import importlib
 import pkgutil  
 
@@ -11,6 +12,7 @@ import pkgutil
 class Exp_Basic(object):
     def __init__(self, args):
         self.args = args
+        registry.entry(args.model, args.task_name)  # a clear refusal before anything is built
 
         
         # -------------------------------------------------------

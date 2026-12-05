@@ -27,6 +27,8 @@ def offered(name):
 def output_and_shape(model, task):
     a = model.args
     x, marks = torch.randn(B, a.seq_len, a.enc_in), torch.zeros(B, a.seq_len, 4)
+    if task == "short_term_forecast":  # the M4 experiment has no time features
+        return forecast(model, x), (B, a.pred_len, a.c_out)
     if "forecast" in task:
         return forecast(model, x, marks, torch.zeros(B, a.label_len + a.pred_len, 4)), (B, a.pred_len, a.c_out)
     if task == "imputation":
