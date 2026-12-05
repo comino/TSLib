@@ -19,6 +19,10 @@ def default_args(**overrides):
     return args
 
 
+def list_models(task=None):
+    return []
+
+
 def build_model(name, **overrides):
     """build_model('iTransformer', seq_len=96, pred_len=24, enc_in=7): the model `run.py --model iTransformer` trains."""
     args = default_args(model=name, **overrides)
