@@ -134,9 +134,9 @@ pip install torch   # the build for your platform: https://pytorch.org
 pip install "git+https://github.com/comino/TSLib.git"
 ```
 
-This installs the package `tslib` with its core dependencies (numpy, pandas, scikit-learn, scipy, einops). A package that only one model or dataset needs is an extra: `pip install "tslib-torch[reformer] @ git+https://github.com/comino/TSLib.git"`. The extras: `reformer`, `wavelet` (WPMixer), `plot`, `datasets` (dataset downloads and UEA files), `chronos`, `tirex`, `timesfm`, `transformers` (Sundial, TimeMoE). Mamba and Moirai need the install lines of steps 4 and 5 below. pandas 3 is not supported yet; the package installs pandas 2.
+This installs the package `tslib` with its core dependencies (numpy, pandas, scikit-learn, scipy, einops). A package that only one model or dataset needs is an extra: `pip install "tslib-torch[reformer] @ git+https://github.com/comino/TSLib.git"`. The extras: `reformer`, `wavelet` (WPMixer), `plot`, `datasets` (dataset downloads and UEA files), `chronos`, `tirex`, `timesfm`, `transformers` (Sundial, TimeMoE). Mamba and Moirai are not extras: they need the clone setup below (steps 3 to 5). pandas 3 is not supported yet; the package installs pandas 2.
 
-The command line of `run.py` is then `python -m tslib.cli ...`.
+The command line of `run.py` is then `python -m tslib.cli ...`; its test step draws plots, so it needs the `plot` extra.
 
 **To reproduce the experiments** (`run.py` and the scripts), work in a clone:
 

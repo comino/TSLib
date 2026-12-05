@@ -106,7 +106,7 @@ pip install torch   # 选择适合你平台的版本：https://pytorch.org
 pip install "git+https://github.com/comino/TSLib.git"
 ```
 
-这会安装 `tslib` 包及其核心依赖（numpy、pandas、scikit-learn、scipy、einops）。仅个别模型或数据集需要的包以 extras 形式提供，例如 `pip install "tslib-torch[reformer] @ git+https://github.com/comino/TSLib.git"`；可用的 extras 见 `pyproject.toml`。此时 `run.py` 的命令行为 `python -m tslib.cli ...`。
+这会安装 `tslib` 包及其核心依赖（numpy、pandas、scikit-learn、scipy、einops）。仅个别模型或数据集需要的包以 extras 形式提供，例如 `pip install "tslib-torch[reformer] @ git+https://github.com/comino/TSLib.git"`；可用的 extras 见 `pyproject.toml`。Mamba 与 Moirai 不是 extras，需按下文克隆方式安装（步骤 3 至 5）。暂不支持 pandas 3，安装时会使用 pandas 2。此时 `run.py` 的命令行为 `python -m tslib.cli ...`；其测试阶段会绘图，因此需要 `plot` extra。
 
 **复现实验**（`run.py` 与脚本）请在克隆的仓库中进行：
 
