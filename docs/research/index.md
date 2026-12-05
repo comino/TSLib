@@ -34,4 +34,8 @@ python -u run.py --task_name long_term_forecast --is_training 1 --root_path ./da
 - **Mamba** and **MambaSingleLayer** (Linux and CUDA only): install the `mamba_ssm` wheel that matches your CUDA and PyTorch version from the [Mamba releases](https://github.com/state-spaces/mamba/releases).
 - **Moirai**: `pip install uni2ts --no-deps`. It runs on a GPU only.
 
+## Docker
+
+The repository holds a `Dockerfile` and a `docker-compose.yml` from the original library. This fork has not tested them.
+
 Next: [reproduce a paper number](reproduce.md).
