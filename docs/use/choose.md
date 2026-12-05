@@ -15,7 +15,11 @@ No model wins everywhere. A sensible first round:
 
 - **DLinear**: a linear model. It trains in seconds and is the baseline every other model has to beat.
 - **PatchTST** or **iTransformer**: transformers that do well on many forecasting benchmarks.
-- **TimesNet**: one architecture for all five tasks.
+- **TimesNet**: one architecture for all five tasks. Build it small, as its experiment scripts do: at the default width it has more than a billion parameters.
+
+```python
+model = tslib.build_model("TimesNet", seq_len=96, pred_len=24, enc_in=3, d_model=32, d_ff=32)
+```
 
 Train two or three on your data and compare them on a part you held back.
 

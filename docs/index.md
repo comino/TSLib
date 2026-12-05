@@ -1,6 +1,6 @@
 # TSLib
 
-Deep learning models for time series: more than 40 architectures behind one interface, for forecasting, imputation, anomaly detection and classification. Each model is the implementation its paper's numbers were measured with, covered by tests.
+Deep learning models for time series: more than 40 architectures behind one interface, for forecasting, imputation, anomaly detection and classification. The implementations are those of the Time-Series-Library benchmark. Tests build and run every model that needs no GPU, no download and no dataset.
 
 ```python
 import torch

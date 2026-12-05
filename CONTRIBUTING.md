@@ -1,20 +1,16 @@
-## Instructions for Contributing to TSlib
+# Contributing
 
-Sincerely thanks to all the researchers who want to use or contribute to TSlib.
+Changes are welcome: a bug fix, a model, a dataset, a better page of the documentation. Open a pull request at [comino/TSLib](https://github.com/comino/TSLib/pulls); for a question or an idea, open an [issue](https://github.com/comino/TSLib/issues).
 
-Since our team may not have enough time to fix all the bugs and catch up with the latest model, your contribution is essential to this project.
+## What a pull request needs
 
-### (1) Fix Bug
+- **A test that fails without your change.** `python -m pytest` runs the suite on a CPU in a few minutes; the tests build their inputs themselves and download nothing.
+- **A line in `CHANGELOG.md`.** If the change alters the numbers of a model or dataset, say so there: model code stays numerically equal to the original library unless the changelog names the difference.
 
-You can directly propose a pull request and add detailed descriptions to the comment, such as [this pull request](https://github.com/thuml/Time-Series-Library/pull/498).
+## Adding a model
 
-### (2) Add a new time series model
+The documentation walks through it: [Add your model](https://comino.github.io/TSLib/research/own-model/). In short: the model file in `tslib/models/`, an entry in `tslib/registry.py` with the tasks it offers, a line in `tools/papers.csv`, and one script in `scripts/` that reproduces a number of the paper. Then run `python -m tools.gen_docs` to update the model table.
 
-Thanks to creative researchers, extensive great TS models are presented, which advance this community significantly. If you want to add your model to TSlib, here are some instructions:
+## Where this code comes from
 
-- Propose an issue to describe your model and give a link to your paper and official code. We will discuss whether your model is suitable for this library, such as [this issue](https://github.com/thuml/Time-Series-Library/issues/346).
-- Propose a pull request in a similar style as TSlib, which means adding an additional file to ./tslib/models and providing corresponding scripts for reproduction, such as [this pull request](https://github.com/thuml/Time-Series-Library/pull/446).
-
-Note: Given that there are a lot of TS models that have been proposed, we may not have enough time to judge which model can be a remarkable supplement to the current library. Thus, we decide ONLY to add the officially published paper to our library. Peer review can be a reliable criterion.
-
-Thanks again for your valuable contributions.
+This library is a fork of [Time-Series-Library](https://github.com/thuml/Time-Series-Library) by the THUML group at Tsinghua University. Its authors are not involved in this fork; please send changes for the fork here, not to them.

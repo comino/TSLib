@@ -41,9 +41,9 @@ future = prediction[0] * std + mean                        # [24, 3], back in yo
 ## Things to know
 
 - **Hold data back.** To learn how good the forecast is, train on the first part of your data and compare the forecast with the end you kept.
-- **Any model, same call.** Replace `"DLinear"` by a name from the [model table](../reference/models.md). `build_model` fills the settings a model needs for your sizes.
+- **Other models, same call.** Replace `"DLinear"` by a name from the [model table](../reference/models.md). The [notes under it](../reference/models.md#notes) name the models that need more than this call, or a smaller width than the default.
 - **More settings.** `build_model` takes every argument of the [command line](../reference/cli.md) by name, for example `d_model=128` or `e_layers=3`.
-- **GPU.** `build_model` returns a model on the CPU. Move it and your data as with any PyTorch model: `model.to("cuda")`.
+- **GPU.** Move the model and your data as with any PyTorch model: `model.to("cuda")`.
 - **Calendar features.** Some models can use the time of day or the weekday of each step. Pass them as `forecast(model, x, x_mark, y_mark)`; without them the call above is enough.
 
 Next: [choose a model](choose.md).

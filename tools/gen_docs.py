@@ -13,30 +13,34 @@ SHORT = dict(zip(TASKS, ['Long-term', 'Short-term', 'Imputation', 'Anomaly', 'Cl
 
 def models():
     papers = {row['file']: row for row in csv.DictReader(open(ROOT / 'tools' / 'papers.csv'))}
-    lines = [HEAD, '# Models\n',
-             'Every model of the library, the tasks it offers, and the package it needs besides the core ones. '
-             '`tslib.list_models(task)` gives the same answer in code. A model\'s name leads to its code, the last column to its paper.\n',
-             '| Model | ' + ' | '.join(SHORT.values()) + ' | Needs | Paper |', '|---|' + ':-:|' * len(TASKS) + '---|---|']
-    for name, entry in sorted(MODELS.items(), key=lambda item: item[0].lower()):
+    entries = sorted(MODELS.items(), key=lambda item: item[0].lower())
+    lines = ['---\nhide:\n  - toc\n---\n', HEAD, '# Models\n',
+             'Every model of the library and the tasks it offers. `tslib.list_models(task)` gives the same answer in code. '
+             'A model\'s name leads to its code, the last column to its paper. '
+             '[Notes](#notes) under the table: the package a model needs besides the core ones, and what a caller has to know.\n',
+             '| Model | ' + ' | '.join(SHORT.values()) + ' | Paper |', '|---|' + ':-:|' * len(TASKS) + '---|']
+    for name, entry in entries:
         paper = papers[name]
         ticks = ' | '.join('✓' if task in entry.tasks else '' for task in TASKS)
-        needs = ', '.join(filter(None, [f'`{entry.needs}`' if entry.needs else '', entry.note]))
         title = paper['title'].replace('"', "'")  # the link's tooltip
-        lines.append(f"| [{name}]({CODE}/{name}.py) | {ticks} | {needs} | [{paper['venue']}]({paper['url']} \"{title}\") |")
-    lines.append('\nA task is offered when the model runs it with some arguments. A model can still have limits of its '
-                 'own, such as a shortest window; the error message says which argument it is about.')
+        lines.append(f"| [{name}]({CODE}/{name}.py) | {ticks} | [{paper['venue']}]({paper['url']} \"{title}\") |")
+    lines += ['\nA task is offered when the model runs it with some arguments. A model can still have limits of its own, '
+              'such as a shortest window; it then fails with an error of PyTorch, not with one of this library.\n',
+              '## Notes\n', '| Model | Needs the package | To know |', '|---|---|---|']
+    lines += [f"| {name} | {f'`{entry.needs}`' if entry.needs else ''} | {entry.note} |"
+              for name, entry in entries if entry.needs or entry.note]
     return '\n'.join(lines) + '\n'
 
 
 def cli():
     lines = [HEAD, '# Command line\n',
              '`python run.py ...` in a clone, `python -m tslib.cli ...` once the package is installed. '
-             '`tslib.build_model` takes the same arguments by name.\n',
+             '`tslib.build_model` takes them by name without the dashes (`d_model=64`); `--no_use_gpu` is `use_gpu=False` there.\n',
              '| Argument | Default | Meaning |', '|---|---|---|']
     for action in build_parser()._actions:
         if action.dest != 'help':
-            default = '' if action.default is None else f'`{action.default}`'
-            meaning = (action.help or '').replace('|', '\\|').replace('\n', ' ')
+            default = f'`{action.default}`' if action.nargs != 0 and action.default not in (None, '') else ''  # not for switches
+            meaning = (action.help or '').replace('%%', '%').replace('|', '\\|').replace('\n', ' ')
             lines.append(f"| `{action.option_strings[0]}`{' (required)' if action.required else ''} | {default} | {meaning} |")
     return '\n'.join(lines) + '\n'
 
