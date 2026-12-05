@@ -1,7 +1,9 @@
 """What each model file offers: its tasks, the package it needs, the arguments it cannot run without.
 
 A task is offered when the model runs it with some arguments; a refused pair fails with all of them.
-A model file without an entry is not checked.
+Two refusals are on purpose: zero-shot evaluation is offered by pretrained models only (an untrained model
+finishes it with a meaningless number), and short-term forecasting is the M4 experiment, which passes no time
+features (TemporalFusionTransformer needs them). A model file without an entry is not checked.
 """
 from importlib.util import find_spec
 from math import gcd
@@ -18,6 +20,10 @@ class Entry(NamedTuple):
     needs: str = ''              # a package outside the core that the model imports
     note: str = ''               # 'downloads weights' or 'reads data': what building the model does besides
     defaults: Callable = None    # args -> the arguments the model fails without, where run.py's defaults do not fit
+
+
+def horizon(a):  # only forecasting has one; the other tasks rebuild or label the window
+    return a.pred_len if 'forecast' in a.task_name else 0
 
 
 def pretrained(package):
@@ -54,17 +60,18 @@ MODELS = {
     'Reformer': Entry(ALL, 'reformer_pytorch'),
     'SCINet': Entry(FORECAST),
     # a segment length that divides window and horizon, where run.py's does not
-    'SegRNN': Entry(ALL, defaults=lambda a: {} if a.seq_len % a.seg_len == a.pred_len % a.seg_len == 0
-                    else dict(seg_len=gcd(a.seq_len, a.pred_len or a.seq_len))),
+    'SegRNN': Entry(ALL, defaults=lambda a: {} if a.seq_len % a.seg_len == horizon(a) % a.seg_len == 0
+                    else dict(seg_len=gcd(a.seq_len, horizon(a)))),
     'Sundial': pretrained('transformers'),
     'TSMixer': Entry(FORECAST),
     'TemporalFusionTransformer': Entry(('long_term_forecast',)),
-    'TiDE': Entry(FORECAST + ('imputation',)),
+    'TiDE': Entry(FORECAST + ('imputation',), defaults=lambda a: dict(c_out=7)),  # its decoder width, run.py's value
     'TiRex': pretrained('tirex'),
     'TimeFilter': Entry(ALL),
     # the scales of its scripts; with run.py's default (no down-sampling) its forward pass stops
-    'TimeMixer': Entry(ALL, defaults=lambda a: {} if a.down_sampling_layers else dict(
-        down_sampling_layers=3, down_sampling_window=2, down_sampling_method='avg')),
+    'TimeMixer': Entry(ALL, defaults=lambda a: dict(
+        {} if a.down_sampling_layers else dict(down_sampling_layers=3, down_sampling_window=2),
+        **({} if a.down_sampling_method else dict(down_sampling_method='avg')))),
     'TimeMoE': pretrained('transformers'),
     'TimeXer': Entry(FORECAST),
     'Times2D': Entry(FORECAST + REBUILD, defaults=lambda a: dict(patch_length=[48, 32, 16, 6, 3])),  # one per fixed period
