@@ -4,6 +4,8 @@
 
 [![tests](https://github.com/comino/TSLib/actions/workflows/tests.yml/badge.svg)](https://github.com/comino/TSLib/actions/workflows/tests.yml)
 
+**Documentation: [comino.github.io/TSLib](https://comino.github.io/TSLib/)**, with one path for [using the models](https://comino.github.io/TSLib/use/) and one for [doing research](https://comino.github.io/TSLib/research/).
+
 **What this fork adds** (details and upstream pull request numbers in [CHANGELOG.md](./CHANGELOG.md)):
 - **Models:** FISformer, Times2D and LMSAutoTSF, each run against the numbers of its paper.
 - **Fixes:** open upstream bug fixes for classification, M4, DLinear and `--freq`; `run.py` works on a machine without a GPU and from any directory.
@@ -97,7 +99,7 @@ Pretrained models for zero-shot forecasting. They download their weights and nee
 | ☑ | **Moirai** | [Unified Training of Universal Time Series Forecasting Transformers](https://arxiv.org/pdf/2402.02592) | ICML 2024 | [Moirai.py](./tslib/models/Moirai.py) |
 | ☑ | **TimesFM** | [A decoder-only foundation model for time-series forecasting](https://arxiv.org/abs/2310.10688) | ICML 2024 | [TimesFM.py](./tslib/models/TimesFM.py) |
 
-Before you quote a number measured with this library, read [what the numbers mean](./docs/protocol.md): six choices of the evaluation protocol.
+Before you quote a number measured with this library, read [what the numbers mean](./docs/research/protocol.md): six choices of the evaluation protocol.
 
 ## Getting Started
 

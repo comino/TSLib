@@ -1,0 +1,46 @@
+file,name,title,venue,url
+FISformer,FISformer,FISformer: Replacing Self-Attention With a Fuzzy Inference System in Transformer Models for Time Series Forecasting,IEEE TFS 2026,https://doi.org/10.1109/TFUZZ.2026.3690012
+MambaSingleLayer,MambaSL,MambaSL: Exploring Single-Layer Mamba for Time Series Classification,ICLR 2026,https://openreview.net/forum?id=YDl4vqQqGP
+Times2D,Times2D,Times2D: Multi-Period Decomposition and Derivative Mapping for General Time Series Forecasting,AAAI 2025,https://arxiv.org/abs/2504.00118
+TimeFilter,TimeFilter,TimeFilter: Patch-Specific Spatial-Temporal Graph Filtration for Time Series Forecasting,ICML 2025,https://arxiv.org/abs/2501.13041
+KANAD,KAN-AD,KAN-AD: Time Series Anomaly Detection with Kolmogorov-Arnold Networks,ICML 2025,https://arxiv.org/abs/2411.00278
+MultiPatchFormer,MultiPatchFormer,A multiscale model for multivariate time series forecasting,Scientific Reports 2025,https://www.nature.com/articles/s41598-024-82417-4
+WPMixer,WPMixer,WPMixer: Efficient Multi-Resolution Mixing for Long-Term Time Series Forecasting,AAAI 2025,https://arxiv.org/abs/2412.17176
+TimeXer,TimeXer,TimeXer: Empowering Transformers for Time Series Forecasting with Exogenous Variables,NeurIPS 2024,https://arxiv.org/abs/2402.19072
+TimeMixer,TimeMixer,TimeMixer: Decomposable Multiscale Mixing for Time Series Forecasting,ICLR 2024,https://openreview.net/pdf?id=7oLshfEIC2
+iTransformer,iTransformer,iTransformer: Inverted Transformers Are Effective for Time Series Forecasting,ICLR 2024,https://arxiv.org/abs/2310.06625
+LMSAutoTSF,LMSAutoTSF,LMS-AutoTSF: Learnable Multi-Scale Decomposition and Integrated Autocorrelation for Time Series Forecasting,arXiv 2024,https://arxiv.org/abs/2412.06866
+MSGNet,MSGNet,MSGNet: Learning Multi-Scale Inter-Series Correlations for Multivariate Time Series Forecasting,AAAI 2024,https://dl.acm.org/doi/10.1609/aaai.v38i10.28991
+PAttn,PAttn,Are Language Models Actually Useful for Time Series Forecasting?,NeurIPS 2024,https://arxiv.org/pdf/2406.16964
+TSMixer,TSMixer,TSMixer: An All-MLP Architecture for Time Series Forecasting,arXiv 2023,https://arxiv.org/pdf/2303.06053.pdf
+PatchTST,PatchTST,A Time Series is Worth 64 Words: Long-term Forecasting with Transformers,ICLR 2023,https://openreview.net/pdf?id=Jbdc0vTOcol
+TimesNet,TimesNet,TimesNet: Temporal 2D-Variation Modeling for General Time Series Analysis,ICLR 2023,https://openreview.net/pdf?id=ju_Uqw384Oq
+DLinear,DLinear,Are Transformers Effective for Time Series Forecasting?,AAAI 2023,https://arxiv.org/pdf/2205.13504.pdf
+Mamba,Mamba,Mamba: Linear-Time Sequence Modeling with Selective State Spaces,arXiv 2023,https://arxiv.org/abs/2312.00752
+MambaSimple,Mamba,Mamba: Linear-Time Sequence Modeling with Selective State Spaces,arXiv 2023,https://arxiv.org/abs/2312.00752
+SegRNN,SegRNN,SegRNN: Segment Recurrent Neural Network for Long-Term Time Series Forecasting,arXiv 2023,https://arxiv.org/abs/2308.11200.pdf
+Koopa,Koopa,Koopa: Learning Non-stationary Time Series Dynamics with Koopman Predictors,NeurIPS 2023,https://arxiv.org/pdf/2305.18803.pdf
+FreTS,FreTS,Frequency-domain MLPs are More Effective Learners in Time Series Forecasting,NeurIPS 2023,https://arxiv.org/pdf/2311.06184.pdf
+MICN,MICN,MICN: Multi-scale Local and Global Context Modeling for Long-term Series Forecasting,ICLR 2023,https://openreview.net/pdf?id=zt53IDUR1U
+Crossformer,Crossformer,Crossformer: Transformer Utilizing Cross-Dimension Dependency for Multivariate Time Series Forecasting,ICLR 2023,https://openreview.net/pdf?id=vSVLM2j9eie
+TiDE,TiDE,Long-term Forecasting with TiDE: Time-series Dense Encoder,arXiv 2023,https://arxiv.org/pdf/2304.08424.pdf
+LightTS,LightTS,Less Is More: Fast Multivariate Time Series Forecasting with Light Sampling-oriented MLP Structures,arXiv 2022,https://arxiv.org/abs/2207.01186
+ETSformer,ETSformer,ETSformer: Exponential Smoothing Transformers for Time-series Forecasting,arXiv 2022,https://arxiv.org/abs/2202.01381
+Nonstationary_Transformer,Non-stationary Transformer,Non-stationary Transformers: Exploring the Stationarity in Time Series Forecasting,NeurIPS 2022,https://openreview.net/pdf?id=ucNDIDRNjjv
+FEDformer,FEDformer,FEDformer: Frequency Enhanced Decomposed Transformer for Long-term Series Forecasting,ICML 2022,https://proceedings.mlr.press/v162/zhou22g.html
+Pyraformer,Pyraformer,Pyraformer: Low-complexity Pyramidal Attention for Long-range Time Series Modeling and Forecasting,ICLR 2022,https://openreview.net/pdf?id=0EXmFzUn5I
+SCINet,SCINet,SCINet: Time Series Modeling and Forecasting with Sample Convolution and Interaction,NeurIPS 2022,https://openreview.net/pdf?id=AyajSjTAzmg
+FiLM,FiLM,FiLM: Frequency improved Legendre Memory Model for Long-term Time Series Forecasting,NeurIPS 2022,https://openreview.net/forum?id=zTQdHSQUQWc
+Autoformer,Autoformer,Autoformer: Decomposition Transformers with Auto-Correlation for Long-Term Series Forecasting,NeurIPS 2021,https://openreview.net/pdf?id=I55UqU-M11y
+Informer,Informer,Informer: Beyond Efficient Transformer for Long Sequence Time-Series Forecasting,AAAI 2021,https://ojs.aaai.org/index.php/AAAI/article/view/17325/17132
+Reformer,Reformer,Reformer: The Efficient Transformer,ICLR 2020,https://openreview.net/forum?id=rkgNKkHtvB
+TemporalFusionTransformer,TFT,Temporal Fusion Transformers for Interpretable Multi-horizon Time Series Forecasting,arXiv 2019,https://arxiv.org/abs/1912.09363
+Transformer,Transformer,Attention is All You Need,NeurIPS 2017,https://proceedings.neurips.cc/paper/2017/file/3f5ee243547dee91fbd053c1c4a845aa-Paper.pdf
+Chronos2,Chronos2,Chronos-2: From Univariate to Universal Forecasting,arXiv 2025,https://arxiv.org/abs/2510.15821
+TiRex,TiRex,TiRex: Zero-Shot Forecasting Across Long and Short Horizons with Enhanced In-Context Learning,NeurIPS 2025,https://arxiv.org/pdf/2505.23719
+Sundial,Sundial,Sundial: A Family of Highly Capable Time Series Foundation Models,ICML 2025,https://arxiv.org/pdf/2502.00816
+TimeMoE,Time-MoE,Time-MoE: Billion-Scale Time Series Foundation Models with Mixture of Experts,ICLR 2025,https://arxiv.org/pdf/2409.16040
+,Toto,Toto: Time Series Optimized Transformer for Observability,arXiv 2024,https://arxiv.org/pdf/2407.07874
+Chronos,Chronos,Chronos: Learning the Language of Time Series,TMLR 2024,https://arxiv.org/pdf/2403.07815
+Moirai,Moirai,Unified Training of Universal Time Series Forecasting Transformers,ICML 2024,https://arxiv.org/pdf/2402.02592
+TimesFM,TimesFM,A decoder-only foundation model for time-series forecasting,ICML 2024,https://arxiv.org/abs/2310.10688
