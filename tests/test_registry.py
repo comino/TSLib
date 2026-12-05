@@ -16,8 +16,16 @@ SMALL = dict(seq_len=96, enc_in=7, dec_in=7, c_out=7, d_model=32, d_ff=32, n_hea
 B = 2
 
 
-def sizes(task):  # what the scripts of the task pass
-    return dict(pred_len=24) if "forecast" in task else dict(label_len=0, pred_len=0, num_class=4)
+# a forecaster that ignores the task rebuilds the window when its horizon is the window
+EXTRA = {pair: dict(pred_len=96) for pair in [("PAttn", "anomaly_detection"), ("LMSAutoTSF", "imputation"),
+                                              ("LMSAutoTSF", "anomaly_detection"), ("Times2D", "imputation"),
+                                              ("Times2D", "anomaly_detection")]}
+EXTRA["TimeMixer", "classification"] = dict(channel_independence=0)  # what it needs with several channels
+
+
+def sizes(task, name=None):  # what the scripts of the task pass, and what the pair needs besides
+    base = dict(pred_len=24) if "forecast" in task else dict(label_len=0, pred_len=0, num_class=4)
+    return {**base, **EXTRA.get((name, task), {})}
 
 
 def offered(name):
@@ -57,20 +65,21 @@ def test_every_model_file_has_an_entry_and_every_entry_a_file():
 def test_an_offered_task_gives_its_shape_and_any_other_task_is_refused(name, task):
     torch.manual_seed(0)
     if task in offered(name):
-        assert keeps_the_contract(build_model(name, task_name=task, **SMALL, **sizes(task)), task)
+        assert keeps_the_contract(build_model(name, task_name=task, **SMALL, **sizes(task, name)), task)
         return
     with pytest.raises(ValueError, match=f"{name} .*{offered(name)[0] if offered(name) else 'offers'}"):
         build_model(name, task_name=task, **SMALL, **sizes(task))
     # and the registry does not hide a task that works: built past the check, the model fails the task
     first = offered(name)[0]
     args = build_model(name, task_name=first, **SMALL, **sizes(first)).args
-    vars(args).update(task_name=task, **sizes(task))
-    try:
-        model = importlib.import_module(f"tslib.models.{name}").Model(args).float()
-    except Exception:
-        return
-    model.args = args
-    assert not keeps_the_contract(model, task)
+    for horizon in ((24,) if "forecast" in task else (0, 96)):  # 96: the horizon is the window
+        vars(args).update({**sizes(task), "task_name": task, "pred_len": horizon})
+        try:
+            model = importlib.import_module(f"tslib.models.{name}").Model(args).float()
+        except Exception:
+            continue
+        model.args = args
+        assert not keeps_the_contract(model, task)
 
 
 @pytest.mark.parametrize("name", [name for name in RUNNABLE if name != "KANAD"])
@@ -116,3 +125,23 @@ def test_entries_say_what_cannot_be_built_offline():
     assert {name for name, entry in MODELS.items() if entry.note == "reads data"} == READS_DATA
     assert {name: MODELS[name].needs for name in OPTIONAL} == OPTIONAL
     assert MODELS["Reformer"].needs == "reformer_pytorch" and MODELS["iTransformer"].needs == ""
+
+
+def test_a_model_file_without_an_entry_runs_as_before(monkeypatch):
+    # README "Develop Your Own Model": add the model file to tslib/models - nothing else
+    monkeypatch.delitem(MODELS, "DLinear")
+    assert forecast(build_model("DLinear", seq_len=96, pred_len=24, enc_in=7), torch.randn(B, 96, 7)).shape == (B, 24, 7)
+    Exp_Long_Term_Forecast(default_args(model="DLinear", task_name="long_term_forecast"))
+
+
+def test_the_experiments_answer_a_name_without_a_file_with_the_names():
+    with pytest.raises(ValueError, match="no model 'MTSMixer'.*TSMixer"):
+        Exp_Long_Term_Forecast(default_args(model="MTSMixer", task_name="long_term_forecast"))
+
+
+def test_a_default_is_filled_only_where_the_command_lines_value_fails():
+    assert build_model("SegRNN", seq_len=192, pred_len=192, enc_in=7).args.seg_len == 96  # 96 divides both
+    assert build_model("SegRNN", seq_len=96, pred_len=24, enc_in=7).args.seg_len == 24
+    scales = build_model("TimeMixer", seq_len=96, pred_len=24, enc_in=7, down_sampling_layers=1,
+                         down_sampling_method="avg").args  # the caller chose the scales: the window stays run.py's
+    assert (scales.down_sampling_layers, scales.down_sampling_window) == (1, 1)
