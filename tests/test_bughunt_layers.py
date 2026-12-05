@@ -2,14 +2,14 @@
 import numpy as np
 import torch
 
-from layers.AutoCorrelation import AutoCorrelationLayer
-from layers.Embed import TemporalEmbedding
-from layers.ETSformer_EncDec import LevelLayer
-from layers.FourierCorrelation import FourierBlock
-from layers.Pyraformer_EncDec import Encoder as PyraformerEncoder
-from layers.SelfAttention_Family import AttentionLayer, ProbAttention
-from layers.StandardNorm import masked_standardize
-from layers.Transformer_EncDec import ConvLayer
+from tslib.layers.AutoCorrelation import AutoCorrelationLayer
+from tslib.layers.Embed import TemporalEmbedding
+from tslib.layers.ETSformer_EncDec import LevelLayer
+from tslib.layers.FourierCorrelation import FourierBlock
+from tslib.layers.Pyraformer_EncDec import Encoder as PyraformerEncoder
+from tslib.layers.SelfAttention_Family import AttentionLayer, ProbAttention
+from tslib.layers.StandardNorm import masked_standardize
+from tslib.layers.Transformer_EncDec import ConvLayer
 from tslib import default_args
 from tests.known import known_deviation
 

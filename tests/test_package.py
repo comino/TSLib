@@ -26,7 +26,7 @@ def test_using_tslib_imports_no_other_top_level_module_of_the_repository():
 
 
 def test_the_wheel_holds_only_tslib_and_forecasts_outside_the_repository(tmp_path):
-    skip = shutil.ignore_patterns(".*", "tests", "scripts", "pic", "tutorial", "dataset", "build", "*.egg-info", "_*")
+    skip = shutil.ignore_patterns(".*", "tests", "scripts", "pic", "tutorial", "dataset", "build", "*.egg-info", "_main")
     shutil.copytree(ROOT, tmp_path / "src", ignore=skip)  # the build writes into its source folder
     built = subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation",
                             "-w", str(tmp_path), str(tmp_path / "src")], capture_output=True, text=True)

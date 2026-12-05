@@ -6,8 +6,8 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from data_provider import data_factory
-from exp.exp_classification import Exp_Classification
+from tslib.data_provider import data_factory
+from tslib.exp.exp_classification import Exp_Classification
 
 
 class FixedLogits(nn.Module):

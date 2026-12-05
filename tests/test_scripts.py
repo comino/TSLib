@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 
-from run import build_parser
+from tslib.cli import build_parser
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 OPTIONS = [option for action in build_parser()._actions for option in action.option_strings]

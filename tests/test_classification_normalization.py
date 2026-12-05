@@ -7,9 +7,9 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from data_provider.data_factory import data_provider
-from data_provider.data_loader import UEAloader
-from exp.exp_classification import Exp_Classification
+from tslib.data_provider.data_factory import data_provider
+from tslib.data_provider.data_loader import UEAloader
+from tslib.exp.exp_classification import Exp_Classification
 
 
 class ClassificationNormalizationTest(unittest.TestCase):
@@ -103,7 +103,7 @@ class ClassificationNormalizationTest(unittest.TestCase):
             data_set = SimpleNamespace(normalizer=training_normalizer, class_names=['a', 'b'])
             return data_set, object()
 
-        with patch('exp.exp_classification.data_provider', new=provide_data):
+        with patch('tslib.exp.exp_classification.data_provider', new=provide_data):
             experiment._get_data('TRAIN')
             experiment._get_data('TEST')
 

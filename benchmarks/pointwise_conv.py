@@ -14,7 +14,7 @@ import torch
 from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from layers.Conv_Blocks import PointwiseConv1d  # noqa: E402
+from tslib.layers.Conv_Blocks import PointwiseConv1d  # noqa: E402
 
 threads, steps = int(sys.argv[1]), int(sys.argv[2])
 torch.set_num_threads(threads)
@@ -27,7 +27,7 @@ batch = torch.randn(B, L, C), torch.randn(B, L, 4), torch.randn(B, 48 + H, C), t
 FORWARD = {"linear": PointwiseConv1d.forward, "convolution": nn.Conv1d.forward}
 
 for name in sys.argv[3:]:
-    model = importlib.import_module(f"models.{name}").Model(config)
+    model = importlib.import_module(f"tslib.models.{name}").Model(config)
     times = {kind: [] for kind in FORWARD}
     for step in range(steps + 1):  # interleaved, so load on the machine hits both alike; step 0 warms up
         for kind in sorted(FORWARD, reverse=step % 2):

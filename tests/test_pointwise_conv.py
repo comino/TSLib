@@ -15,7 +15,7 @@ CONFIG = dict(task_name="long_term_forecast", features="M", seq_len=48, label_le
 
 
 def pointwise():  # imported in the test body, so a missing class is a failure and not a collection error
-    return importlib.import_module("layers.Conv_Blocks").PointwiseConv1d
+    return importlib.import_module("tslib.layers.Conv_Blocks").PointwiseConv1d
 
 
 @pytest.mark.parametrize("bias", [True, False])
@@ -41,7 +41,7 @@ def test_anything_but_a_plain_kernel_1_convolution_is_refused(kwargs):
 @pytest.mark.parametrize("training", [False, True], ids=["eval", "train with dropout"])
 def test_model_forecasts_the_same_as_with_the_convolution(name, training, monkeypatch):
     torch.manual_seed(0)
-    model = importlib.import_module(f"models.{name}").Model(SimpleNamespace(**CONFIG)).train(training)
+    model = importlib.import_module(f"tslib.models.{name}").Model(SimpleNamespace(**CONFIG)).train(training)
     assert any(isinstance(m, pointwise()) for m in model.modules())
     x, marks = torch.randn(2, 48, 4), torch.randn(2, 48, 4)
     dec, dec_marks = torch.randn(2, 72, 4), torch.randn(2, 72, 4)  # label_len + pred_len
@@ -64,6 +64,6 @@ def kernel_1_convolutions(path):
 
 
 def test_no_plain_kernel_1_convolution_is_left():
-    found = [site for folder in ("layers", "models") for path in sorted((ROOT / folder).glob("*.py"))
+    found = [site for folder in ("layers", "models") for path in sorted((ROOT / "tslib" / folder).glob("*.py"))
              for site in kernel_1_convolutions(path)]
     assert not found, f"use layers.Conv_Blocks.PointwiseConv1d: {found}"

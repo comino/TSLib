@@ -4,10 +4,10 @@ import pytest
 import torch
 
 from tslib import default_args
-from utils import augmentation
-from utils.dtw import shape_dtw
-from utils.metrics import CORR
-from utils.tools import EarlyStopping
+from tslib.utils import augmentation
+from tslib.utils.dtw import shape_dtw
+from tslib.utils.metrics import CORR
+from tslib.utils.tools import EarlyStopping
 
 RAMP = np.arange(12.).reshape(-1, 1)
 STEP = np.where(np.arange(12) < 3, 0., 50.).reshape(-1, 1)

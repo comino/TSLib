@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tslib-torch"
+version = "0.1.0"
+description = "Deep time series models for forecasting, imputation, anomaly detection and classification"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+# The core: enough to build the models, forecast and load local files. For a GPU, install the torch build of
+# your platform first (https://pytorch.org).
+dependencies = ["torch", "numpy", "pandas", "scikit-learn", "scipy", "einops"]
+
+[project.optional-dependencies]  # imported only by the model or dataset that uses them
+reformer = ["reformer-pytorch"]
+wavelet = ["PyWavelets"]
+mamba = ["mamba-ssm"]
+plot = ["matplotlib"]
+datasets = ["sktime", "patool", "huggingface_hub", "datasets", "tqdm"]
+chronos = ["chronos-forecasting"]
+tirex = ["tirex-ts"]
+timesfm = ["timesfm"]
+moirai = ["uni2ts"]
+transformers = ["transformers"]
+
+[project.urls]
+Repository = "https://github.com/comino/TSLib"
+
+[tool.setuptools.packages.find]
+include = ["tslib*"]

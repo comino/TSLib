@@ -5,9 +5,9 @@ import pandas as pd
 import pytest
 import torch
 
-from layers.Embed import TimeFeatureEmbedding
-from models import TemporalFusionTransformer, TiDE
-from utils.timefeatures import time_features
+from tslib.layers.Embed import TimeFeatureEmbedding
+from tslib.models import TemporalFusionTransformer, TiDE
+from tslib.utils.timefeatures import time_features
 
 
 @pytest.mark.parametrize("freq", ["h", "t", "s", "w", "d", "b", "15min", "3h", "10s", "2d", "H"])

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import torch
 from torch import nn
 
-from models.DLinear import Model
+from tslib.models.DLinear import Model
 
 
 def build(**extra):

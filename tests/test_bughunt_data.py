@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from data_provider.data_factory import data_provider
+from tslib.data_provider.data_factory import data_provider
 from tslib import default_args
 
 ETT_ROWS = {'ETTh1': 20 * 30 * 24, 'ETTm1': 20 * 30 * 24 * 4, 'custom': 200}
@@ -127,7 +127,7 @@ def test_uea_jitter_differs_between_samples_and_epochs(tmp_path):
 
 def classification_splits(root):
     """The TRAIN and TEST sets as Exp_Classification loads them."""
-    from exp.exp_classification import Exp_Classification
+    from tslib.exp.exp_classification import Exp_Classification
     exp = Exp_Classification.__new__(Exp_Classification)
     exp.args, exp.normalizer, exp.class_names = uea_args(root, 'Synthetic'), None, None
     return exp._get_data('TRAIN')[0], exp._get_data('TEST')[0]

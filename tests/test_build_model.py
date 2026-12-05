@@ -5,11 +5,11 @@ from pathlib import Path
 import pytest
 import torch
 
-from exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
-from run import build_parser
+from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
+from tslib.cli import build_parser
 from tslib import build_model, default_args
 
-MODELS = sorted(path.stem for path in (Path(__file__).resolve().parent.parent / "models").glob("*.py") if path.stem != "__init__")
+MODELS = sorted(path.stem for path in (Path(__file__).resolve().parent.parent / "tslib" / "models").glob("*.py") if path.stem != "__init__")
 PRETRAINED = {"Chronos", "Chronos2", "Moirai", "Sundial", "TimeMoE", "TimesFM", "TiRex"}  # building them downloads weights
 READS_DATA = {"Koopa"}  # its constructor loads the training split
 OPTIONAL = {"Mamba": "mamba_ssm", "MambaSingleLayer": "mamba_ssm"}  # needs CUDA to install: neither is built or run here

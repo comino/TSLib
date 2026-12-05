@@ -220,7 +220,7 @@ bash ./scripts/classification/TimesNet.sh
 
 
 ### 开发自定义模型
-- 将模型文件放入 `./models`，可参考 `./models/Transformer.py`。
+- 将模型文件放入 `./tslib/models`，可参考 `./tslib/models/Transformer.py`。
 - 在 `./scripts` 下创建对应的运行脚本。
 
 ### 注意事项：
@@ -237,34 +237,37 @@ Time-Series-Library/
 ├── requirements.txt              # pip依赖列表，直接pip install复现环境
 ├── LICENSE / CONTRIBUTING.md     # 原项目许可与贡献指南
 ├── run.py                        # 单入口脚本，解析参数并调度各任务
-├── exp/                          # 各任务实验管线，封装训练/验证/测试
-│   ├── exp_basic.py              # 实验基类，注册所有模型，统一构建流程
-│   ├── exp_long_term_forecasting.py    # 长期预测实验逻辑
-│   ├── exp_short_term_forecasting.py   # 短期预测实验逻辑
-│   ├── exp_imputation.py               # 缺失值填充实验
-│   ├── exp_anomaly_detection.py        # 异常检测实验
-│   ├── exp_classification.py           # 分类实验
-│   └── exp_zero_shot_forecasting.py    # LTSM零样本预测评估
-├── data_provider/                # 数据入口，负责数据集载入与切分
-│   ├── data_factory.py           # 根据任务选择对应DataLoader
-│   ├── data_loader.py            # 通用时序数据读取与滑窗逻辑
-│   ├── uea.py / m4.py            # UEA、M4等特定数据格式处理
-│   └── __init__.py               # 暴露上层可用的数据工厂接口
-├── models/                       # 所有模型实现，文件名即模型名
-│   ├── TimesNet.py、TimeMixer.py 等 # 主流预测模型
-│   ├── Chronos2.py、TiRex.py     # LTSM零样本模型
-│   └── __init__.py               # 统一导出供实验模块按名称实例化
-├── layers/                       # 复用层/块，如注意力、卷积、嵌入
-│   ├── Transformer_EncDec.py     # Transformer编解码堆栈
-│   ├── AutoCorrelation.py        # 自相关算子
-│   ├── MultiWaveletCorrelation.py# 频域单元
-│   └── Embed.py 等               # 各模型共享基元
-├── utils/                        # 工具集合
-│   ├── metrics.py                # MSE/MAE/DTW等评估指标
-│   ├── tools.py                  # 训练通用工具，比如EarlyStopping
-│   ├── augmentation.py           # 分类/检测任务增强策略
-│   ├── print_args.py             # 统一打印参数
-│   └── masking.py / losses.py    # 任务相关辅助函数
+├── tslib/                        # Python 包：pip 安装，以 tslib 导入
+│   ├── __init__.py               # build_model、forecast、default_args
+│   ├── cli.py                    # run.py 背后的参数解析与任务调度
+│   ├── exp/                          # 各任务实验管线，封装训练/验证/测试
+│   │   ├── exp_basic.py              # 实验基类，注册所有模型，统一构建流程
+│   │   ├── exp_long_term_forecasting.py    # 长期预测实验逻辑
+│   │   ├── exp_short_term_forecasting.py   # 短期预测实验逻辑
+│   │   ├── exp_imputation.py               # 缺失值填充实验
+│   │   ├── exp_anomaly_detection.py        # 异常检测实验
+│   │   ├── exp_classification.py           # 分类实验
+│   │   └── exp_zero_shot_forecasting.py    # LTSM零样本预测评估
+│   ├── data_provider/                # 数据入口，负责数据集载入与切分
+│   │   ├── data_factory.py           # 根据任务选择对应DataLoader
+│   │   ├── data_loader.py            # 通用时序数据读取与滑窗逻辑
+│   │   ├── uea.py / m4.py            # UEA、M4等特定数据格式处理
+│   │   └── __init__.py               # 暴露上层可用的数据工厂接口
+│   ├── models/                       # 所有模型实现，文件名即模型名
+│   │   ├── TimesNet.py、TimeMixer.py 等 # 主流预测模型
+│   │   ├── Chronos2.py、TiRex.py     # LTSM零样本模型
+│   │   └── __init__.py               # 统一导出供实验模块按名称实例化
+│   ├── layers/                       # 复用层/块，如注意力、卷积、嵌入
+│   │   ├── Transformer_EncDec.py     # Transformer编解码堆栈
+│   │   ├── AutoCorrelation.py        # 自相关算子
+│   │   ├── MultiWaveletCorrelation.py# 频域单元
+│   │   └── Embed.py 等               # 各模型共享基元
+│   ├── utils/                        # 工具集合
+│   │   ├── metrics.py                # MSE/MAE/DTW等评估指标
+│   │   ├── tools.py                  # 训练通用工具，比如EarlyStopping
+│   │   ├── augmentation.py           # 分类/检测任务增强策略
+│   │   ├── print_args.py             # 统一打印参数
+│   │   └── masking.py / losses.py    # 任务相关辅助函数
 ├── scripts/                      # 复现实验的bash脚本
 │   ├── long_term_forecast/       # 按数据集/模型划分的长期预测脚本
 │   ├── short_term_forecast/      # M4等短期预测脚本
