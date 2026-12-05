@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from data_provider.uea import Normalizer
-from exp.exp_classification import Exp_Classification
+from tslib.data_provider.uea import Normalizer
+from tslib.exp.exp_classification import Exp_Classification
 
 HEADER = "@problemName Synthetic\n@timestamps false\n@univariate true\n@classLabel true a b\n@data\n"
 

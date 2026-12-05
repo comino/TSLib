@@ -14,3 +14,4 @@ patool==4.0.3
 huggingface_hub==0.36.0
 datasets==4.5.0
 pytest==8.4.2
+setuptools==80.9.0  # builds the wheel in tests/test_package.py

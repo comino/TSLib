@@ -7,9 +7,10 @@ newest first. The fork started from upstream `4e938a1` (2026-04-18).
 
 Tools:
 
-- `tslib.build_model("iTransformer", seq_len=96, pred_len=24, enc_in=7)` returns the model that `run.py --model iTransformer` trains, with the command line's defaults; `tslib.default_args()` returns those defaults. `run.py` keeps its arguments in `build_parser()`.
+- Package: the code is one installable package, `tslib`. `pip install "git+https://github.com/comino/TSLib.git"` installs it with its core dependencies, and `from tslib import build_model, forecast` then works from any folder; packages single models need are extras (`pyproject.toml`); it requires pandas 2, since the data loaders do not run on pandas 3 yet. For this `models/`, `layers/`, `utils/`, `data_provider/` and `exp/` moved under `tslib/` and the code of `run.py` to `tslib/cli.py`: an import `from models.X` becomes `from tslib.models.X`, and `from run import build_parser` becomes `from tslib.cli import build_parser`. `run.py` stays as the entry of the scripts, which run unchanged; without a clone the same command line is `python -m tslib.cli`. No model's numbers change.
+- `tslib.build_model("iTransformer", seq_len=96, pred_len=24, enc_in=7)` returns the model that `run.py --model iTransformer` trains, with the command line's defaults; `tslib.default_args()` returns those defaults. The arguments are defined in `tslib.cli.build_parser()`.
 - `tslib.forecast(model, x)` returns the forecast for a batch of windows: it builds the decoder input as the experiments do and cuts the output to the horizon. Tested on 33 forecasting models: all but those that download weights, Koopa (reads data when built) and Mamba (needs `mamba_ssm`).
-- Light core: `requirements-core.txt` (numpy, pandas, scikit-learn, scipy, einops, plus PyTorch) is enough to build the models, forecast and load local files. reformer-pytorch, matplotlib, sktime, datasets and huggingface_hub are imported when used; unused imports of matplotlib, patool and tqdm are gone. Before, every attention model needed reformer-pytorch and every data loader sktime and the Hugging Face packages.
+- Light core: the package's dependencies (numpy, pandas, scikit-learn, scipy, einops, plus PyTorch) are enough to build the models, forecast and load local files. reformer-pytorch, matplotlib, sktime, datasets and huggingface_hub are imported when used; unused imports of matplotlib, patool and tqdm are gone. Before, every attention model needed reformer-pytorch and every data loader sktime and the Hugging Face packages.
 
 Speed:
 

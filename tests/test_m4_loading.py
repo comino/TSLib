@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 import torch
 
-from data_provider import data_loader
-from data_provider.data_loader import Dataset_M4
+from tslib.data_provider import data_loader
+from tslib.data_provider.data_loader import Dataset_M4
 
 NAN = float("nan")
 SERIES = {"M1": [1.0, 2.0, 3.0, NAN, NAN], "M2": [4.0, 5.0, 6.0, 7.0, 8.0], "Y1": [9.0, 9.5, NAN, NAN, NAN]}

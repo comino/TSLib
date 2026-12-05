@@ -62,7 +62,7 @@ TSLib 是一个面向深度学习研究者的开源库，特别适用于深度�
 更多详情可参考我们关于 [[TimesNet]](https://arxiv.org/abs/2210.02186) 的最新论文，实时在线版本即将发布。
 
 **新增基线模型**（综合评测后将加入排行榜）。
-  - [x] **FISformer** - FISformer: Replacing Self-Attention With a Fuzzy Inference System in Transformer Models for Time Series Forecasting [[IEEE TFS 2026]](https://doi.org/10.1109/TFUZZ.2026.3690012) [[Code]](https://github.com/comino/TSLib/blob/main/models/FISformer.py)
+  - [x] **FISformer** - FISformer: Replacing Self-Attention With a Fuzzy Inference System in Transformer Models for Time Series Forecasting [[IEEE TFS 2026]](https://doi.org/10.1109/TFUZZ.2026.3690012) [[Code]](https://github.com/comino/TSLib/blob/main/tslib/models/FISformer.py)
   - [x] **MambaSL** - MambaSL: Exploring Single-Layer Mamba for Time Series Classification [[ICLR 2026]](https://openreview.net/forum?id=YDl4vqQqGP) [[Code]](https://github.com/thuml/Time-Series-Library/blob/main/models/MambaSingleLayer.py)
   - [x] **TimeFilter** - TimeFilter: Patch-Specific Spatial-Temporal Graph Filtration for Time Series Forecasting [[ICML 2025]](https://arxiv.org/abs/2501.13041) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/TimeFilter.py)
   - [x] **KAN-AD** - KAN-AD: Time Series Anomaly Detection with Kolmogorov-Arnold Networks [[ICML 2025]](https://arxiv.org/abs/2411.00278) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/KANAD.py)
@@ -98,10 +98,22 @@ TSLib 是一个面向深度学习研究者的开源库，特别适用于深度�
 可从 [[Google Drive]](https://drive.google.com/drive/folders/13Cg1KYOlzM5C7K8gK8NfC-F3EYxkM3D2?usp=sharing)、[[Baidu Drive]](https://pan.baidu.com/s/1r3KhGd0Q9PJIUZdfEYoymg?pwd=i9iy) 或 [[Hugging Face]](https://huggingface.co/datasets/thuml/Time-Series-Library) 下载预处理数据，并置于 `./dataset` 目录。
 
 ### 安装
+
+**作为库使用**（模型以及 `tslib.build_model`、`tslib.forecast`），可在任意目录下使用：
+
+```bash
+pip install torch   # 选择适合你平台的版本：https://pytorch.org
+pip install "git+https://github.com/comino/TSLib.git"
+```
+
+这会安装 `tslib` 包及其核心依赖（numpy、pandas、scikit-learn、scipy、einops）。仅个别模型或数据集需要的包以 extras 形式提供，例如 `pip install "tslib-torch[reformer] @ git+https://github.com/comino/TSLib.git"`；可用的 extras 见 `pyproject.toml`。Mamba 与 Moirai 不是 extras，需按下文克隆方式安装（步骤 3 至 5）。暂不支持 pandas 3，安装时会使用 pandas 2。此时 `run.py` 的命令行为 `python -m tslib.cli ...`；其测试阶段会绘图，因此需要 `plot` extra。
+
+**复现实验**（`run.py` 与脚本）请在克隆的仓库中进行：
+
 1. 克隆本仓库
    ```bash
-   git clone https://github.com/thuml/Time-Series-Library.git
-   cd Time-Series-Library
+   git clone https://github.com/comino/TSLib.git
+   cd TSLib
    ```
 
 2. 创建新的 Conda 环境
@@ -122,7 +134,7 @@ TSLib 是一个面向深度学习研究者的开源库，特别适用于深度�
    pip install -r requirements.txt
    ```
 
-4. 安装 Mamba 模型依赖（models/Mamba.py 需要）
+4. 安装 Mamba 模型依赖（tslib/models/Mamba.py 需要）
    > ⚠️ **只有linux版本**
    > ⚠️ **CUDA 兼容性提示**
    > Mamba 预编译包与 **CUDA 版本强相关**。
@@ -135,7 +147,7 @@ TSLib 是一个面向深度学习研究者的开源库，特别适用于深度�
    pip install https://github.com/state-spaces/mamba/releases/download/v2.2.6.post3/mamba_ssm-2.2.6.post3+cu12torch2.5cxx11abiFALSE-cp311-cp311-linux_x86_64.whl
    ```
 
-5. 安装 Moirai 模型依赖（models/Moirai.py 需要）
+5. 安装 Moirai 模型依赖（tslib/models/Moirai.py 需要）
    ```bash
    pip install uni2ts --no-deps
    ```
@@ -220,7 +232,7 @@ bash ./scripts/classification/TimesNet.sh
 
 
 ### 开发自定义模型
-- 将模型文件放入 `./models`，可参考 `./models/Transformer.py`。
+- 将模型文件放入 `./tslib/models`，可参考 `./tslib/models/Transformer.py`。
 - 在 `./scripts` 下创建对应的运行脚本。
 
 ### 注意事项：
@@ -237,34 +249,37 @@ Time-Series-Library/
 ├── requirements.txt              # pip依赖列表，直接pip install复现环境
 ├── LICENSE / CONTRIBUTING.md     # 原项目许可与贡献指南
 ├── run.py                        # 单入口脚本，解析参数并调度各任务
-├── exp/                          # 各任务实验管线，封装训练/验证/测试
-│   ├── exp_basic.py              # 实验基类，注册所有模型，统一构建流程
-│   ├── exp_long_term_forecasting.py    # 长期预测实验逻辑
-│   ├── exp_short_term_forecasting.py   # 短期预测实验逻辑
-│   ├── exp_imputation.py               # 缺失值填充实验
-│   ├── exp_anomaly_detection.py        # 异常检测实验
-│   ├── exp_classification.py           # 分类实验
-│   └── exp_zero_shot_forecasting.py    # LTSM零样本预测评估
-├── data_provider/                # 数据入口，负责数据集载入与切分
-│   ├── data_factory.py           # 根据任务选择对应DataLoader
-│   ├── data_loader.py            # 通用时序数据读取与滑窗逻辑
-│   ├── uea.py / m4.py            # UEA、M4等特定数据格式处理
-│   └── __init__.py               # 暴露上层可用的数据工厂接口
-├── models/                       # 所有模型实现，文件名即模型名
-│   ├── TimesNet.py、TimeMixer.py 等 # 主流预测模型
-│   ├── Chronos2.py、TiRex.py     # LTSM零样本模型
-│   └── __init__.py               # 统一导出供实验模块按名称实例化
-├── layers/                       # 复用层/块，如注意力、卷积、嵌入
-│   ├── Transformer_EncDec.py     # Transformer编解码堆栈
-│   ├── AutoCorrelation.py        # 自相关算子
-│   ├── MultiWaveletCorrelation.py# 频域单元
-│   └── Embed.py 等               # 各模型共享基元
-├── utils/                        # 工具集合
-│   ├── metrics.py                # MSE/MAE/DTW等评估指标
-│   ├── tools.py                  # 训练通用工具，比如EarlyStopping
-│   ├── augmentation.py           # 分类/检测任务增强策略
-│   ├── print_args.py             # 统一打印参数
-│   └── masking.py / losses.py    # 任务相关辅助函数
+├── tslib/                        # Python 包：pip 安装，以 tslib 导入
+│   ├── __init__.py               # build_model、forecast、default_args
+│   ├── cli.py                    # run.py 背后的参数解析与任务调度
+│   ├── exp/                          # 各任务实验管线，封装训练/验证/测试
+│   │   ├── exp_basic.py              # 实验基类，注册所有模型，统一构建流程
+│   │   ├── exp_long_term_forecasting.py    # 长期预测实验逻辑
+│   │   ├── exp_short_term_forecasting.py   # 短期预测实验逻辑
+│   │   ├── exp_imputation.py               # 缺失值填充实验
+│   │   ├── exp_anomaly_detection.py        # 异常检测实验
+│   │   ├── exp_classification.py           # 分类实验
+│   │   └── exp_zero_shot_forecasting.py    # LTSM零样本预测评估
+│   ├── data_provider/                # 数据入口，负责数据集载入与切分
+│   │   ├── data_factory.py           # 根据任务选择对应DataLoader
+│   │   ├── data_loader.py            # 通用时序数据读取与滑窗逻辑
+│   │   ├── uea.py / m4.py            # UEA、M4等特定数据格式处理
+│   │   └── __init__.py               # 暴露上层可用的数据工厂接口
+│   ├── models/                       # 所有模型实现，文件名即模型名
+│   │   ├── TimesNet.py、TimeMixer.py 等 # 主流预测模型
+│   │   ├── Chronos2.py、TiRex.py     # LTSM零样本模型
+│   │   └── __init__.py               # 统一导出供实验模块按名称实例化
+│   ├── layers/                       # 复用层/块，如注意力、卷积、嵌入
+│   │   ├── Transformer_EncDec.py     # Transformer编解码堆栈
+│   │   ├── AutoCorrelation.py        # 自相关算子
+│   │   ├── MultiWaveletCorrelation.py# 频域单元
+│   │   └── Embed.py 等               # 各模型共享基元
+│   ├── utils/                        # 工具集合
+│   │   ├── metrics.py                # MSE/MAE/DTW等评估指标
+│   │   ├── tools.py                  # 训练通用工具，比如EarlyStopping
+│   │   ├── augmentation.py           # 分类/检测任务增强策略
+│   │   ├── print_args.py             # 统一打印参数
+│   │   └── masking.py / losses.py    # 任务相关辅助函数
 ├── scripts/                      # 复现实验的bash脚本
 │   ├── long_term_forecast/       # 按数据集/模型划分的长期预测脚本
 │   ├── short_term_forecast/      # M4等短期预测脚本
@@ -279,12 +294,12 @@ Time-Series-Library/
 ### 理解项目架构：
 
 - **整体流程**：通过 `scripts/*.sh` 设定实验参数 → 调用 `python run.py ...` → `run.py` 解析参数并根据 `task_name` 选择对应 `Exp_*` 类 → `Exp_*` 内部利用 `data_provider` 构造数据加载器、`models` 实例化网络、`utils` 中的工具完成训练/验证/测试 → 结果与模型参数写入 `./checkpoints`。
-- **实验层（exp/）**：`Exp_Basic` 负责注册模型与设备，子类实现 `_get_data/train/test`，将不同任务的差异隔离，方便模型在多任务间复用。
-- **模型与层（models/ + layers/）**：模型文件集中定义各网络结构，公用的注意力、卷积、频域块等沉淀在 `layers/`，减少重复实现。
-- **数据层（data_provider/）**：`data_factory` 按任务返回 Dataset/DataLoader，`data_loader` 封装序列裁剪、滑动窗口、掩码策略，不同任务通过参数控制窗口长度、缺失率、异常比例。
+- **实验层（tslib/exp/）**：`Exp_Basic` 负责注册模型与设备，子类实现 `_get_data/train/test`，将不同任务的差异隔离，方便模型在多任务间复用。
+- **模型与层（tslib/models/ + tslib/layers/）**：模型文件集中定义各网络结构，公用的注意力、卷积、频域块等沉淀在 `tslib/layers/`，减少重复实现。
+- **数据层（tslib/data_provider/）**：`data_factory` 按任务返回 Dataset/DataLoader，`data_loader` 封装序列裁剪、滑动窗口、掩码策略，不同任务通过参数控制窗口长度、缺失率、异常比例。
 - **脚本层（scripts/）**：提供与论文一致的复现实验脚本，涵盖各种数据集/模型/GPU 配置，便于批量跑榜，也可作为自定义实验的起点。
-- **辅助层（utils/）**：`metrics` 统一评估指标，`tools` 中的 `EarlyStopping`、`adjust_learning_rate` 等负责训练调度；`augmentation`/`masking` 等用于任务特定的数据增强或预处理。
-- **学习建议**：阅读顺序推荐 `scripts -> run.py -> exp/exp_basic.py -> 对应 Exp 子类 -> data_provider -> models`，并结合 `tutorial/TimesNet_tutorial.ipynb` 快速熟悉整体调用链，再按需深入模型或层级实现。
+- **辅助层（tslib/utils/）**：`metrics` 统一评估指标，`tools` 中的 `EarlyStopping`、`adjust_learning_rate` 等负责训练调度；`augmentation`/`masking` 等用于任务特定的数据增强或预处理。
+- **学习建议**：阅读顺序推荐 `scripts -> run.py -> tslib/cli.py -> tslib/exp/exp_basic.py -> 对应 Exp 子类 -> data_provider -> models`，并结合 `tutorial/TimesNet_tutorial.ipynb` 快速熟悉整体调用链，再按需深入模型或层级实现。
 
 ## 引用
 

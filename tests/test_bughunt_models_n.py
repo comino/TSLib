@@ -93,7 +93,7 @@ def test_wpmixer_forecasts_the_target_from_all_channels_with_features_ms():
 
 def test_timemixer_dft_decomp_keeps_each_series_strongest_frequencies():
     # DFT decomposition (TimeMixer paper, appendix): the season is the top-k frequencies of the series, the trend the rest.
-    from models.TimeMixer import DFT_series_decomp
+    from tslib.models.TimeMixer import DFT_series_decomp
     steps = torch.arange(32) * 2 * torch.pi / 32
     season = torch.stack([3 * torch.sin(2 * steps), 0.2 * torch.cos(5 * steps)])  # the strongest wave of each window
     trend = 10 + torch.stack([0.5 * torch.sin(7 * steps), 0.05 * torch.sin(7 * steps)])  # a level and a weaker wave
@@ -104,7 +104,7 @@ def test_timemixer_dft_decomp_keeps_each_series_strongest_frequencies():
 
 def test_timemixer_dft_decomp_takes_a_window_with_fewer_frequencies_than_top_k():
     # M4 Yearly at the coarsest scale has 6 steps: all frequencies are season, the mean is the trend
-    from models.TimeMixer import DFT_series_decomp
+    from tslib.models.TimeMixer import DFT_series_decomp
     x = torch.randn(2, 6, 3, generator=torch.Generator().manual_seed(0))
     season, trend = DFT_series_decomp(top_k=5)(x)
     torch.testing.assert_close(trend, x.mean(1, keepdim=True).expand(2, 6, 3), atol=1e-5, rtol=0)

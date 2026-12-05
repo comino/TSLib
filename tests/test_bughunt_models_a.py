@@ -40,7 +40,7 @@ def test_informer_mixes_only_its_decoder_self_attention():
 @known_deviation("ETSformer level does not accumulate the growth, as in the authors' code")
 def test_etsformer_level_smooths_the_growth_over_time():
     # ETSformer paper, level equation: E_t = a (x_t - s_t) + (1 - a) (E_{t-1} + b_{t-1}), with v0 before the first step.
-    from layers.ETSformer_EncDec import ExponentialSmoothing
+    from tslib.layers.ETSformer_EncDec import ExponentialSmoothing
     torch.manual_seed(0)
     smoothing = ExponentialSmoothing(1, 2, dropout=0.0, aux=True).eval()  # as LevelLayer builds it: one head per channel
     steps = 6
@@ -129,7 +129,7 @@ def test_fedformer_state_dict_carries_the_selected_frequency_modes():
 @known_deviation("LMSAutoTSF low-pass filter passes all negative frequencies, as in the authors' code")
 def test_lmsautotsf_low_pass_filter_damps_the_fastest_oscillation():
     # A low-pass filter damps what lies above its cutoff. LMS-AutoTSF: mask = sigmoid(-(f - cutoff) * steepness), f the frequency.
-    from models.LMSAutoTSF import Model
+    from tslib.models.LMSAutoTSF import Model
     n, cutoff, steepness = 96, torch.tensor([0.2]), torch.tensor([10.0])  # the model's initial values
     fastest = torch.tensor([1.0, -1.0]).repeat(n // 2).reshape(1, n, 1)  # period 2: frequency 0.5
     low = torch.fft.ifft(Model.low_pass_filter(None, torch.fft.fft(fastest, dim=1), n, cutoff, steepness), dim=1).real

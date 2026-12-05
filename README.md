@@ -73,9 +73,9 @@ Till March 2024, the top three models for five different tasks are:
 See our latest paper [[TimesNet]](https://arxiv.org/abs/2210.02186) for the comprehensive benchmark. We will release a real-time updated online version soon.
 
 **Newly added baselines.** We will add them to the leaderboard after a comprehensive evaluation.
-  - [x] **FISformer** - FISformer: Replacing Self-Attention With a Fuzzy Inference System in Transformer Models for Time Series Forecasting [[IEEE TFS 2026]](https://doi.org/10.1109/TFUZZ.2026.3690012) [[Code]](https://github.com/comino/TSLib/blob/main/models/FISformer.py)
-  - [x] **Times2D** - Times2D: Multi-Period Decomposition and Derivative Mapping for General Time Series Forecasting [[AAAI 2025]](https://arxiv.org/abs/2504.00118) [[Code]](https://github.com/comino/TSLib/blob/main/models/Times2D.py)
-  - [x] **LMSAutoTSF** - LMS-AutoTSF: Learnable Multi-Scale Decomposition and Integrated Autocorrelation for Time Series Forecasting [[arXiv 2024]](https://arxiv.org/abs/2412.06866) [[Code]](https://github.com/comino/TSLib/blob/main/models/LMSAutoTSF.py)
+  - [x] **FISformer** - FISformer: Replacing Self-Attention With a Fuzzy Inference System in Transformer Models for Time Series Forecasting [[IEEE TFS 2026]](https://doi.org/10.1109/TFUZZ.2026.3690012) [[Code]](https://github.com/comino/TSLib/blob/main/tslib/models/FISformer.py)
+  - [x] **Times2D** - Times2D: Multi-Period Decomposition and Derivative Mapping for General Time Series Forecasting [[AAAI 2025]](https://arxiv.org/abs/2504.00118) [[Code]](https://github.com/comino/TSLib/blob/main/tslib/models/Times2D.py)
+  - [x] **LMSAutoTSF** - LMS-AutoTSF: Learnable Multi-Scale Decomposition and Integrated Autocorrelation for Time Series Forecasting [[arXiv 2024]](https://arxiv.org/abs/2412.06866) [[Code]](https://github.com/comino/TSLib/blob/main/tslib/models/LMSAutoTSF.py)
   - [x] **MambaSL** - MambaSL: Exploring Single-Layer Mamba for Time Series Classification [[ICLR 2026]](https://openreview.net/forum?id=YDl4vqQqGP) [[Code]](https://github.com/thuml/Time-Series-Library/blob/main/models/MambaSingleLayer.py)
   - [x] **TimeFilter** - TimeFilter: Patch-Specific Spatial-Temporal Graph Filtration for Time Series Forecasting [[ICML 2025]](https://arxiv.org/abs/2501.13041) [[Code]](https://github.com/thuml/Time-Series-Library/blob/main/models/TimeFilter.py)
   - [x] **KAN-AD** - KAN-AD: Time Series Anomaly Detection with Kolmogorov-Arnold Networks [[ICML 2025]](https://arxiv.org/abs/2411.00278) [[Code]](https://github.com/thuml/Time-Series-Library/blob/main/models/KANAD.py)
@@ -126,6 +126,20 @@ Bugs this fork knows of and does not fix, because the authors' code has them too
 You can obtain the well-preprocessed datasets from [[Google Drive]](https://drive.google.com/drive/folders/13Cg1KYOlzM5C7K8gK8NfC-F3EYxkM3D2?usp=sharing), [[Baidu Drive]](https://pan.baidu.com/s/1r3KhGd0Q9PJIUZdfEYoymg?pwd=i9iy) or [[Hugging Face]](https://huggingface.co/datasets/thuml/Time-Series-Library). Then place the downloaded data in the folder `./dataset`.
 
 ### Installation
+
+**As a library** (the models and `tslib.build_model`, `tslib.forecast`), usable from any folder:
+
+```bash
+pip install torch   # the build for your platform: https://pytorch.org
+pip install "git+https://github.com/comino/TSLib.git"
+```
+
+This installs the package `tslib` with its core dependencies (numpy, pandas, scikit-learn, scipy, einops). A package that only one model or dataset needs is an extra: `pip install "tslib-torch[reformer] @ git+https://github.com/comino/TSLib.git"`. The extras: `reformer`, `wavelet` (WPMixer), `plot`, `datasets` (dataset downloads and UEA files), `chronos`, `tirex`, `timesfm`, `transformers` (Sundial, TimeMoE). Mamba and Moirai are not extras: they need the clone setup below (steps 3 to 5). pandas 3 is not supported yet; the package installs pandas 2.
+
+The command line of `run.py` is then `python -m tslib.cli ...`; its test step draws plots, so it needs the `plot` extra.
+
+**To reproduce the experiments** (`run.py` and the scripts), work in a clone:
+
 1. Clone this repository.
    ```bash
    git clone https://github.com/comino/TSLib.git
@@ -150,7 +164,7 @@ You can obtain the well-preprocessed datasets from [[Google Drive]](https://driv
    pip install -r requirements.txt
    ```
 
-4. Install Dependencies for Mamba Model (Required for Time-Series-Library/models/Mamba.py)
+4. Install Dependencies for Mamba Model (Required for tslib/models/Mamba.py)
    > ⚠️ **Linux only**
    > ⚠️ **CUDA Compatibility Notice**
    > The prebuilt Mamba wheel is **CUDA-version specific**.
@@ -164,7 +178,7 @@ You can obtain the well-preprocessed datasets from [[Google Drive]](https://driv
    pip install https://github.com/state-spaces/mamba/releases/download/v2.2.6.post3/mamba_ssm-2.2.6.post3+cu12torch2.5cxx11abiFALSE-cp311-cp311-linux_x86_64.whl
    ```
 
-5. Install Dependencies for Moirai Model (Required for Time-Series-Library/models/Moirai.py)
+5. Install Dependencies for Moirai Model (Required for tslib/models/Moirai.py)
    ```bash
    pip install uni2ts --no-deps
    ```
@@ -250,7 +264,7 @@ bash ./scripts/classification/TimesNet.sh
 
 ### Use a Model from Python
 
-Without `run.py`, from the repository root:
+Without `run.py`, from any folder once the package is installed, or from the root of a clone:
 
 ```python
 import torch
@@ -263,10 +277,10 @@ with torch.no_grad():
 
 `build_model` takes every `run.py` argument by name. `forecast` builds the decoder input as the experiments do and takes time features as optional `x_mark` and `y_mark`; a model trained through `run.py` has seen them and needs them here too. Some models need a setting the defaults do not give; `tests/test_forecast.py` lists them.
 
-For this, PyTorch and `pip install -r requirements-core.txt` (numpy, pandas, scikit-learn, scipy, einops) are enough. Other packages are imported by the model or dataset that uses them: Reformer needs reformer-pytorch, WPMixer PyWavelets.
+For this, PyTorch and the package's core dependencies (numpy, pandas, scikit-learn, scipy, einops) are enough. Other packages are imported by the model or dataset that uses them: Reformer needs reformer-pytorch, WPMixer PyWavelets.
 
 ### Develop Your Own Model
-- Add the model file to the folder `./models`. You can follow the `./models/Transformer.py`.
+- Add the model file to the folder `./tslib/models`. You can follow the `./tslib/models/Transformer.py`.
 - Create the corresponding scripts under the folder `./scripts`.
 
 ### Note: 
@@ -283,34 +297,37 @@ Time-Series-Library/
 ├── requirements.txt              # pip dependency list for quick environment setup
 ├── LICENSE / CONTRIBUTING.md     # Upstream license and contribution guide
 ├── run.py                        # Unified entry that parses args and dispatches tasks
-├── exp/                          # Task pipelines wrapping train/val/test
-│   ├── exp_basic.py              # Experiment base class, registers models, builds flows
-│   ├── exp_long_term_forecasting.py    # Long-term forecasting logic
-│   ├── exp_short_term_forecasting.py   # Short-term forecasting logic
-│   ├── exp_imputation.py               # Missing-value imputation
-│   ├── exp_anomaly_detection.py        # Anomaly detection
-│   ├── exp_classification.py           # Classification
-│   └── exp_zero_shot_forecasting.py    # LTSM zero-shot evaluation
-├── data_provider/                # Dataset loaders and splits
-│   ├── data_factory.py           # Chooses the proper DataLoader per task
-│   ├── data_loader.py            # Generic TS reader with sliding-window logic
-│   ├── uea.py / m4.py            # Parsers for UEA, M4 and other formats
-│   └── __init__.py               # Exposes factory interfaces upward
-├── models/                       # All model implementations
-│   ├── TimesNet.py, TimeMixer.py # Main forecasting models
-│   ├── Chronos2.py, TiRex.py     # LTSM zero-shot models
-│   └── __init__.py               # Enables name-based instantiation inside exp
-├── layers/                       # Reusable attention / conv / embedding blocks
-│   ├── Transformer_EncDec.py     # Transformer stacks
-│   ├── AutoCorrelation.py        # Auto-correlation operator
-│   ├── MultiWaveletCorrelation.py# Frequency-domain unit
-│   └── Embed.py etc.             # Shared primitives
-├── utils/                        # Utility toolbox
-│   ├── metrics.py                # MSE / MAE / DTW and other metrics
-│   ├── tools.py                  # General helpers such as EarlyStopping
-│   ├── augmentation.py           # Augmentations for classification / detection
-│   ├── print_args.py             # Unified argument printer
-│   └── masking.py / losses.py    # Task-specific helpers
+├── tslib/                        # The package: installed by pip, imported as tslib
+│   ├── __init__.py               # build_model, forecast, default_args
+│   ├── cli.py                    # Arguments and task dispatch behind run.py
+│   ├── exp/                          # Task pipelines wrapping train/val/test
+│   │   ├── exp_basic.py              # Experiment base class, registers models, builds flows
+│   │   ├── exp_long_term_forecasting.py    # Long-term forecasting logic
+│   │   ├── exp_short_term_forecasting.py   # Short-term forecasting logic
+│   │   ├── exp_imputation.py               # Missing-value imputation
+│   │   ├── exp_anomaly_detection.py        # Anomaly detection
+│   │   ├── exp_classification.py           # Classification
+│   │   └── exp_zero_shot_forecasting.py    # LTSM zero-shot evaluation
+│   ├── data_provider/                # Dataset loaders and splits
+│   │   ├── data_factory.py           # Chooses the proper DataLoader per task
+│   │   ├── data_loader.py            # Generic TS reader with sliding-window logic
+│   │   ├── uea.py / m4.py            # Parsers for UEA, M4 and other formats
+│   │   └── __init__.py               # Exposes factory interfaces upward
+│   ├── models/                       # All model implementations
+│   │   ├── TimesNet.py, TimeMixer.py # Main forecasting models
+│   │   ├── Chronos2.py, TiRex.py     # LTSM zero-shot models
+│   │   └── __init__.py               # Enables name-based instantiation inside exp
+│   ├── layers/                       # Reusable attention / conv / embedding blocks
+│   │   ├── Transformer_EncDec.py     # Transformer stacks
+│   │   ├── AutoCorrelation.py        # Auto-correlation operator
+│   │   ├── MultiWaveletCorrelation.py# Frequency-domain unit
+│   │   └── Embed.py etc.             # Shared primitives
+│   ├── utils/                        # Utility toolbox
+│   │   ├── metrics.py                # MSE / MAE / DTW and other metrics
+│   │   ├── tools.py                  # General helpers such as EarlyStopping
+│   │   ├── augmentation.py           # Augmentations for classification / detection
+│   │   ├── print_args.py             # Unified argument printer
+│   │   └── masking.py / losses.py    # Task-specific helpers
 ├── scripts/                      # Bash recipes for reproducible experiments
 │   ├── long_term_forecast/       # Long-term forecasting per dataset/model
 │   ├── short_term_forecast/      # M4 and other short-term scripts
@@ -325,12 +342,12 @@ Time-Series-Library/
 ### Understand the project architecture:
 
 - **E2E flow**: configure experiments via `scripts/*.sh` → run `python run.py ...` → `run.py` parses arguments and selects the proper `Exp_*` via `task_name` → the experiment builds datasets through `data_provider`, instantiates networks from `models`, and drives train/val/test with utilities in `utils` → metrics and checkpoints are written to `./checkpoints`.
-- **Experiment layer (`exp/`)**: `Exp_Basic` registers models and devices; subclasses implement `_get_data`, `train`, and `test` to encapsulate task-specific differences so the same model can be reused.
-- **Model & layer layer (`models/` + `layers/`)**: model files define architectures, while reusable attention/conv/frequency components live in `layers/` to minimize duplication.
-- **Data layer (`data_provider/`)**: `data_factory` returns the correct `Dataset/DataLoader`; `data_loader` handles windowing, masking, and sampling, with arguments controlling window length, missing ratio, anomaly ratio, etc.
+- **Experiment layer (`tslib/exp/`)**: `Exp_Basic` registers models and devices; subclasses implement `_get_data`, `train`, and `test` to encapsulate task-specific differences so the same model can be reused.
+- **Model & layer layer (`tslib/models/` + `tslib/layers/`)**: model files define architectures, while reusable attention/conv/frequency components live in `tslib/layers/` to minimize duplication.
+- **Data layer (`tslib/data_provider/`)**: `data_factory` returns the correct `Dataset/DataLoader`; `data_loader` handles windowing, masking, and sampling, with arguments controlling window length, missing ratio, anomaly ratio, etc.
 - **Script layer (`scripts/`)**: bash scripts capture paper configurations (dataset, window, model, GPU) for reproducibility and serve as templates for custom runs.
-- **Utility layer (`utils/`)**: `metrics` centralizes evaluation, `tools` bundles essentials like `EarlyStopping` and `adjust_learning_rate`, while `augmentation`/`masking` cover task-specific preprocessing.
-- **Learning path**: recommended reading order is `scripts -> run.py -> exp/exp_basic.py -> corresponding Exp subclass -> data_provider -> models`, using `tutorial/TimesNet_tutorial.ipynb` as a guided walkthrough before diving deeper.
+- **Utility layer (`tslib/utils/`)**: `metrics` centralizes evaluation, `tools` bundles essentials like `EarlyStopping` and `adjust_learning_rate`, while `augmentation`/`masking` cover task-specific preprocessing.
+- **Learning path**: recommended reading order is `scripts -> run.py -> tslib/cli.py -> tslib/exp/exp_basic.py -> corresponding Exp subclass -> data_provider -> models`, using `tutorial/TimesNet_tutorial.ipynb` as a guided walkthrough before diving deeper.
 
 ## Citation
 

@@ -12,10 +12,10 @@ import pytest
 import torch
 from torch import nn
 
-from data_provider import data_loader
-from exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
-from exp.exp_short_term_forecasting import Exp_Short_Term_Forecast
-from exp.exp_zero_shot_forecasting import Exp_Zero_Shot_Forecast
+from tslib.data_provider import data_loader
+from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
+from tslib.exp.exp_short_term_forecasting import Exp_Short_Term_Forecast
+from tslib.exp.exp_zero_shot_forecasting import Exp_Zero_Shot_Forecast
 from tslib import default_args
 
 RUN = Path(__file__).resolve().parent.parent / "run.py"
@@ -95,7 +95,7 @@ def test_run_py_finishes_a_run_on_mps(monkeypatch, is_training):
     class Done:
         __init__ = train = test = lambda self, *args, **kwargs: None
 
-    monkeypatch.setattr("exp.exp_long_term_forecasting.Exp_Long_Term_Forecast", Done)
+    monkeypatch.setattr("tslib.exp.exp_long_term_forecasting.Exp_Long_Term_Forecast", Done)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.setattr(torch.mps, "empty_cache", lambda: None)  # the call that exists; the real one needs a Mac
     monkeypatch.setattr(sys, "argv", ["run.py", "--task_name", "long_term_forecast", "--is_training", is_training,
@@ -153,7 +153,7 @@ def test_dtw_of_a_multivariate_forecast_warps_time_not_channels(monkeypatch, tmp
 
 def test_every_experiment_loads_its_checkpoint_from_checkpoints():
     # run.py --checkpoints: "location of model checkpoints", for every experiment that loads one
-    loads = [line.strip() for path in (RUN.parent / "exp").glob("exp_*.py") for line in path.read_text().splitlines()
+    loads = [line.strip() for path in (RUN.parent / "tslib" / "exp").glob("exp_*.py") for line in path.read_text().splitlines()
              if "torch.load(" in line]
     assert len(loads) == 10  # five experiments: after training, and with --is_training 0
     assert not [line for line in loads if "best_model_path" not in line and "self.args.checkpoints, setting" not in line]

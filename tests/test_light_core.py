@@ -1,4 +1,4 @@
-"""Models, forecasts and local data need the core packages only (requirements-core.txt); the rest is imported on use."""
+"""Models, forecasts and local data need the package's dependencies only (pyproject.toml); the rest is imported on use."""
 import json
 import subprocess
 import sys
@@ -43,8 +43,8 @@ print("RESULT" + json.dumps(failed))
 def test_a_local_csv_loads_and_the_experiment_imports_without_optional_packages(data_dir):  # noqa: F811
     out = without_optional_packages("""
 from tslib import default_args
-from data_provider.data_factory import data_provider
-import exp.exp_long_term_forecasting
+from tslib.data_provider.data_factory import data_provider
+import tslib.exp.exp_long_term_forecasting
 args = default_args(data="custom", root_path=sys.argv[1], data_path="tiny.csv", target="x2", seq_len=96, label_len=48,
                     pred_len=24, batch_size=16, num_workers=0)
 data, loader = data_provider(args, "train")

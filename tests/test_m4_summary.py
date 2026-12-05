@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from data_provider.m4 import M4Meta
-from utils import m4_summary
+from tslib.data_provider.m4 import M4Meta
+from tslib.utils import m4_summary
 
 
 def padded(rows):
