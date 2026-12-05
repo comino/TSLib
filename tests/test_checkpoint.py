@@ -1,0 +1,80 @@
+"""A run leaves what is needed to use its model later: the arguments and the scaling, next to the weights."""
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+import torch
+
+import tslib
+from tslib import build_model, default_args, forecast
+
+ROOT = Path(__file__).resolve().parent.parent
+ROWS, SEQ, PRED = 300, 48, 12
+
+
+@pytest.fixture(scope="module")
+def run(tmp_path_factory):  # one epoch of run.py on a small file; returns (folder of the run, the file's values)
+    work = tmp_path_factory.mktemp("run")
+    frame = pd.DataFrame(np.random.default_rng(0).normal(size=(ROWS, 3)).cumsum(0) + [50, -20, 5], columns=list("abc"))
+    frame.insert(0, "date", pd.date_range("2024-01-01", periods=ROWS, freq="h"))
+    frame.to_csv(work / "data.csv", index=False)
+    words = ("--task_name long_term_forecast --is_training 1 --model_id t --model iTransformer --data custom --root_path ./ "
+             f"--data_path data.csv --features M --target c --freq h --seq_len {SEQ} --label_len 24 --pred_len {PRED} "
+             "--enc_in 3 --dec_in 3 --c_out 3 --d_model 16 --d_ff 32 --n_heads 2 --train_epochs 1 --num_workers 0").split()
+    done = subprocess.run([sys.executable, "-m", "tslib.cli", *words], cwd=work, env={**os.environ, "PYTHONPATH": str(ROOT)},
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-2000:]
+    return next((work / "checkpoints").iterdir()), frame[list("abc")].to_numpy()
+
+
+def test_load_model_gives_the_runs_model_and_its_scaling(run):
+    folder, values = run
+    model = tslib.load_model(folder)
+    assert not model.training and (model.args.d_model, model.args.seq_len, model.args.pred_len) == (16, SEQ, PRED)
+    train = values[:int(ROWS * 0.7)]
+    np.testing.assert_allclose(model.scaling["mean"], train.mean(0), rtol=1e-5)  # series in the file's order: c is last
+    np.testing.assert_allclose(model.scaling["std"], train.std(0), rtol=1e-5)
+
+
+def test_a_loaded_model_forecasts_what_the_run_forecast(run):
+    folder, values = run
+    model = tslib.load_model(folder)
+    first = ROWS - int(ROWS * 0.2)  # the first step the run's test forecast
+    window = torch.tensor(values[first - SEQ:first], dtype=torch.float32)
+    stamps = pd.date_range("2024-01-01", periods=ROWS, freq="h")
+    from tslib.utils.timefeatures import time_features
+    marks = torch.tensor(time_features(stamps, freq="h").T, dtype=torch.float32)
+    scaled = (window - model.scaling["mean"]) / model.scaling["std"]
+    with torch.no_grad():
+        got = forecast(model, scaled[None], marks[None, first - SEQ:first], marks[None, first - 24:first + PRED])[0]
+    pred = np.load(next((folder.parent.parent / "results").glob("*/pred.npy")))
+    np.testing.assert_allclose(got, pred[0], atol=1e-5)
+
+
+def test_load_model_ignores_what_an_experiment_added_to_the_arguments(tmp_path):
+    from tslib.utils.tools import save_config
+    args = default_args(model="DLinear", seq_len=48, pred_len=12, enc_in=3, dec_in=3, c_out=3)
+    model = build_model("DLinear", seq_len=48, pred_len=12, enc_in=3, dec_in=3, c_out=3)
+    args.frequency_map, args.device = "Monthly", torch.device("cpu")  # set by experiments, not arguments of run.py
+    torch.save(model.state_dict(), tmp_path / "checkpoint.pth")
+    save_config(tmp_path, args, data=None)
+    loaded = tslib.load_model(tmp_path)
+    x = torch.randn(2, 48, 3)
+    assert loaded.scaling is None
+    torch.testing.assert_close(forecast(loaded, x), forecast(model.eval(), x))
+
+
+def test_a_run_from_before_says_what_is_missing(tmp_path):
+    with pytest.raises(FileNotFoundError, match="config.json"):
+        tslib.load_model(tmp_path)
+
+
+def test_the_experiments_load_a_checkpoint_onto_their_device():  # a GPU run's checkpoint on a machine without one
+    loads = [line.strip() for path in (ROOT / "tslib" / "exp").glob("*.py") for line in path.read_text().splitlines()
+             if "torch.load(" in line]
+    assert len(loads) == 10 and all(re.search(r"map_location=self\.device\)", line) for line in loads), loads
