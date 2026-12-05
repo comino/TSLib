@@ -73,10 +73,9 @@ class Model(nn.Module):
                 
         num_scales = len(sequence_list)        
         
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-        self.cutoff_frequencies = nn.Parameter(torch.ones(num_scales, self.feature_dim, device=self.device) * torch.tensor(0.2))
-        self.stepness = nn.Parameter(torch.ones(num_scales, self.feature_dim, device=self.device) * torch.tensor(10))
+        self.cutoff_frequencies = nn.Parameter(torch.ones(num_scales, self.feature_dim) * torch.tensor(0.2))
+        self.stepness = nn.Parameter(torch.ones(num_scales, self.feature_dim) * torch.tensor(10))
 
         self.encoder_Seasonal = torch.nn.ModuleList([Encoder(configs, self.seq_len//i, self.pred_len) for i in sequence_list])
         self.encoder_Trend = torch.nn.ModuleList([Encoder(configs, self.seq_len//i, self.pred_len) for i in sequence_list])
