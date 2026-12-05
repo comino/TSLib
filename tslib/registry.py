@@ -1,10 +1,16 @@
-"""What each model file offers: its tasks, the package it needs, the arguments it cannot run without."""
+"""What each model file offers: its tasks, the package it needs, the arguments it cannot run without.
+
+A task is offered when the model runs it with some arguments; a refused pair fails with all of them.
+A model file without an entry is not checked.
+"""
+from importlib.util import find_spec
 from math import gcd
 from typing import Callable, NamedTuple
 
 FORECAST = ('long_term_forecast', 'short_term_forecast')
 TASKS = FORECAST + ('imputation', 'anomaly_detection', 'classification', 'zero_shot_forecast')
 ALL = TASKS[:5]
+REBUILD = ('imputation', 'anomaly_detection')  # a forecaster rebuilds the window with --pred_len = --seq_len
 
 
 class Entry(NamedTuple):
@@ -32,7 +38,7 @@ MODELS = {
     'Informer': Entry(ALL),
     'KANAD': Entry(('anomaly_detection',)),
     'Koopa': Entry(('long_term_forecast',), note='reads data'),  # its constructor loads the training split
-    'LMSAutoTSF': Entry(FORECAST),
+    'LMSAutoTSF': Entry(FORECAST + REBUILD),
     'LightTS': Entry(ALL),
     'MICN': Entry(ALL, defaults=lambda a: dict(label_len=a.seq_len)),  # its decoder starts from the whole window
     'MSGNet': Entry(ALL),
@@ -42,25 +48,26 @@ MODELS = {
     'Moirai': pretrained('uni2ts'),
     'MultiPatchFormer': Entry(FORECAST),
     'Nonstationary_Transformer': Entry(ALL),
-    'PAttn': Entry(FORECAST),
+    'PAttn': Entry(FORECAST + REBUILD[1:]),
     'PatchTST': Entry(ALL),
     'Pyraformer': Entry(ALL),
     'Reformer': Entry(ALL, 'reformer_pytorch'),
     'SCINet': Entry(FORECAST),
-    # a segment length that divides window and horizon
-    'SegRNN': Entry(ALL, defaults=lambda a: dict(seg_len=gcd(a.seq_len, a.pred_len or a.seq_len))),
+    # a segment length that divides window and horizon, where run.py's does not
+    'SegRNN': Entry(ALL, defaults=lambda a: {} if a.seq_len % a.seg_len == a.pred_len % a.seg_len == 0
+                    else dict(seg_len=gcd(a.seq_len, a.pred_len or a.seq_len))),
     'Sundial': pretrained('transformers'),
     'TSMixer': Entry(FORECAST),
     'TemporalFusionTransformer': Entry(('long_term_forecast',)),
     'TiDE': Entry(FORECAST + ('imputation',)),
     'TiRex': pretrained('tirex'),
     'TimeFilter': Entry(ALL),
-    # the values of its scripts; with run.py's defaults (no down-sampling) its forward pass stops
-    'TimeMixer': Entry(ALL[:4], defaults=lambda a: dict(down_sampling_layers=3, down_sampling_window=2,
-                                                        down_sampling_method='avg')),
+    # the scales of its scripts; with run.py's default (no down-sampling) its forward pass stops
+    'TimeMixer': Entry(ALL, defaults=lambda a: {} if a.down_sampling_layers else dict(
+        down_sampling_layers=3, down_sampling_window=2, down_sampling_method='avg')),
     'TimeMoE': pretrained('transformers'),
     'TimeXer': Entry(FORECAST),
-    'Times2D': Entry(FORECAST, defaults=lambda a: dict(patch_length=[48, 32, 16, 6, 3])),  # one per fixed period
+    'Times2D': Entry(FORECAST + REBUILD, defaults=lambda a: dict(patch_length=[48, 32, 16, 6, 3])),  # one per fixed period
     'TimesFM': pretrained('timesfm'),
     'TimesNet': Entry(ALL),
     'Transformer': Entry(ALL),
@@ -70,9 +77,11 @@ MODELS = {
 
 
 def entry(name, task=None):
-    """The entry of a model; a ValueError that names the choices for an unknown model or a task it does not offer."""
+    """The entry of a model; a ValueError that names the choices for a name without a file or a task it does not offer."""
     if name not in MODELS:
-        raise ValueError(f'no model {name!r}; the models: {", ".join(sorted(MODELS))}')
+        if find_spec(f'tslib.models.{name}') is None:
+            raise ValueError(f'no model {name!r}; the models: {", ".join(sorted(MODELS))}')
+        return Entry(TASKS)  # a model file of your own
     if task is not None and task not in MODELS[name].tasks:
         raise ValueError(f'{name} does not offer {task!r}; it offers: {", ".join(MODELS[name].tasks)}')
     return MODELS[name]
