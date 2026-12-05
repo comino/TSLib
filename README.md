@@ -254,6 +254,10 @@ with torch.no_grad():
     y = forecast(model, torch.randn(32, 96, 7))                                 # [32, 24, 7]
 ```
 
+`tslib.list_models()` names the models and `tslib.list_models("imputation")` those that offer a task. A task a model runs with no setting is refused with the list of tasks it offers, where it used to return `None` or fail inside its forward pass. A model file of your own needs no entry in `tslib/registry.py`.
+
+Window, horizon and channels are enough: `build_model` fills what `run.py`'s defaults get wrong for such a call, unless you pass your own value. `dec_in` and `c_out` follow `enc_in`, a `label_len` longer than the window becomes half the window, and five models (TimeMixer, ETSformer, SegRNN, Times2D, MICN) get the value named in the registry where `run.py`'s default stops them. Some models keep limits of their own, such as a shortest window or a fixed channel count.
+
 `build_model` takes every `run.py` argument by name. `forecast` builds the decoder input as the experiments do and takes time features as optional `x_mark` and `y_mark`; a model trained through `run.py` has seen them and needs them here too. Some models need a setting the defaults do not give; `tests/test_forecast.py` lists them.
 
 For this, PyTorch and the package's core dependencies (numpy, pandas, scikit-learn, scipy, einops) are enough. Other packages are imported by the model or dataset that uses them: Reformer needs reformer-pytorch, WPMixer PyWavelets.

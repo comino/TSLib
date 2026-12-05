@@ -66,7 +66,7 @@ def resblock_parameters(n_in, hidden, n_out):
     return (n_in * hidden + hidden) + (hidden * n_out + n_out) + (n_in * n_out + n_out) + 2 * n_out
 
 
-@pytest.mark.parametrize("task, horizon", [("long_term_forecast", 24), ("imputation", 96), ("anomaly_detection", 96)])
+@pytest.mark.parametrize("task, horizon", [("long_term_forecast", 24), ("imputation", 96)])  # the tasks TiDE offers
 @pytest.mark.parametrize("stack, layers", [("encoders", "e_layers"), ("decoders", "d_layers")])
 def test_tide_layers_have_their_own_weights(stack, layers, task, horizon):
     # --e_layers, --d_layers "num of encoder / decoder layers": the paper stacks residual blocks, each with its weights.
