@@ -32,7 +32,8 @@ python -u run.py --task_name long_term_forecast --is_training 1 --root_path ./da
 ## Models that need more
 
 - **Mamba** and **MambaSingleLayer** (Linux and CUDA only): install the `mamba_ssm` wheel that matches your CUDA and PyTorch version from the [Mamba releases](https://github.com/state-spaces/mamba/releases).
-- **Moirai**: `pip install uni2ts --no-deps`. It runs on a GPU only.
+- **Moirai**: `pip install uni2ts --no-deps`.
+- **Chronos, Chronos2, Moirai and TimesFM** run on a CUDA GPU only: they name the device themselves.
 
 ## Docker
 

@@ -87,7 +87,6 @@ class Model(nn.Module):
         self.seq_len = configs.seq_len
         self.label_len = configs.label_len
         self.pred_len = configs.pred_len
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
 
         # for graph
         # self.num_nodes = configs.c_out
@@ -126,7 +125,6 @@ class Model(nn.Module):
 
         # embedding
         enc_out = self.enc_embedding(x_enc, x_mark_enc)  # [B,T,C]
-        # adp = self.graph(torch.arange(self.num_nodes).to(self.device))
         for i in range(self.layer):
             enc_out = self.layer_norm(self.model[i](enc_out))
 
@@ -152,7 +150,6 @@ class Model(nn.Module):
 
         # embedding
         enc_out = self.enc_embedding(x_enc, x_mark_enc)  # [B,T,C]
-        # adp = self.graph(torch.arange(self.num_nodes).to(self.device))
         for i in range(self.layer):
             enc_out = self.layer_norm(self.model[i](enc_out))
 
@@ -182,7 +179,6 @@ class Model(nn.Module):
 
         # embedding
         enc_out = self.enc_embedding(x_enc, None)  # [B,T,C]
-        # adp = self.graph(torch.arange(self.num_nodes).to(self.device))
         for i in range(self.layer):
             enc_out = self.layer_norm(self.model[i](enc_out))
 
@@ -211,7 +207,6 @@ class Model(nn.Module):
 
         # embedding
         enc_out = self.enc_embedding(x_enc, None)  # [B,T,C]
-        # adp = self.graph(torch.arange(self.num_nodes).to(self.device))
         for i in range(self.layer):
             enc_out = self.layer_norm(self.model[i](enc_out))
 
