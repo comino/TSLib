@@ -1,3 +1,4 @@
+import json
 import os
 
 import numpy as np
@@ -25,6 +26,14 @@ def adjust_learning_rate(optimizer, epoch, args):
         for param_group in optimizer.param_groups:
             param_group['lr'] = lr
         print('Updating learning rate to {}'.format(lr))
+
+
+def save_config(path, args, data):
+    """Next to a run's weights: its arguments and how the training data was scaled, for tslib.load_model."""
+    scaler = getattr(data, 'scaler', None)
+    scaling = {'mean': scaler.mean_.tolist(), 'std': scaler.scale_.tolist()} if hasattr(scaler, 'mean_') else None
+    with open(os.path.join(path, 'config.json'), 'w') as file:
+        json.dump({'args': vars(args), 'scaling': scaling}, file, default=str, indent=1)
 
 
 class EarlyStopping:

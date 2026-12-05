@@ -16,8 +16,17 @@ again.load_state_dict(torch.load("dlinear.pth"))
 
 Save the mean and standard deviation you scaled your data with next to the weights: a forecast is in scaled units until you turn it back.
 
-A checkpoint written by the command line loads the same way, with the arguments of that run:
+## A model trained by the command line
+
+A [run of the command line](csv.md) writes its arguments and the scaling of its data next to the weights. `load_model` rebuilds the model from that folder:
 
 ```text
-weights = torch.load("checkpoints/<run name>/checkpoint.pth", map_location="cpu")
+model = tslib.load_model("checkpoints/<run name>")           # in eval mode
+mean, std = model.scaling["mean"], model.scaling["std"]      # per series, as the run scaled them
+
+window = ...                                                 # your last seq_len rows: [seq_len, series]
+with torch.no_grad():
+    future = tslib.forecast(model, ((window - mean) / std)[None])[0] * std + mean
 ```
+
+The series are in the order of the file, with the `--target` column last. A model that uses calendar features needs them here too, as `forecast(model, x, x_mark, y_mark)`; DLinear and PatchTST do not.
