@@ -4,6 +4,8 @@
 
 [![tests](https://github.com/comino/TSLib/actions/workflows/tests.yml/badge.svg)](https://github.com/comino/TSLib/actions/workflows/tests.yml)
 
+**Documentation: [comino.github.io/TSLib](https://comino.github.io/TSLib/)**, with one path for [using the models](https://comino.github.io/TSLib/use/) and one for [doing research](https://comino.github.io/TSLib/research/).
+
 **What this fork adds** (details and upstream pull request numbers in [CHANGELOG.md](./CHANGELOG.md)):
 - **Models:** FISformer, Times2D and LMSAutoTSF, each run against the numbers of its paper.
 - **Fixes:** open upstream bug fixes for classification, M4, DLinear and `--freq`; `run.py` works on a machine without a GPU and from any directory.

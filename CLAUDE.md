@@ -8,7 +8,7 @@ Branch → pull request on **comino/TSLib** → CI green → merge to `main`. Th
 Taking in an upstream pull request: fetch it (`git fetch upstream pull/<n>/head:pr-<n>`), write a test that fails on `main`, merge it with `git -c merge.directoryRenames=true merge pr-<n>` so its author stays the commit author and its files land under `tslib/` (upstream's `models/`, `layers/`, `utils/`, `data_provider/` and `exp/` live there), add a line to `CHANGELOG.md` with the PR number and author. Git cannot place two things: a change to `run.py` belongs in `tslib/cli.py`, and imports in new files need the `tslib.` prefix. A change that alters results against upstream is marked as such there.
 
 ## What is live
-`main` on GitHub; `CHANGELOG.md` lists what differs from upstream.
+`main` on GitHub; `CHANGELOG.md` lists what differs from upstream. A push to `main` publishes `docs/` to https://comino.github.io/TSLib/ (workflow `docs`).
 
 ## Required gates
 The `tests` workflow (`.github/workflows/tests.yml`): the three lines of its `test` job give the same result locally; its `install` job installs the package and uses it from another folder. Its `docs` job builds the documentation site (`docs/`, `zensical.toml`) and fails on a broken link; `docs/reference/models.md` and `cli.md` are generated (`python -m tools.gen_docs`). Every change of behaviour comes with a test that is red without it.
