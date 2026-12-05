@@ -31,12 +31,4 @@ jobs:
       - run: pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
       - run: pip install .
       - working-directory: ${{ runner.temp }}
-        run: |
-          python - <<'PY'
-          import torch, tslib
-          from tslib import build_model, forecast
-          assert "site-packages" in tslib.__file__, tslib.__file__
-          for name in ("iTransformer", "PatchTST", "DLinear", "TimesNet", "TimeXer"):
-              model = build_model(name, seq_len=96, pred_len=24, enc_in=7).eval()
-              assert forecast(model, torch.randn(2, 96, 7), torch.zeros(2, 96, 4), torch.zeros(2, 72, 4)).shape == (2, 24, 7)
-          PY
+        run: python "$GITHUB_WORKSPACE/.github/install_check.py"

@@ -73,9 +73,9 @@ Till March 2024, the top three models for five different tasks are:
 See our latest paper [[TimesNet]](https://arxiv.org/abs/2210.02186) for the comprehensive benchmark. We will release a real-time updated online version soon.
 
 **Newly added baselines.** We will add them to the leaderboard after a comprehensive evaluation.
-  - [x] **FISformer** - FISformer: Replacing Self-Attention With a Fuzzy Inference System in Transformer Models for Time Series Forecasting [[IEEE TFS 2026]](https://doi.org/10.1109/TFUZZ.2026.3690012) [[Code]](https://github.com/comino/TSLib/blob/main/models/FISformer.py)
-  - [x] **Times2D** - Times2D: Multi-Period Decomposition and Derivative Mapping for General Time Series Forecasting [[AAAI 2025]](https://arxiv.org/abs/2504.00118) [[Code]](https://github.com/comino/TSLib/blob/main/models/Times2D.py)
-  - [x] **LMSAutoTSF** - LMS-AutoTSF: Learnable Multi-Scale Decomposition and Integrated Autocorrelation for Time Series Forecasting [[arXiv 2024]](https://arxiv.org/abs/2412.06866) [[Code]](https://github.com/comino/TSLib/blob/main/models/LMSAutoTSF.py)
+  - [x] **FISformer** - FISformer: Replacing Self-Attention With a Fuzzy Inference System in Transformer Models for Time Series Forecasting [[IEEE TFS 2026]](https://doi.org/10.1109/TFUZZ.2026.3690012) [[Code]](https://github.com/comino/TSLib/blob/main/tslib/models/FISformer.py)
+  - [x] **Times2D** - Times2D: Multi-Period Decomposition and Derivative Mapping for General Time Series Forecasting [[AAAI 2025]](https://arxiv.org/abs/2504.00118) [[Code]](https://github.com/comino/TSLib/blob/main/tslib/models/Times2D.py)
+  - [x] **LMSAutoTSF** - LMS-AutoTSF: Learnable Multi-Scale Decomposition and Integrated Autocorrelation for Time Series Forecasting [[arXiv 2024]](https://arxiv.org/abs/2412.06866) [[Code]](https://github.com/comino/TSLib/blob/main/tslib/models/LMSAutoTSF.py)
   - [x] **MambaSL** - MambaSL: Exploring Single-Layer Mamba for Time Series Classification [[ICLR 2026]](https://openreview.net/forum?id=YDl4vqQqGP) [[Code]](https://github.com/thuml/Time-Series-Library/blob/main/models/MambaSingleLayer.py)
   - [x] **TimeFilter** - TimeFilter: Patch-Specific Spatial-Temporal Graph Filtration for Time Series Forecasting [[ICML 2025]](https://arxiv.org/abs/2501.13041) [[Code]](https://github.com/thuml/Time-Series-Library/blob/main/models/TimeFilter.py)
   - [x] **KAN-AD** - KAN-AD: Time Series Anomaly Detection with Kolmogorov-Arnold Networks [[ICML 2025]](https://arxiv.org/abs/2411.00278) [[Code]](https://github.com/thuml/Time-Series-Library/blob/main/models/KANAD.py)
@@ -134,7 +134,9 @@ pip install torch   # the build for your platform: https://pytorch.org
 pip install "git+https://github.com/comino/TSLib.git"
 ```
 
-This installs the package `tslib` with its core dependencies (numpy, pandas, scikit-learn, scipy, einops). A package that only one model or dataset needs is an extra: `pip install "tslib-torch[reformer] @ git+https://github.com/comino/TSLib.git"`. The extras: `reformer`, `wavelet` (WPMixer), `mamba`, `plot`, `datasets` (UEA and M4 downloads), `chronos`, `tirex`, `timesfm`, `moirai`, `transformers` (Sundial, TimeMoE).
+This installs the package `tslib` with its core dependencies (numpy, pandas, scikit-learn, scipy, einops). A package that only one model or dataset needs is an extra: `pip install "tslib-torch[reformer] @ git+https://github.com/comino/TSLib.git"`. The extras: `reformer`, `wavelet` (WPMixer), `plot`, `datasets` (dataset downloads and UEA files), `chronos`, `tirex`, `timesfm`, `transformers` (Sundial, TimeMoE). Mamba and Moirai need the install lines of steps 4 and 5 below. pandas 3 is not supported yet; the package installs pandas 2.
+
+The command line of `run.py` is then `python -m tslib.cli ...`.
 
 **To reproduce the experiments** (`run.py` and the scripts), work in a clone:
 
@@ -162,7 +164,7 @@ This installs the package `tslib` with its core dependencies (numpy, pandas, sci
    pip install -r requirements.txt
    ```
 
-4. Install Dependencies for Mamba Model (Required for Time-Series-Library/models/Mamba.py)
+4. Install Dependencies for Mamba Model (Required for tslib/models/Mamba.py)
    > ⚠️ **Linux only**
    > ⚠️ **CUDA Compatibility Notice**
    > The prebuilt Mamba wheel is **CUDA-version specific**.
@@ -176,7 +178,7 @@ This installs the package `tslib` with its core dependencies (numpy, pandas, sci
    pip install https://github.com/state-spaces/mamba/releases/download/v2.2.6.post3/mamba_ssm-2.2.6.post3+cu12torch2.5cxx11abiFALSE-cp311-cp311-linux_x86_64.whl
    ```
 
-5. Install Dependencies for Moirai Model (Required for Time-Series-Library/models/Moirai.py)
+5. Install Dependencies for Moirai Model (Required for tslib/models/Moirai.py)
    ```bash
    pip install uni2ts --no-deps
    ```

@@ -3,11 +3,10 @@ import importlib
 
 import torch
 
-from tslib.cli import build_parser
-
 
 def default_args(**overrides):
     """The arguments of a bare run.py call, on the CPU; overrides replace fields (seq_len=96, d_model=64)."""
+    from tslib.cli import build_parser  # here, so that `python -m tslib.cli` starts without a runpy warning
     parser = build_parser()
     for action in parser._actions:
         action.required = False

@@ -12,18 +12,18 @@ license-files = ["LICENSE"]
 requires-python = ">=3.10"
 # The core: enough to build the models, forecast and load local files. For a GPU, install the torch build of
 # your platform first (https://pytorch.org).
-dependencies = ["torch", "numpy", "pandas", "scikit-learn", "scipy", "einops"]
+dependencies = ["torch", "numpy", "pandas<3", "scikit-learn", "scipy", "einops"]  # pandas 3: the loaders do not run on it yet
 
-[project.optional-dependencies]  # imported only by the model or dataset that uses them
+# Imported only by the model or dataset that uses them. Mamba (mamba-ssm) and Moirai (uni2ts) are not extras:
+# plain pip cannot install them next to a chosen torch build; the README gives their install lines.
+[project.optional-dependencies]
 reformer = ["reformer-pytorch"]
 wavelet = ["PyWavelets"]
-mamba = ["mamba-ssm"]
 plot = ["matplotlib"]
-datasets = ["sktime", "patool", "huggingface_hub", "datasets", "tqdm"]
+datasets = ["sktime", "huggingface_hub", "datasets"]
 chronos = ["chronos-forecasting"]
 tirex = ["tirex-ts"]
 timesfm = ["timesfm"]
-moirai = ["uni2ts"]
 transformers = ["transformers"]
 
 [project.urls]
