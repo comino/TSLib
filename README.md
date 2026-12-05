@@ -97,7 +97,7 @@ Pretrained models for zero-shot forecasting. They download their weights and nee
 | ☑ | **Moirai** | [Unified Training of Universal Time Series Forecasting Transformers](https://arxiv.org/pdf/2402.02592) | ICML 2024 | [Moirai.py](./tslib/models/Moirai.py) |
 | ☑ | **TimesFM** | [A decoder-only foundation model for time-series forecasting](https://arxiv.org/abs/2310.10688) | ICML 2024 | [TimesFM.py](./tslib/models/TimesFM.py) |
 
-Before you quote a number measured with this library, read [what the numbers mean](./docs/protocol.md): six choices of the evaluation protocol.
+Before you quote a number measured with this library, read [what the numbers mean](./docs/research/protocol.md): six choices of the evaluation protocol.
 
 ## Getting Started
 

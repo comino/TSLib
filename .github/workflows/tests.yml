@@ -32,3 +32,12 @@ jobs:
       - run: pip install .
       - working-directory: ${{ runner.temp }}
         run: python "$GITHUB_WORKSPACE/.github/install_check.py"
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-docs.txt
+      - run: zensical build --clean --strict

@@ -11,10 +11,10 @@ Taking in an upstream pull request: fetch it (`git fetch upstream pull/<n>/head:
 `main` on GitHub; `CHANGELOG.md` lists what differs from upstream.
 
 ## Required gates
-The `tests` workflow (`.github/workflows/tests.yml`): the three lines of its `test` job give the same result locally; its `install` job installs the package and uses it from another folder. Every change of behaviour comes with a test that is red without it.
+The `tests` workflow (`.github/workflows/tests.yml`): the three lines of its `test` job give the same result locally; its `install` job installs the package and uses it from another folder. Its `docs` job builds the documentation site (`docs/`, `zensical.toml`) and fails on a broken link; `docs/reference/models.md` and `cli.md` are generated (`python -m tools.gen_docs`). Every change of behaviour comes with a test that is red without it.
 
 ## Exercise path
-The tests build their inputs in memory or in a temp folder; none downloads a dataset or trains a model.
+The tests build their inputs in memory or in a temp folder; none downloads a dataset. One trains for an epoch: the documentation's CSV example.
 
 ## Error signature
 A red `tests` workflow run.
