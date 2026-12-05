@@ -13,7 +13,7 @@ import torch
 
 from tests.test_scripts import known
 from tools.gen_docs import PAGES
-from tslib import default_args
+from tslib import build_model, default_args, forecast, list_models
 from tslib.registry import MODELS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,7 +47,9 @@ def test_the_python_of_a_page_runs_and_gives_the_shapes_it_states(page, tmp_path
 def test_the_first_forecast_is_in_the_units_of_the_data(tmp_path, monkeypatch):
     names = run(DOCS / "use" / "forecast.md", tmp_path, monkeypatch)
     assert names["future"].shape == (24, 3) and torch.isfinite(names["future"]).all()
-    assert (names["future"].mean(0) - names["series"][-96:].mean(0)).abs().max() < 5 * names["std"].max()  # not scaled units
+    last, spread = names["series"][-1], names["std"].min()
+    assert (names["prediction"][0, 0] - last).abs().max() > spread  # the check below tells the units apart
+    assert (names["future"][0] - last).abs().max() < spread
 
 
 def test_a_saved_model_forecasts_like_the_one_it_was_saved_from(tmp_path, monkeypatch):
@@ -75,20 +77,81 @@ def test_the_commands_of_the_pages_are_run_pys():
         assert model == "MyModel" or task in MODELS[model].tasks, command
 
 
-def test_the_csv_page_trains_on_a_file_like_its_example(tmp_path):
-    page = DOCS / "use" / "csv.md"
-    columns = re.search(r"^date,(.+)$", page.read_text(), flags=re.M).group(1).split(",")
-    frame = pd.DataFrame(np.random.default_rng(0).normal(size=(600, len(columns))).cumsum(0), columns=columns)
-    frame.insert(0, "date", pd.date_range("2024-01-01", periods=600, freq="h"))
+def csv_run(tmp_path, target=None):  # the page's command on a file like its example, with the fewest rows it names
+    page = (DOCS / "use" / "csv.md").read_text()
+    columns = re.search(r"^date,(.+)$", page, flags=re.M).group(1).split(",")
+    rows = int(re.search(r"at least (\d+) rows", page).group(1))
+    frame = pd.DataFrame(np.random.default_rng(0).normal(size=(rows, len(columns))).cumsum(0), columns=columns)
+    frame.insert(0, "date", pd.date_range("2024-01-01", periods=rows, freq="h"))
     frame.to_csv(tmp_path / "my_data.csv", index=False)
-    command = next(line for line in blocks(page, "bash")[0].splitlines() if "tslib.cli" in line)
-    done = subprocess.run([sys.executable, *shlex.split(command)[1:], "--train_epochs", "1", "--num_workers", "0"],
-                          cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(ROOT)}, capture_output=True, text=True)
+    command = next(line for line in blocks(DOCS / "use" / "csv.md", "bash")[0].splitlines() if "tslib.cli" in line)
+    words = shlex.split(command)[1:] + ["--train_epochs", "1", "--num_workers", "0"]
+    if target:
+        words[words.index("--target") + 1] = target
+    done = subprocess.run([sys.executable, *words], cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(ROOT)},
+                          capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-2000:]
-    assert re.search(r"mse:\s*[\d.]+, mae:\s*[\d.]+", done.stdout)
+    return frame, done.stdout
+
+
+def test_the_csv_page_trains_on_a_file_like_its_example(tmp_path):
+    _, printed = csv_run(tmp_path)
+    assert re.search(r"mse:\s*[\d.]+, mae:\s*[\d.]+", printed)
     for path in ("checkpoints/*/checkpoint.pth", "results/*/pred.npy", "results/*/true.npy", "test_results/*",
                  "result_long_term_forecast.txt"):  # the table "What it writes"
         assert list(tmp_path.glob(path)), path
+    weights = torch.load(next(tmp_path.glob("checkpoints/*/checkpoint.pth")), map_location="cpu")  # the save page
+    build_model("DLinear", seq_len=96, label_len=48, pred_len=24, enc_in=3, dec_in=3, c_out=3).load_state_dict(weights)
+
+
+def test_the_csv_page_says_how_the_data_is_scaled_and_ordered(tmp_path):
+    page = (DOCS / "use" / "csv.md").read_text()
+    assert "first 70 %" in page and "last series" in page  # the two statements this test checks
+    frame, _ = csv_run(tmp_path, target="temperature")  # the first column of the file
+    values = frame["temperature"].to_numpy()
+    train, test = values[:int(len(values) * 0.7)], values[len(values) - int(len(values) * 0.2):]
+    true = np.load(next(tmp_path.glob("results/*/true.npy")))
+    np.testing.assert_allclose(true[0, :, -1], (test[:24] - train.mean()) / train.std(), atol=1e-4)
+
+
+CALLS = {  # the calls of the pages "Your first forecast" and "Other tasks"
+    "long_term_forecast": (dict(pred_len=24), lambda model, x: forecast(model, x), (2, 24, 3)),
+    "imputation": (dict(pred_len=0, label_len=0), lambda model, x: model(x, None, None, None, torch.ones_like(x)), (2, 96, 3)),
+    "anomaly_detection": (dict(pred_len=0, label_len=0), lambda model, x: model(x, None, None, None), (2, 96, 3)),
+    "classification": (dict(pred_len=0, label_len=0, num_class=4), lambda model, x: model(x, torch.ones(2, 96), None, None), (2, 4)),
+}
+
+
+@pytest.mark.parametrize("task", CALLS)
+def test_the_call_of_a_page_works_for_every_model_without_a_note(task):  # the notes of the model table are the exceptions
+    settings, call, shape = CALLS[task]
+    wrong = {}
+    for name in list_models(task):
+        if MODELS[name].needs or MODELS[name].note:
+            continue
+        try:
+            model = build_model(name, task_name=task, seq_len=96, enc_in=3, d_model=16, d_ff=32, **settings).eval()
+            with torch.no_grad():
+                got = tuple(call(model, torch.randn(2, 96, 3)).shape)
+        except Exception as error:
+            got = type(error).__name__
+        if got != shape:
+            wrong[name] = got
+    assert not wrong
+
+
+def test_the_scripts_of_the_pages_exist():
+    scripts = re.findall(r"bash (\./scripts/\S+)", "".join(page.read_text() for page in MARKDOWN))
+    assert len(scripts) >= 5 and all((ROOT / script).is_file() for script in scripts)
+
+
+def test_the_install_page_names_the_extras_and_the_python_of_the_package():
+    import tomllib
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    page = (DOCS / "use" / "index.md").read_text()
+    table = page[page.index("| Extra | For |"):]
+    assert set(re.findall(r"`(\w+)`", table.split("\n\n")[0])) == set(project["optional-dependencies"])
+    assert f"Python {project['requires-python'].removeprefix('>=')} or newer" in page
 
 
 @pytest.mark.parametrize("path", PAGES)

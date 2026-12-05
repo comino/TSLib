@@ -1,10 +1,10 @@
 # Other tasks
 
-Forecasting has the helper `forecast`. For the other tasks you call the model itself. Build it with `task_name` and a horizon of zero; the model then returns one value per input step, or one score per class.
+Forecasting has the helper `forecast`. For the other tasks you call the model itself. Build it with `task_name` and a horizon of zero; the model then returns one value per input step, or one score per class. A few models need one more setting for a task: the [notes under the model table](../reference/models.md#notes) name them.
 
 ## Fill gaps (imputation)
 
-`mask` is 1 where a value is known and 0 where it is missing. The model returns the whole window, gaps filled.
+`mask` is 1 where a value is known and 0 where it is missing. The model returns its own version of the whole window; keep your known values and take the model's where one is missing.
 
 ```python
 import torch
@@ -14,7 +14,8 @@ x = torch.randn(8, 96, 3)                                  # [windows, steps, se
 mask = (torch.rand_like(x) > 0.25).float()                 # a quarter of the values is missing
 
 model = build_model("DLinear", task_name="imputation", seq_len=96, pred_len=0, label_len=0, enc_in=3)
-filled = model(x * mask, None, None, None, mask)           # [8, 96, 3]
+rebuilt = model(x * mask, None, None, None, mask)          # [8, 96, 3]
+filled = x * mask + rebuilt * (1 - mask)                   # [8, 96, 3]
 ```
 
 Train it on windows where you hide known values yourself, with the error on the hidden values as the loss.

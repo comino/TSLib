@@ -2,14 +2,14 @@
 
 # Command line
 
-`python run.py ...` in a clone, `python -m tslib.cli ...` once the package is installed. `tslib.build_model` takes the same arguments by name.
+`python run.py ...` in a clone, `python -m tslib.cli ...` once the package is installed. `tslib.build_model` takes them by name without the dashes (`d_model=64`); `--no_use_gpu` is `use_gpu=False` there.
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `--task_name` (required) | `long_term_forecast` | task name, options:[long_term_forecast, short_term_forecast, imputation, classification, anomaly_detection] |
+| `--task_name` (required) | `long_term_forecast` | task name, options:[long_term_forecast, short_term_forecast, imputation, classification, anomaly_detection, zero_shot_forecast] |
 | `--is_training` (required) | `1` | status |
 | `--model_id` (required) | `test` | model id |
-| `--model` (required) | `Autoformer` | model name, options: [Autoformer, Transformer, TimesNet] |
+| `--model` (required) | `Autoformer` | model name: a file of tslib/models, for example DLinear |
 | `--data` (required) | `ETTh1` | dataset type |
 | `--root_path` | `./data/ETT/` | root path of the data file |
 | `--data_path` | `ETTh1.csv` | data file |
@@ -21,9 +21,9 @@
 | `--label_len` | `48` | start token length |
 | `--pred_len` | `96` | prediction sequence length |
 | `--seasonal_patterns` | `Monthly` | subset for M4 |
-| `--inverse` | `False` | inverse output data |
+| `--inverse` |  | inverse output data |
 | `--mask_rate` | `0.25` | mask ratio |
-| `--anomaly_ratio` | `0.25` | prior anomaly ratio (%%) |
+| `--anomaly_ratio` | `0.25` | prior anomaly ratio (%) |
 | `--expand` | `2` | expansion factor for Mamba |
 | `--d_conv` | `4` | conv kernel size for Mamba |
 | `--tv_dt` | `0` | whether to use time variant dt for MambaSL |
@@ -42,7 +42,7 @@
 | `--d_ff` | `2048` | dimension of fcn |
 | `--moving_avg` | `25` | window size of moving average |
 | `--factor` | `1` | attn factor |
-| `--distil` | `True` | whether to use distilling in encoder, using this argument means not using distilling |
+| `--distil` |  | whether to use distilling in encoder, using this argument means not using distilling |
 | `--dropout` | `0.1` | dropout |
 | `--embed` | `timeF` | time features encoding, options:[timeF, fixed, learned] |
 | `--activation` | `gelu` | activation |
@@ -62,34 +62,34 @@
 | `--des` | `test` | exp description |
 | `--loss` | `MSE` | loss function |
 | `--lradj` | `type1` | adjust learning rate |
-| `--use_amp` | `False` | use automatic mixed precision training |
-| `--use_gpu` | `True` | use gpu (default: on) |
-| `--no_use_gpu` | `True` | disable gpu (force cpu) |
+| `--use_amp` |  | use automatic mixed precision training |
+| `--use_gpu` |  | use gpu (default: on) |
+| `--no_use_gpu` |  | disable gpu (force cpu) |
 | `--gpu` | `0` | gpu |
 | `--gpu_type` | `cuda` | gpu type |
-| `--use_multi_gpu` | `False` | use multiple gpus |
+| `--use_multi_gpu` |  | use multiple gpus |
 | `--devices` | `0,1,2,3` | device ids of multile gpus |
 | `--p_hidden_dims` | `[128, 128]` | hidden layer dimensions of projector (List) |
 | `--p_hidden_layers` | `2` | number of hidden layers in projector |
-| `--use_dtw` | `False` | enable dtw metric (time consuming; default: off) |
+| `--use_dtw` |  | enable dtw metric (time consuming; default: off) |
 | `--augmentation_ratio` | `0` | How many times to augment |
-| `--seed` | `2` | Randomization seed |
-| `--jitter` | `False` | Jitter preset augmentation |
-| `--scaling` | `False` | Scaling preset augmentation |
-| `--permutation` | `False` | Equal Length Permutation preset augmentation |
-| `--randompermutation` | `False` | Random Length Permutation preset augmentation |
-| `--magwarp` | `False` | Magnitude warp preset augmentation |
-| `--timewarp` | `False` | Time warp preset augmentation |
-| `--windowslice` | `False` | Window slice preset augmentation |
-| `--windowwarp` | `False` | Window warp preset augmentation |
-| `--rotation` | `False` | Rotation preset augmentation |
-| `--spawner` | `False` | SPAWNER preset augmentation |
-| `--dtwwarp` | `False` | DTW warp preset augmentation |
-| `--shapedtwwarp` | `False` | Shape DTW warp preset augmentation |
-| `--wdba` | `False` | Weighted DBA preset augmentation |
-| `--discdtw` | `False` | Discrimitive DTW warp preset augmentation |
-| `--discsdtw` | `False` | Discrimitive shapeDTW warp preset augmentation |
-| `--extra_tag` | `` | Anything extra |
+| `--seed` | `2` | seed of the data augmentation; the run itself has a fixed seed |
+| `--jitter` |  | Jitter preset augmentation |
+| `--scaling` |  | Scaling preset augmentation |
+| `--permutation` |  | Equal Length Permutation preset augmentation |
+| `--randompermutation` |  | Random Length Permutation preset augmentation |
+| `--magwarp` |  | Magnitude warp preset augmentation |
+| `--timewarp` |  | Time warp preset augmentation |
+| `--windowslice` |  | Window slice preset augmentation |
+| `--windowwarp` |  | Window warp preset augmentation |
+| `--rotation` |  | Rotation preset augmentation |
+| `--spawner` |  | SPAWNER preset augmentation |
+| `--dtwwarp` |  | DTW warp preset augmentation |
+| `--shapedtwwarp` |  | Shape DTW warp preset augmentation |
+| `--wdba` |  | Weighted DBA preset augmentation |
+| `--discdtw` |  | Discrimitive DTW warp preset augmentation |
+| `--discsdtw` |  | Discrimitive shapeDTW warp preset augmentation |
+| `--extra_tag` |  | Anything extra |
 | `--patch_len` | `16` | patch length |
 | `--node_dim` | `10` | each node embbed to dim dimentions |
 | `--gcn_depth` | `2` |  |
@@ -97,9 +97,9 @@
 | `--propalpha` | `0.3` |  |
 | `--conv_channel` | `32` |  |
 | `--skip_channel` | `32` |  |
-| `--individual` | `False` | DLinear: a linear layer for each variate(channel) individually |
+| `--individual` |  | DLinear: a linear layer for each variate(channel) individually |
 | `--patch_length` | `[16]` | patch high |
-| `--add` | `False` | add |
+| `--add` |  | add |
 | `--affine` | `0` | RevIN-affine; True 1 False 0 |
 | `--head_dropout` | `0.0` | head dropout |
 | `--subtract_last` | `0` | 0: subtract mean; 1: subtract last |

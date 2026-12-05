@@ -20,7 +20,7 @@ class Model(nn.Module):
         return self.linear(x_enc.transpose(1, 2)).transpose(1, 2)
 ```
 
-The experiments find the file by its name. Nothing else has to be registered.
+The experiments find the file by its name. Nothing else has to be registered. This example forecasts only; for the other tasks `forward` has to return what that task expects, as `DLinear.py` shows.
 
 ## 2. Run it
 
@@ -38,5 +38,3 @@ To have the model in the library, open a pull request at [comino/TSLib](https://
 - an entry in `tslib/registry.py` with the tasks it offers; the tests then check each of them,
 - a line in `tools/papers.csv` with its paper,
 - one script that reproduces a number of your paper.
-
-`CONTRIBUTING.md` in the repository has the details.

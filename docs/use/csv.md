@@ -20,11 +20,14 @@ Install the package with the `plot` extra, then:
 python -m tslib.cli --task_name long_term_forecast --is_training 1 --model_id my_data --model DLinear --data custom --root_path ./ --data_path my_data.csv --features M --target load --freq h --seq_len 96 --label_len 48 --pred_len 24 --enc_in 3 --dec_in 3 --c_out 3 --train_epochs 10
 ```
 
-- `--enc_in`, `--dec_in`, `--c_out`: the number of series in the file (here 3).
+- `--features`: `M` forecasts all series from all series, `S` one series from itself, `MS` one series from all.
+- `--enc_in`, `--dec_in`, `--c_out`: the number of series the model sees: all of the file with `M` (here 3), 1 with `S`.
 - `--freq`: the step of your data: `h` hourly, `t` minutely, `d` daily, `w` weekly, `m` monthly.
-- `--target`: one of your columns; it only matters with `--features S` or `MS` (forecast one series).
+- `--target`: must name one of your columns. With `S` and `MS` it is the series that is forecast. The command moves this column to the end: in `pred.npy` and `true.npy` it is the last series.
 
-The command uses the first 70 % of the rows for training, the next 10 % to pick the best epoch and the last 20 % as the test. It prints the test error (`mse`, `mae`) on scaled data.
+The command uses the first 70 % of the rows for training, the next 10 % to pick the best epoch and the last 20 % as the test. It scales every series with the mean and standard deviation of the first 70 %, and prints the test error (`mse`, `mae`) on scaled data.
+
+The 10 % have to hold one forecast: the file needs about ten times `--pred_len` rows, for this command at least 250 rows.
 
 ## What it writes
 
@@ -35,6 +38,8 @@ The command uses the first 70 % of the rows for training, the next 10 % to pick 
 | `test_results/<run name>/` | plots of some test windows |
 | `result_long_term_forecast.txt` | one line per run with its errors |
 
-The command line tests on the end of your file; it does not forecast beyond it. For the steps after your last row, use [Python](forecast.md).
+The command line tests on the end of your file; it does not forecast beyond it. For the steps after your last row, train in [Python](forecast.md).
+
+The checkpoint [loads in Python](save.md), but the scaling is not stored with it: scale your data as above before you call the model, and pass the time features if the model uses them. The library has no helper for this yet.
 
 All arguments: [command line reference](../reference/cli.md).

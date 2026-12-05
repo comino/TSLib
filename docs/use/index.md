@@ -25,6 +25,6 @@ pip install "tslib-torch[reformer] @ git+https://github.com/comino/TSLib.git"
 | `datasets` | the classification datasets and downloads from Hugging Face |
 | `chronos`, `tirex`, `timesfm`, `transformers` | the pretrained models |
 
-The column "Needs" of the [model table](../reference/models.md) says which model needs what. Mamba and Moirai are not extras; they need the [research setup](../research/index.md).
+The [notes under the model table](../reference/models.md#notes) say which model needs what. Mamba and Moirai are not extras; they need the [research setup](../research/index.md).
 
 Next: [your first forecast](forecast.md).

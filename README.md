@@ -134,16 +134,12 @@ The command line of `run.py` is then `python -m tslib.cli ...`; its test step dr
    ```
 
 3. Install Core Dependencies
-   > ⚠️ **CUDA Compatibility Notice**
-   > The torch prebuilt package is **CUDA-version specific**. (See https://pytorch.org/get-started/previous-versions/)
-   > Please make sure to install the package that matches your local CUDA version (e.g., `cu118` or `cu121`).
-   > Recommended: torch==2.5.1
-
    ```bash
-   pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu121
-
    pip install -r requirements.txt
+   python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
    ```
+   > `requirements.txt` brings its own PyTorch: the packages of the pretrained models ask for 2.6 or newer and replace an older one installed first.
+   > If the last line prints `False` on a machine with a GPU, install the PyTorch build for your CUDA version (see https://pytorch.org/get-started/locally/).
 
 4. Install Dependencies for Mamba Model (Required for tslib/models/Mamba.py)
    > ⚠️ **Linux only**

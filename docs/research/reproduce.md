@@ -14,12 +14,19 @@ Some scripts set `CUDA_VISIBLE_DEVICES`; change or remove that line for your mac
 
 ## Where the numbers land
 
-Each run appends a line to `result_long_term_forecast.txt` (or the file of its task) and writes `metrics.npy`, `pred.npy` and `true.npy` to `./results/<run name>/`. The weights are in `./checkpoints/<run name>/checkpoint.pth`.
+The weights of every run are in `./checkpoints/<run name>/checkpoint.pth`. The numbers:
+
+| Task | Where |
+|---|---|
+| Long-term forecasting, imputation | a line in `result_long_term_forecast.txt` or `result_imputation.txt`; `metrics.npy`, `pred.npy`, `true.npy` in `./results/<run name>/` |
+| Anomaly detection | a line in `result_anomaly_detection.txt` |
+| Classification | `./results/<run name>/result_classification.txt` |
+| Short-term forecasting (M4) | forecasts in `./m4_results/<model>/`; the scores are printed once all six seasonal patterns have run |
 
 ## Before you quote a number
 
 - **Read [what the numbers mean](protocol.md).** The evaluation protocol is the original library's, so numbers are comparable with published ones. Six of its choices are unusual, for example the classification accuracy is an upper bound.
-- **Check the [changelog](../reference/changelog.md)** for the models you use. A fix that changes a model's results is marked "Changes results"; the section "Known deviations" lists bugs that are left in on purpose, because the published numbers were measured with them.
+- **Check the [changelog](../reference/changelog.md)** for the models you use. It names every fix that changes a model's results, and the known deviations: bugs that are left in on purpose, because the published numbers were measured with them.
 - **Runs are seeded** with a fixed seed, so a rerun on the same machine gives the same number. Across machines and PyTorch versions small differences are normal.
 
 ## Your own experiment
