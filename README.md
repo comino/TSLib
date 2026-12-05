@@ -97,18 +97,7 @@ Pretrained models for zero-shot forecasting. They download their weights and nee
 | ☑ | **Moirai** | [Unified Training of Universal Time Series Forecasting Transformers](https://arxiv.org/pdf/2402.02592) | ICML 2024 | [Moirai.py](./tslib/models/Moirai.py) |
 | ☑ | **TimesFM** | [A decoder-only foundation model for time-series forecasting](https://arxiv.org/abs/2310.10688) | ICML 2024 | [TimesFM.py](./tslib/models/TimesFM.py) |
 
-## What the Numbers Mean
-
-The experiments keep upstream's protocol, so numbers stay comparable with upstream's, except where a fix corrected a model or a loader; [CHANGELOG.md](./CHANGELOG.md) marks those as changing results. Six of the protocol's choices are worth knowing before you quote a number:
-
-- **Classification** selects the checkpoint on the test split, so the reported accuracy is an upper bound ([#366](https://github.com/thuml/Time-Series-Library/issues/366)).
-- **M4** validates on the test horizons, following N-BEATS ([#207](https://github.com/thuml/Time-Series-Library/issues/207)).
-- **Anomaly detection** validates on rows the model is trained on ([#664](https://github.com/thuml/Time-Series-Library/issues/664)).
-- **Anomaly detection** scores overlapping test windows on PSM, MSL, SMAP and SWaT, so a point counts many times ([#320](https://github.com/thuml/Time-Series-Library/issues/320), [#561](https://github.com/thuml/Time-Series-Library/issues/561)).
-- **TimesNet and MSGNet** take their periods from the batch's mean spectrum, so a forecast depends on the other windows of its batch ([#62](https://github.com/thuml/Time-Series-Library/issues/62)).
-- **Validation loss** is the mean of the batch means, so the windows of a smaller last batch weigh more.
-
-Bugs this fork knows of and does not fix, because the authors' code has them too and the published numbers were measured with them: [CHANGELOG.md](./CHANGELOG.md), "Known deviations".
+Before you quote a number measured with this library, read [what the numbers mean](./docs/protocol.md): six choices of the evaluation protocol.
 
 ## Getting Started
 
@@ -343,9 +332,11 @@ Time-Series-Library/
 - **Utility layer (`tslib/utils/`)**: `metrics` centralizes evaluation, `tools` bundles essentials like `EarlyStopping` and `adjust_learning_rate`, while `augmentation`/`masking` cover task-specific preprocessing.
 - **Learning path**: recommended reading order is `scripts -> run.py -> tslib/cli.py -> tslib/exp/exp_basic.py -> corresponding Exp subclass -> data_provider -> models`, using `tutorial/TimesNet_tutorial.ipynb` as a guided walkthrough before diving deeper.
 
-## Citation
+## Credits and Citation
 
-If you find this repo useful, please cite our paper.
+This library is a fork of [Time-Series-Library](https://github.com/thuml/Time-Series-Library) by the THUML group at Tsinghua University. The models, the experiments and the benchmark are their work and that of the papers' authors. The maintainer of this fork is not an author of any of it.
+
+If you use this library in research, please cite the original authors:
 
 ```
 @inproceedings{wu2023timesnet,
@@ -363,26 +354,15 @@ If you find this repo useful, please cite our paper.
 }
 ```
 
+and the paper of each model you use (see [Models](#models)).
+
 ## Contact
-If you have any questions or suggestions, feel free to contact our maintenance team:
 
-Current:
-- Haixu Wu (Ph.D., wuhaixu98@gmail.com)
-- Yuxuan Wang (Ph.D. student, wangyuxu22@mails.tsinghua.edu.cn)
-- Yong Liu (Ph.D. student, liuyong21@mails.tsinghua.edu.cn)
-- Ailuntz (Student from Open-source Community, ailuntz@icloud.com)
-
-Previous:
-- Huikun Weng (Undergraduate, wenghk22@mails.tsinghua.edu.cn)
-- Tengge Hu (Master student, htg21@mails.tsinghua.edu.cn)
-- Haoran Zhang (Master student, z-hr20@mails.tsinghua.edu.cn)
-- Jiawei Guo (Undergraduate, guo-jw21@mails.tsinghua.edu.cn)
-
-Or describe it in Issues.
+Questions, bugs and ideas about this fork: open an issue at [github.com/comino/TSLib/issues](https://github.com/comino/TSLib/issues). The original authors are not involved in this fork; please do not write to them about it.
 
 ## Acknowledgement
 
-This library is constructed based on the following repos:
+The original library is constructed based on the following repos:
 
 - Forecasting: https://github.com/thuml/Autoformer.
 
@@ -390,7 +370,7 @@ This library is constructed based on the following repos:
 
 - Classification: https://github.com/thuml/Flowformer.
 
-All the experiment datasets are public, and we obtain them from the following links:
+All the experiment datasets are public; the original authors obtained them from the following links:
 
 - Long-term Forecasting and Imputation: https://github.com/thuml/Autoformer.
 
@@ -400,7 +380,7 @@ All the experiment datasets are public, and we obtain them from the following li
 
 - Classification: https://www.timeseriesclassification.com/.
 
-## All Thanks To Our Contributors
+## Thanks to the Contributors of the Original Library
 
 <a href="https://github.com/thuml/Time-Series-Library/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=thuml/Time-Series-Library" />
