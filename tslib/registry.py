@@ -76,12 +76,16 @@ MODELS = {
 }
 
 
-def entry(name, task=None):
-    """The entry of a model; a ValueError that names the choices for a name without a file or a task it does not offer."""
+def entry(name):
+    """The entry of a model; a ValueError with the model names for a name without a model file."""
     if name not in MODELS:
         if find_spec(f'tslib.models.{name}') is None:
             raise ValueError(f'no model {name!r}; the models: {", ".join(sorted(MODELS))}')
         return Entry(TASKS)  # a model file of your own
-    if task is not None and task not in MODELS[name].tasks:
-        raise ValueError(f'{name} does not offer {task!r}; it offers: {", ".join(MODELS[name].tasks)}')
     return MODELS[name]
+
+
+def check(name, task):
+    """A ValueError that names the model's tasks when it does not offer this one."""
+    if task not in entry(name).tasks:
+        raise ValueError(f'{name} does not offer {task!r}; it offers: {", ".join(entry(name).tasks)}')

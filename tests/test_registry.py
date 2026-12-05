@@ -172,7 +172,8 @@ def test_a_default_is_filled_only_where_the_command_lines_value_fails():
 @pytest.mark.parametrize("name", [name for name in RUNNABLE if name not in ("KANAD", "TemporalFusionTransformer")])
 def test_the_channel_count_alone_sizes_the_model(name, channels):
     # enc_in is the number of channels: decoder input and output follow it (run.py leaves them at 7)
-    model = build_model(name, seq_len=96, pred_len=24, enc_in=channels).eval()  # TFT: wired to the channels of --data
+    narrow = dict(d_model=32, d_ff=32, n_heads=2)  # for speed; TFT is left out: wired to the channels of --data
+    model = build_model(name, seq_len=96, pred_len=24, enc_in=channels, **narrow).eval()
     with torch.no_grad():
         out = forecast(model, torch.randn(B, 96, channels), torch.zeros(B, 96, 4),
                        torch.zeros(B, model.args.label_len + 24, 4))

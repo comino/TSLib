@@ -12,7 +12,7 @@ import pkgutil
 class Exp_Basic(object):
     def __init__(self, args):
         self.args = args
-        registry.entry(args.model, args.task_name)  # a clear refusal before anything is built
+        registry.check(args.model, args.task_name)  # a clear refusal before anything is built
 
         
         # -------------------------------------------------------

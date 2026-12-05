@@ -31,15 +31,19 @@ def list_models(task=None):
 def build_model(name, **overrides):
     """build_model('iTransformer', seq_len=96, pred_len=24, enc_in=7): the model `run.py --model iTransformer` trains.
 
-    Arguments are run.py's, with its defaults. Two exceptions, both only where the caller gives nothing: a model
-    that cannot run on a default gets the value its registry entry names, and a model that does not offer
-    run.py's default task is built for its own first task.
+    Arguments are run.py's, with its defaults, except where the caller gives nothing and the default cannot work:
+    dec_in and c_out follow enc_in, a label_len longer than the window is half the window, a model that cannot
+    run on a default gets the value its registry entry names, and a model that does not offer run.py's default
+    task is built for its own first task.
     """
     entry = registry.entry(name)
-    args = default_args(model=name, **overrides)
+    channels = {key: overrides['enc_in'] for key in ('dec_in', 'c_out') if 'enc_in' in overrides}
+    args = default_args(model=name, **{**channels, **overrides})
+    if 'label_len' not in overrides and args.label_len > args.seq_len:
+        args.label_len = args.seq_len // 2
     if 'task_name' not in overrides and args.task_name not in entry.tasks:
         args.task_name = entry.tasks[0]
-    registry.entry(name, args.task_name)
+    registry.check(name, args.task_name)
     if entry.defaults:
         vars(args).update({key: value for key, value in entry.defaults(args).items() if key not in overrides})
     model = importlib.import_module(f'tslib.models.{name}').Model(args).float()
