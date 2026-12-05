@@ -34,7 +34,8 @@ def run(page, tmp_path, monkeypatch):
     return names
 
 
-@pytest.mark.parametrize("page", [page for page in MARKDOWN if blocks(page, "python")], ids=lambda page: page.stem)
+@pytest.mark.parametrize("page", [page for page in [*MARKDOWN, ROOT / "README.md", ROOT / "README_zh.md"]
+                                  if blocks(page, "python")], ids=lambda page: page.stem)
 def test_the_python_of_a_page_runs_and_gives_the_shapes_it_states(page, tmp_path, monkeypatch, capsys):
     names = run(page, tmp_path, monkeypatch)
     code = "\n".join(blocks(page, "python"))

@@ -19,6 +19,7 @@ nav = [
     { "Reproduce a paper number" = "research/reproduce.md" },
     { "What the numbers mean" = "research/protocol.md" },
     { "Add your model" = "research/own-model.md" },
+    { "How the code is organised" = "research/code.md" },
   ] },
   { "Reference" = [
     { "Models" = "reference/models.md" },

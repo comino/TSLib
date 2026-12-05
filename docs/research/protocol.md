@@ -10,3 +10,8 @@ The experiments keep upstream's protocol, so numbers stay comparable with upstre
 - **Validation loss** is the mean of the batch means, so the windows of a smaller last batch weigh more.
 
 Bugs this fork knows of and does not fix, because the authors' code has them too and the published numbers were measured with them: [CHANGELOG.md](../reference/changelog.md), "Known deviations".
+
+## Two notes of the original authors
+
+- **Classification:** the accuracy on a single dataset may fluctuate between runs; the average over the datasets can be reproduced. Their reproduced checkpoints are linked in [#494](https://github.com/thuml/Time-Series-Library/issues/494).
+- **Anomaly detection:** the point adjustment used in the scores corresponds to an event-level metric; the discussion is [here](https://github.com/thuml/Anomaly-Transformer/issues/14).
