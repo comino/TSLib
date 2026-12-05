@@ -5,13 +5,13 @@ A public, AI-driven fork of thuml/Time-Series-Library that aims to include moder
 ## Release path
 Branch → pull request on **comino/TSLib** → CI green → merge to `main`. There is no deployment; `main` is the release. Nothing is posted to thuml/Time-Series-Library: in a fork `gh pr create` targets the parent, so pass `-R comino/TSLib`.
 
-Taking in an upstream pull request: fetch it (`git fetch upstream pull/<n>/head:pr-<n>`), write a test that fails on `main`, merge the branch so its author stays the commit author, add a line to `CHANGELOG.md` with the PR number and author. A change that alters results against upstream is marked as such there.
+Taking in an upstream pull request: fetch it (`git fetch upstream pull/<n>/head:pr-<n>`), write a test that fails on `main`, merge it with `git -c merge.directoryRenames=true merge pr-<n>` so its author stays the commit author and its files land under `tslib/` (upstream's `models/`, `layers/`, `utils/`, `data_provider/` and `exp/` live there), add a line to `CHANGELOG.md` with the PR number and author. Git cannot place two things: a change to `run.py` belongs in `tslib/cli.py`, and imports in new files need the `tslib.` prefix. A change that alters results against upstream is marked as such there.
 
 ## What is live
 `main` on GitHub; `CHANGELOG.md` lists what differs from upstream.
 
 ## Required gates
-The `tests` workflow (`.github/workflows/tests.yml`); run its three lines locally for the same result. Every change of behaviour comes with a test that is red without it.
+The `tests` workflow (`.github/workflows/tests.yml`): the three lines of its `test` job give the same result locally; its `install` job installs the package and uses it from another folder. Every change of behaviour comes with a test that is red without it.
 
 ## Exercise path
 The tests build their inputs in memory or in a temp folder; none downloads a dataset or trains a model.
