@@ -7,7 +7,11 @@ import torch
 
 from tests.test_build_model import MODELS as FILES, OPTIONAL, PRETRAINED, READS_DATA
 from tslib import build_model, default_args, forecast, list_models
+from tslib.exp.exp_anomaly_detection import Exp_Anomaly_Detection
+from tslib.exp.exp_classification import Exp_Classification
+from tslib.exp.exp_imputation import Exp_Imputation
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
+from tslib.exp.exp_short_term_forecasting import Exp_Short_Term_Forecast
 from tslib.registry import MODELS, TASKS
 
 RUNNABLE = [name for name in FILES if name not in PRETRAINED | READS_DATA | set(OPTIONAL)
@@ -103,21 +107,38 @@ def test_a_model_with_one_task_is_built_for_it():
 
 def test_list_models_names_the_models_of_a_task():
     assert list_models() == sorted(FILES)
+    for task in TASKS:
+        assert list_models(task) == sorted(name for name in FILES if task in MODELS[name].tasks)
     assert "KANAD" in list_models("anomaly_detection") and "TimeXer" not in list_models("anomaly_detection")
     assert set(list_models("zero_shot_forecast")) == PRETRAINED
-    with pytest.raises(ValueError, match="long_term_forecast"):
+    with pytest.raises(ValueError) as refusal:
         list_models("forecasting")
+    assert all(task in str(refusal.value) for task in TASKS)
 
 
-def test_an_unknown_model_is_answered_with_the_names():
-    with pytest.raises(ValueError, match="iTransformer"):
+def test_a_refusal_names_every_choice():
+    with pytest.raises(ValueError) as unknown:
         build_model("itransformer", seq_len=96, pred_len=24, enc_in=7)
+    assert all(name in str(unknown.value) for name in FILES)
+    with pytest.raises(ValueError) as refused:
+        build_model("TiDE", task_name="classification", seq_len=96, pred_len=24, enc_in=7)
+    assert all(task in str(refused.value) for task in MODELS["TiDE"].tasks)
 
 
-def test_the_experiments_refuse_a_task_the_model_does_not_offer():
+@pytest.mark.parametrize("task", [None, "", "forecast"])
+def test_a_task_name_that_is_no_task_is_refused(task):
+    with pytest.raises(ValueError, match="iTransformer does not offer"):  # None used to pass as "do not check"
+        build_model("iTransformer", task_name=task, seq_len=96, pred_len=24, enc_in=7)
+
+
+@pytest.mark.parametrize("experiment, name, task", [
+    (Exp_Long_Term_Forecast, "KANAD", "long_term_forecast"), (Exp_Short_Term_Forecast, "KANAD", "short_term_forecast"),
+    (Exp_Imputation, "FreTS", "imputation"), (Exp_Anomaly_Detection, "TimeXer", "anomaly_detection"),
+    (Exp_Classification, "SCINet", "classification")])
+def test_the_experiments_refuse_a_task_the_model_does_not_offer(experiment, name, task):
     # run.py --model KANAD --task_name long_term_forecast used to fail inside the first forward pass
-    with pytest.raises(ValueError, match="KANAD .*anomaly_detection"):
-        Exp_Long_Term_Forecast(default_args(model="KANAD", task_name="long_term_forecast"))
+    with pytest.raises(ValueError, match=f"{name} does not offer '{task}'"):
+        experiment(default_args(model=name, task_name=task))
 
 
 def test_entries_say_what_cannot_be_built_offline():
@@ -145,3 +166,50 @@ def test_a_default_is_filled_only_where_the_command_lines_value_fails():
     scales = build_model("TimeMixer", seq_len=96, pred_len=24, enc_in=7, down_sampling_layers=1,
                          down_sampling_method="avg").args  # the caller chose the scales: the window stays run.py's
     assert (scales.down_sampling_layers, scales.down_sampling_window) == (1, 1)
+
+
+@pytest.mark.parametrize("channels", [3, 21])
+@pytest.mark.parametrize("name", [name for name in RUNNABLE if name not in ("KANAD", "TemporalFusionTransformer")])
+def test_the_channel_count_alone_sizes_the_model(name, channels):
+    # enc_in is the number of channels: decoder input and output follow it (run.py leaves them at 7)
+    model = build_model(name, seq_len=96, pred_len=24, enc_in=channels).eval()  # TFT: wired to the channels of --data
+    with torch.no_grad():
+        out = forecast(model, torch.randn(B, 96, channels), torch.zeros(B, 96, 4),
+                       torch.zeros(B, model.args.label_len + 24, 4))
+    assert out.shape == (B, 24, channels) and torch.isfinite(out).all()
+    assert build_model(name, seq_len=96, pred_len=24, enc_in=channels, c_out=1).args.c_out == 1
+
+
+@pytest.mark.parametrize("name", ["Autoformer", "Informer", "iTransformer", "DLinear"])
+def test_a_window_shorter_than_the_start_token_gets_half_of_itself(name):
+    # run.py's label_len is 48; the scripts with a window of 36 pass 18
+    model = build_model(name, seq_len=36, pred_len=12, enc_in=7).eval()
+    assert model.args.label_len == 18
+    with torch.no_grad():
+        assert forecast(model, torch.randn(B, 36, 7), torch.zeros(B, 36, 4), torch.zeros(B, 30, 4)).shape == (B, 12, 7)
+    assert build_model(name, seq_len=96, pred_len=24, enc_in=7).args.label_len == 48
+
+
+@pytest.mark.parametrize("name, sizes_, expected", [
+    ("ETSformer", dict(seq_len=96, pred_len=24, e_layers=3), dict(d_layers=3)),
+    ("MICN", dict(seq_len=48, pred_len=24), dict(label_len=48)),
+    ("SegRNN", dict(seq_len=60, pred_len=20), dict(seg_len=20)),
+    ("SegRNN", dict(seq_len=96, pred_len=0, task_name="imputation"), dict(seg_len=96))])
+def test_a_default_follows_the_sizes_of_the_call(name, sizes_, expected):
+    model = build_model(name, enc_in=7, **sizes_).eval()
+    assert {key: getattr(model.args, key) for key in expected} == expected
+    if model.args.pred_len:
+        with torch.no_grad():
+            out = forecast(model, torch.randn(B, model.args.seq_len, 7), torch.zeros(B, model.args.seq_len, 4),
+                           torch.zeros(B, model.args.label_len + model.args.pred_len, 4))
+        assert out.shape == (B, model.args.pred_len, 7)
+
+
+@pytest.mark.parametrize("name, given", [
+    ("MICN", dict(label_len=24)), ("SegRNN", dict(seg_len=12)), ("SegRNN", dict(seg_len=96)),
+    ("Times2D", dict(patch_length=[48, 32, 16, 6, 2])), ("TimeMixer", dict(down_sampling_method="max")),
+    ("TimeMixer", dict(down_sampling_window=4)), ("TimeMixer", dict(down_sampling_layers=0)),
+    ("iTransformer", dict(label_len=96)), ("iTransformer", dict(dec_in=5))])
+def test_every_argument_the_caller_gives_wins(name, given):  # also where it is run.py's own default
+    args = build_model(name, seq_len=96, pred_len=24, enc_in=7, **given).args
+    assert {key: getattr(args, key) for key in given} == given
