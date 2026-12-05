@@ -296,9 +296,11 @@ Time-Series-Library/
 - **辅助层（tslib/utils/）**：`metrics` 统一评估指标，`tools` 中的 `EarlyStopping`、`adjust_learning_rate` 等负责训练调度；`augmentation`/`masking` 等用于任务特定的数据增强或预处理。
 - **学习建议**：阅读顺序推荐 `scripts -> run.py -> tslib/cli.py -> tslib/exp/exp_basic.py -> 对应 Exp 子类 -> data_provider -> models`，并结合 `tutorial/TimesNet_tutorial.ipynb` 快速熟悉整体调用链，再按需深入模型或层级实现。
 
-## 引用
+## 致谢与引用
 
-如果本仓库对您有帮助，请引用以下论文：
+本库是清华大学 THUML 团队 [Time-Series-Library](https://github.com/thuml/Time-Series-Library) 的一个分支（fork）。模型、实验与基准均为原作者及各论文作者的成果；本分支的维护者不是其中任何工作的作者。
+
+如果您在研究中使用本库，请引用原作者的论文：
 
 ```
 @inproceedings{wu2023timesnet,
@@ -316,26 +318,15 @@ Time-Series-Library/
 }
 ```
 
+并引用您所使用的各模型的论文（见[模型](#模型)）。
+
 ## 联系方式
-如有问题或建议，欢迎联系维护团队：
 
-现任：
-- Haixu Wu（博士，wuhaixu98@gmail.com）
-- Yuxuan Wang（博士生，wangyuxu22@mails.tsinghua.edu.cn）
-- Yong Liu（博士生，liuyong21@mails.tsinghua.edu.cn）
-- Ailuntz（开源社区学生，ailuntz@icloud.com）
+关于本分支的问题、缺陷与建议，请在 [github.com/comino/TSLib/issues](https://github.com/comino/TSLib/issues) 提交 issue。原作者未参与本分支，请勿就本分支联系他们。
 
-往届：
-- Huikun Weng（本科生，wenghk22@mails.tsinghua.edu.cn）
-- Tengge Hu（硕士，htg21@mails.tsinghua.edu.cn）
-- Haoran Zhang（硕士，z-hr20@mails.tsinghua.edu.cn）
-- Jiawei Guo（本科生，guo-jw21@mails.tsinghua.edu.cn）
+## 原库的来源
 
-也欢迎在 Issues 中反馈。
-
-## 致谢
-
-本库参考了以下仓库：
+原库参考了以下仓库：
 
 - 预测：https://github.com/thuml/Autoformer
 - 异常检测：https://github.com/thuml/Anomaly-Transformer
@@ -348,7 +339,7 @@ Time-Series-Library/
 - 异常检测：https://github.com/thuml/Anomaly-Transformer
 - 分类：https://www.timeseriesclassification.com/
 
-## 感谢所有贡献者
+## 感谢原库的所有贡献者
 
 <a href="https://github.com/thuml/Time-Series-Library/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=thuml/Time-Series-Library" />
