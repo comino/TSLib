@@ -69,6 +69,27 @@ def test_load_model_ignores_what_an_experiment_added_to_the_arguments(tmp_path):
     torch.testing.assert_close(forecast(loaded, x), forecast(model.eval(), x))
 
 
+def test_numbers_an_experiment_took_from_the_data_stay_numbers(tmp_path):
+    from tslib.utils.tools import save_config
+    args = default_args(model="DLinear", task_name="classification", pred_len=0, label_len=0, enc_in=3, num_class=4)
+    args.seq_len, args.enc_in, args.dropout = np.int64(24), np.int64(3), np.float32(0.1)  # as the UEA loader gives them
+    model = build_model("DLinear", task_name="classification", seq_len=24, pred_len=0, label_len=0, enc_in=3, num_class=4)
+    torch.save(model.state_dict(), tmp_path / "checkpoint.pth")
+    save_config(tmp_path, args, data=None)
+    loaded = tslib.load_model(tmp_path)
+    assert type(loaded.args.seq_len) is int and loaded(torch.randn(2, 24, 3), torch.ones(2, 24), None, None).shape == (2, 4)
+
+
+def test_load_model_takes_the_checkpoint_of_a_multi_gpu_run(tmp_path):  # saved from the DataParallel wrapper
+    from tslib.utils.tools import save_config
+    settings = dict(seq_len=48, pred_len=12, enc_in=3, dec_in=3, c_out=3)
+    model = build_model("DLinear", **settings)
+    torch.save(torch.nn.DataParallel(model).state_dict(), tmp_path / "checkpoint.pth")
+    save_config(tmp_path, default_args(model="DLinear", **settings), data=None)
+    x = torch.randn(2, 48, 3)
+    torch.testing.assert_close(forecast(tslib.load_model(tmp_path), x), forecast(model.eval(), x))
+
+
 def test_a_run_from_before_says_what_is_missing(tmp_path):
     with pytest.raises(FileNotFoundError, match="config.json"):
         tslib.load_model(tmp_path)
