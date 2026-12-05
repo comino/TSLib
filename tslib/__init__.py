@@ -74,8 +74,10 @@ def forecast(model, x, x_mark=None, y_mark=None):
 def load_model(folder, device='cpu'):
     """The trained model of a run.py run from its folder under ./checkpoints, in eval mode on `device`.
 
-    model.args are the run's arguments. model.scaling holds the 'mean' and 'std' of each series as the run scaled
-    its data, or is None: scale a window with it before a call and turn the result back.
+    model.args are the run's arguments. model.scaling holds the 'mean' and 'std' of each series the model reads, as
+    the run scaled its data: scale a window with it before a call and turn the result back. It is None where the
+    run has no such scaling (M4; classification, whose normalisation is not stored). A model whose constructor
+    reads the training data (Koopa) needs that data in place again.
     """
     folder = Path(folder)
     if not (folder / 'config.json').exists():
@@ -84,7 +86,8 @@ def load_model(folder, device='cpu'):
     config = json.loads((folder / 'config.json').read_text())
     known = set(vars(default_args())) - {'model', 'use_gpu', 'device'} | {'num_class'}  # the rest is the experiment's
     model = build_model(config['args']['model'], **{key: value for key, value in config['args'].items() if key in known})
-    model.load_state_dict(torch.load(folder / 'checkpoint.pth', map_location='cpu'))
+    weights = torch.load(folder / 'checkpoint.pth', map_location='cpu')
+    model.load_state_dict({key.removeprefix('module.'): value for key, value in weights.items()})  # a multi GPU run
     scaling = config['scaling']
     model.scaling = scaling and {key: torch.tensor(value, dtype=torch.float32, device=device) for key, value in scaling.items()}
     return model.to(device).eval()

@@ -33,7 +33,8 @@ def save_config(path, args, data):
     scaler = getattr(data, 'scaler', None)
     scaling = {'mean': scaler.mean_.tolist(), 'std': scaler.scale_.tolist()} if hasattr(scaler, 'mean_') else None
     with open(os.path.join(path, 'config.json'), 'w') as file:
-        json.dump({'args': vars(args), 'scaling': scaling}, file, default=str, indent=1)
+        plain = lambda value: value.item() if hasattr(value, 'item') else str(value)  # numpy numbers; the device
+        json.dump({'args': vars(args), 'scaling': scaling}, file, default=plain, indent=1)
 
 
 class EarlyStopping:

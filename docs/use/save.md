@@ -29,4 +29,4 @@ with torch.no_grad():
     future = tslib.forecast(model, ((window - mean) / std)[None])[0] * std + mean
 ```
 
-The series are in the order of the file, with the `--target` column last. A model that uses calendar features needs them here too, as `forecast(model, x, x_mark, y_mark)`; DLinear and PatchTST do not.
+The series are in the order of the file, with the `--target` column last. A run with `--features MS` forecasts the target only: turn its forecast back with `mean[-1:]` and `std[-1:]`. A model that uses calendar features needs them here too, as `forecast(model, x, x_mark, y_mark)`; DLinear and PatchTST do not.
