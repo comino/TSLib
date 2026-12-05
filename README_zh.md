@@ -29,68 +29,63 @@ TSLib 是一个面向深度学习研究者的开源库，特别适用于深度�
 
 :triangular_flag_on_post:**最新动态**（2023.02）我们发布了 TSlib，作为一个面向时间序列模型的综合基准与代码库，扩展自此前的 [Autoformer](https://github.com/thuml/Autoformer) 仓库。
 
-## 时间序列分析排行榜
+## 模型
 
-截至 2024 年 3 月，各任务排行榜前三名如下：
+☑ 表示模型代码已收录于本仓库：论文链接指向原始论文，代码链接指向对应的模型文件。
 
-| 模型<br>排名 | 长期预测<br>Look-Back-96 | 长期预测<br/>Look-Back-Searching | 短期预测 | 插补 | 分类 | 异常检测 |
-| ------------ | ------------------------ | -------------------------------- | -------- | ---- | ---- | -------- |
-| 🥇 第一名 | [TimeXer](https://arxiv.org/abs/2402.19072) | [TimeMixer](https://openreview.net/pdf?id=7oLshfEIC2) | [TimesNet](https://arxiv.org/abs/2210.02186) | [TimesNet](https://arxiv.org/abs/2210.02186) | [TimesNet](https://arxiv.org/abs/2210.02186) | [TimesNet](https://arxiv.org/abs/2210.02186) |
-| 🥈 第二名 | [iTransformer](https://arxiv.org/abs/2310.06625) | [PatchTST](https://github.com/yuqinie98/PatchTST) | [Non-stationary<br/>Transformer](https://github.com/thuml/Nonstationary_Transformers) | [Non-stationary<br/>Transformer](https://github.com/thuml/Nonstationary_Transformers) | [Non-stationary<br/>Transformer](https://github.com/thuml/Nonstationary_Transformers) | [FEDformer](https://github.com/MAZiqing/FEDformer) |
-| 🥉 第三名 | [TimeMixer](https://openreview.net/pdf?id=7oLshfEIC2) | [DLinear](https://arxiv.org/pdf/2205.13504.pdf) | [FEDformer](https://github.com/MAZiqing/FEDformer) | [Autoformer](https://github.com/thuml/Autoformer) | [Informer](https://github.com/zhouhaoyi/Informer2020) | [Autoformer](https://github.com/thuml/Autoformer) |
+| | 模型 | 论文 | 发表 | 代码 |
+|:-:|---|---|---|---|
+| ☑ | **FISformer** | [FISformer: Replacing Self-Attention With a Fuzzy Inference System in Transformer Models for Time Series Forecasting](https://doi.org/10.1109/TFUZZ.2026.3690012) | IEEE TFS 2026 | [FISformer.py](./tslib/models/FISformer.py) |
+| ☑ | **MambaSL** | [MambaSL: Exploring Single-Layer Mamba for Time Series Classification](https://openreview.net/forum?id=YDl4vqQqGP) | ICLR 2026 | [MambaSingleLayer.py](./tslib/models/MambaSingleLayer.py) |
+| ☑ | **Times2D** | [Times2D: Multi-Period Decomposition and Derivative Mapping for General Time Series Forecasting](https://arxiv.org/abs/2504.00118) | AAAI 2025 | [Times2D.py](./tslib/models/Times2D.py) |
+| ☑ | **TimeFilter** | [TimeFilter: Patch-Specific Spatial-Temporal Graph Filtration for Time Series Forecasting](https://arxiv.org/abs/2501.13041) | ICML 2025 | [TimeFilter.py](./tslib/models/TimeFilter.py) |
+| ☑ | **KAN-AD** | [KAN-AD: Time Series Anomaly Detection with Kolmogorov-Arnold Networks](https://arxiv.org/abs/2411.00278) | ICML 2025 | [KANAD.py](./tslib/models/KANAD.py) |
+| ☑ | **MultiPatchFormer** | [A multiscale model for multivariate time series forecasting](https://www.nature.com/articles/s41598-024-82417-4) | Scientific Reports 2025 | [MultiPatchFormer.py](./tslib/models/MultiPatchFormer.py) |
+| ☑ | **WPMixer** | [WPMixer: Efficient Multi-Resolution Mixing for Long-Term Time Series Forecasting](https://arxiv.org/abs/2412.17176) | AAAI 2025 | [WPMixer.py](./tslib/models/WPMixer.py) |
+| ☑ | **TimeXer** | [TimeXer: Empowering Transformers for Time Series Forecasting with Exogenous Variables](https://arxiv.org/abs/2402.19072) | NeurIPS 2024 | [TimeXer.py](./tslib/models/TimeXer.py) |
+| ☑ | **TimeMixer** | [TimeMixer: Decomposable Multiscale Mixing for Time Series Forecasting](https://openreview.net/pdf?id=7oLshfEIC2) | ICLR 2024 | [TimeMixer.py](./tslib/models/TimeMixer.py) |
+| ☑ | **iTransformer** | [iTransformer: Inverted Transformers Are Effective for Time Series Forecasting](https://arxiv.org/abs/2310.06625) | ICLR 2024 | [iTransformer.py](./tslib/models/iTransformer.py) |
+| ☑ | **LMSAutoTSF** | [LMS-AutoTSF: Learnable Multi-Scale Decomposition and Integrated Autocorrelation for Time Series Forecasting](https://arxiv.org/abs/2412.06866) | arXiv 2024 | [LMSAutoTSF.py](./tslib/models/LMSAutoTSF.py) |
+| ☑ | **MSGNet** | [MSGNet: Learning Multi-Scale Inter-Series Correlations for Multivariate Time Series Forecasting](https://dl.acm.org/doi/10.1609/aaai.v38i10.28991) | AAAI 2024 | [MSGNet.py](./tslib/models/MSGNet.py) |
+| ☑ | **PAttn** | [Are Language Models Actually Useful for Time Series Forecasting?](https://arxiv.org/pdf/2406.16964) | NeurIPS 2024 | [PAttn.py](./tslib/models/PAttn.py) |
+| ☑ | **TSMixer** | [TSMixer: An All-MLP Architecture for Time Series Forecasting](https://arxiv.org/pdf/2303.06053.pdf) | arXiv 2023 | [TSMixer.py](./tslib/models/TSMixer.py) |
+| ☑ | **PatchTST** | [A Time Series is Worth 64 Words: Long-term Forecasting with Transformers](https://openreview.net/pdf?id=Jbdc0vTOcol) | ICLR 2023 | [PatchTST.py](./tslib/models/PatchTST.py) |
+| ☑ | **TimesNet** | [TimesNet: Temporal 2D-Variation Modeling for General Time Series Analysis](https://openreview.net/pdf?id=ju_Uqw384Oq) | ICLR 2023 | [TimesNet.py](./tslib/models/TimesNet.py) |
+| ☑ | **DLinear** | [Are Transformers Effective for Time Series Forecasting?](https://arxiv.org/pdf/2205.13504.pdf) | AAAI 2023 | [DLinear.py](./tslib/models/DLinear.py) |
+| ☑ | **Mamba** | [Mamba: Linear-Time Sequence Modeling with Selective State Spaces](https://arxiv.org/abs/2312.00752) | arXiv 2023 | [Mamba.py](./tslib/models/Mamba.py), [MambaSimple.py](./tslib/models/MambaSimple.py) |
+| ☑ | **SegRNN** | [SegRNN: Segment Recurrent Neural Network for Long-Term Time Series Forecasting](https://arxiv.org/abs/2308.11200.pdf) | arXiv 2023 | [SegRNN.py](./tslib/models/SegRNN.py) |
+| ☑ | **Koopa** | [Koopa: Learning Non-stationary Time Series Dynamics with Koopman Predictors](https://arxiv.org/pdf/2305.18803.pdf) | NeurIPS 2023 | [Koopa.py](./tslib/models/Koopa.py) |
+| ☑ | **FreTS** | [Frequency-domain MLPs are More Effective Learners in Time Series Forecasting](https://arxiv.org/pdf/2311.06184.pdf) | NeurIPS 2023 | [FreTS.py](./tslib/models/FreTS.py) |
+| ☑ | **MICN** | [MICN: Multi-scale Local and Global Context Modeling for Long-term Series Forecasting](https://openreview.net/pdf?id=zt53IDUR1U) | ICLR 2023 | [MICN.py](./tslib/models/MICN.py) |
+| ☑ | **Crossformer** | [Crossformer: Transformer Utilizing Cross-Dimension Dependency for Multivariate Time Series Forecasting](https://openreview.net/pdf?id=vSVLM2j9eie) | ICLR 2023 | [Crossformer.py](./tslib/models/Crossformer.py) |
+| ☑ | **TiDE** | [Long-term Forecasting with TiDE: Time-series Dense Encoder](https://arxiv.org/pdf/2304.08424.pdf) | arXiv 2023 | [TiDE.py](./tslib/models/TiDE.py) |
+| ☑ | **LightTS** | [Less Is More: Fast Multivariate Time Series Forecasting with Light Sampling-oriented MLP Structures](https://arxiv.org/abs/2207.01186) | arXiv 2022 | [LightTS.py](./tslib/models/LightTS.py) |
+| ☑ | **ETSformer** | [ETSformer: Exponential Smoothing Transformers for Time-series Forecasting](https://arxiv.org/abs/2202.01381) | arXiv 2022 | [ETSformer.py](./tslib/models/ETSformer.py) |
+| ☑ | **Non-stationary Transformer** | [Non-stationary Transformers: Exploring the Stationarity in Time Series Forecasting](https://openreview.net/pdf?id=ucNDIDRNjjv) | NeurIPS 2022 | [Nonstationary_Transformer.py](./tslib/models/Nonstationary_Transformer.py) |
+| ☑ | **FEDformer** | [FEDformer: Frequency Enhanced Decomposed Transformer for Long-term Series Forecasting](https://proceedings.mlr.press/v162/zhou22g.html) | ICML 2022 | [FEDformer.py](./tslib/models/FEDformer.py) |
+| ☑ | **Pyraformer** | [Pyraformer: Low-complexity Pyramidal Attention for Long-range Time Series Modeling and Forecasting](https://openreview.net/pdf?id=0EXmFzUn5I) | ICLR 2022 | [Pyraformer.py](./tslib/models/Pyraformer.py) |
+| ☑ | **SCINet** | [SCINet: Time Series Modeling and Forecasting with Sample Convolution and Interaction](https://openreview.net/pdf?id=AyajSjTAzmg) | NeurIPS 2022 | [SCINet.py](./tslib/models/SCINet.py) |
+| ☑ | **FiLM** | [FiLM: Frequency improved Legendre Memory Model for Long-term Time Series Forecasting](https://openreview.net/forum?id=zTQdHSQUQWc) | NeurIPS 2022 | [FiLM.py](./tslib/models/FiLM.py) |
+| ☑ | **Autoformer** | [Autoformer: Decomposition Transformers with Auto-Correlation for Long-Term Series Forecasting](https://openreview.net/pdf?id=I55UqU-M11y) | NeurIPS 2021 | [Autoformer.py](./tslib/models/Autoformer.py) |
+| ☑ | **Informer** | [Informer: Beyond Efficient Transformer for Long Sequence Time-Series Forecasting](https://ojs.aaai.org/index.php/AAAI/article/view/17325/17132) | AAAI 2021 | [Informer.py](./tslib/models/Informer.py) |
+| ☑ | **Reformer** | [Reformer: The Efficient Transformer](https://openreview.net/forum?id=rkgNKkHtvB) | ICLR 2020 | [Reformer.py](./tslib/models/Reformer.py) |
+| ☑ | **TFT** | [Temporal Fusion Transformers for Interpretable Multi-horizon Time Series Forecasting](https://arxiv.org/abs/1912.09363) | arXiv 2019 | [TemporalFusionTransformer.py](./tslib/models/TemporalFusionTransformer.py) |
+| ☑ | **Transformer** | [Attention is All You Need](https://proceedings.neurips.cc/paper/2017/file/3f5ee243547dee91fbd053c1c4a845aa-Paper.pdf) | NeurIPS 2017 | [Transformer.py](./tslib/models/Transformer.py) |
 
-**说明：排行榜会持续更新。** 如果您提出了先进的模型，可通过发送论文或代码链接、或提交 PR 与我们联系，我们会尽快将其加入仓库并更新排行榜。
+### 大型时间序列模型
 
-**排行榜中的对比模型**（☑ 表示代码已收录）。
-  - [x] **TimeXer** - TimeXer: Empowering Transformers for Time Series Forecasting with Exogenous Variables [[NeurIPS 2024]](https://arxiv.org/abs/2402.19072) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/TimeXer.py)
-  - [x] **TimeMixer** - TimeMixer: Decomposable Multiscale Mixing for Time Series Forecasting [[ICLR 2024]](https://openreview.net/pdf?id=7oLshfEIC2) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/TimeMixer.py)
-  - [x] **TSMixer** - TSMixer: An All-MLP Architecture for Time Series Forecasting [[arXiv 2023]](https://arxiv.org/pdf/2303.06053.pdf) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/TSMixer.py)
-  - [x] **iTransformer** - iTransformer: Inverted Transformers Are Effective for Time Series Forecasting [[ICLR 2024]](https://arxiv.org/abs/2310.06625) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/iTransformer.py)
-  - [x] **PatchTST** - A Time Series is Worth 64 Words: Long-term Forecasting with Transformers [[ICLR 2023]](https://openreview.net/pdf?id=Jbdc0vTOcol) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/PatchTST.py)
-  - [x] **TimesNet** - TimesNet: Temporal 2D-Variation Modeling for General Time Series Analysis [[ICLR 2023]](https://openreview.net/pdf?id=ju_Uqw384Oq) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/TimesNet.py)
-  - [x] **DLinear** - Are Transformers Effective for Time Series Forecasting? [[AAAI 2023]](https://arxiv.org/pdf/2205.13504.pdf) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/DLinear.py)
-  - [x] **LightTS** - Less Is More: Fast Multivariate Time Series Forecasting with Light Sampling-oriented MLP Structures [[arXiv 2022]](https://arxiv.org/abs/2207.01186) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/LightTS.py)
-  - [x] **ETSformer** - ETSformer: Exponential Smoothing Transformers for Time-series Forecasting [[arXiv 2022]](https://arxiv.org/abs/2202.01381) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/ETSformer.py)
-  - [x] **Non-stationary Transformer** - Non-stationary Transformers: Exploring the Stationarity in Time Series Forecasting [[NeurIPS 2022]](https://openreview.net/pdf?id=ucNDIDRNjjv) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/Nonstationary_Transformer.py)
-  - [x] **FEDformer** - FEDformer: Frequency Enhanced Decomposed Transformer for Long-term Series Forecasting [[ICML 2022]](https://proceedings.mlr.press/v162/zhou22g.html) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/FEDformer.py)
-  - [x] **Pyraformer** - Pyraformer: Low-complexity Pyramidal Attention for Long-range Time Series Modeling and Forecasting [[ICLR 2022]](https://openreview.net/pdf?id=0EXmFzUn5I) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/Pyraformer.py)
-  - [x] **Autoformer** - Autoformer: Decomposition Transformers with Auto-Correlation for Long-Term Series Forecasting [[NeurIPS 2021]](https://openreview.net/pdf?id=I55UqU-M11y) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/Autoformer.py)
-  - [x] **Informer** - Informer: Beyond Efficient Transformer for Long Sequence Time-Series Forecasting [[AAAI 2021]](https://ojs.aaai.org/index.php/AAAI/article/view/17325/17132) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/Informer.py)
-  - [x] **Reformer** - Reformer: The Efficient Transformer [[ICLR 2020]](https://openreview.net/forum?id=rkgNKkHtvB) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/Reformer.py)
-  - [x] **Transformer** - Attention is All You Need [[NeurIPS 2017]](https://proceedings.neurips.cc/paper/2017/file/3f5ee243547dee91fbd053c1c4a845aa-Paper.pdf) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/Transformer.py)
+用于零样本预测的预训练模型。它们会下载权重，并需要[安装](#安装)一节中列出的依赖包。☐ Toto 由上游列出，但其代码不在本仓库中。
 
-更多详情可参考我们关于 [[TimesNet]](https://arxiv.org/abs/2210.02186) 的最新论文，实时在线版本即将发布。
-
-**新增基线模型**（综合评测后将加入排行榜）。
-  - [x] **FISformer** - FISformer: Replacing Self-Attention With a Fuzzy Inference System in Transformer Models for Time Series Forecasting [[IEEE TFS 2026]](https://doi.org/10.1109/TFUZZ.2026.3690012) [[Code]](https://github.com/comino/TSLib/blob/main/tslib/models/FISformer.py)
-  - [x] **MambaSL** - MambaSL: Exploring Single-Layer Mamba for Time Series Classification [[ICLR 2026]](https://openreview.net/forum?id=YDl4vqQqGP) [[Code]](https://github.com/thuml/Time-Series-Library/blob/main/models/MambaSingleLayer.py)
-  - [x] **TimeFilter** - TimeFilter: Patch-Specific Spatial-Temporal Graph Filtration for Time Series Forecasting [[ICML 2025]](https://arxiv.org/abs/2501.13041) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/TimeFilter.py)
-  - [x] **KAN-AD** - KAN-AD: Time Series Anomaly Detection with Kolmogorov-Arnold Networks [[ICML 2025]](https://arxiv.org/abs/2411.00278) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/KANAD.py)
-  - [x] **MultiPatchFormer** - A multiscale model for multivariate time series forecasting [[Scientific Reports 2025]](https://www.nature.com/articles/s41598-024-82417-4) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/MultiPatchFormer.py)
-  - [x] **WPMixer** - WPMixer: Efficient Multi-Resolution Mixing for Long-Term Time Series Forecasting [[AAAI 2025]](https://arxiv.org/abs/2412.17176) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/WPMixer.py)
-  - [x] **MSGNet** - MSGNet: Learning Multi-Scale Inter-Series Correlations for Multivariate Time Series Forecasting [[AAAI 2024]](https://dl.acm.org/doi/10.1609/aaai.v38i10.28991) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/MSGNet.py)
-  - [x] **PAttn** - Are Language Models Actually Useful for Time Series Forecasting? [[NeurIPS 2024]](https://arxiv.org/pdf/2406.16964) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/PAttn.py)
-  - [x] **Mamba** - Mamba: Linear-Time Sequence Modeling with Selective State Spaces [[arXiv 2023]](https://arxiv.org/abs/2312.00752) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/Mamba.py)
-  - [x] **SegRNN** - SegRNN: Segment Recurrent Neural Network for Long-Term Time Series Forecasting [[arXiv 2023]](https://arxiv.org/abs/2308.11200.pdf) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/SegRNN.py)
-  - [x] **Koopa** - Koopa: Learning Non-stationary Time Series Dynamics with Koopman Predictors [[NeurIPS 2023]](https://arxiv.org/pdf/2305.18803.pdf) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/Koopa.py)
-  - [x] **FreTS** - Frequency-domain MLPs are More Effective Learners in Time Series Forecasting [[NeurIPS 2023]](https://arxiv.org/pdf/2311.06184.pdf) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/FreTS.py)
-  - [x] **MICN** - MICN: Multi-scale Local and Global Context Modeling for Long-term Series Forecasting [[ICLR 2023]](https://openreview.net/pdf?id=zt53IDUR1U) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/MICN.py)
-  - [x] **Crossformer** - Crossformer: Transformer Utilizing Cross-Dimension Dependency for Multivariate Time Series Forecasting [[ICLR 2023]](https://openreview.net/pdf?id=vSVLM2j9eie) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/Crossformer.py)
-  - [x] **TiDE** - Long-term Forecasting with TiDE: Time-series Dense Encoder [[arXiv 2023]](https://arxiv.org/pdf/2304.08424.pdf) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/TiDE.py)
-  - [x] **SCINet** - SCINet: Time Series Modeling and Forecasting with Sample Convolution and Interaction [[NeurIPS 2022]](https://openreview.net/pdf?id=AyajSjTAzmg) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/SCINet.py)
-  - [x] **FiLM** - FiLM: Frequency improved Legendre Memory Model for Long-term Time Series Forecasting [[NeurIPS 2022]](https://openreview.net/forum?id=zTQdHSQUQWc) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/FiLM.py)
-  - [x] **TFT** - Temporal Fusion Transformers for Interpretable Multi-horizon Time Series Forecasting [[arXiv 2019]](https://arxiv.org/abs/1912.09363) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/TemporalFusionTransformer.py)
-
-**新增大型时间序列模型**。本库同样支持以下 LTSM 的零样本评测：
-
-- [x] **Chronos2** - Chronos-2: From Univariate to Universal Forecasting [[arXiv 2025]](https://arxiv.org/abs/2510.15821) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/Chronos2.py)
-- [x] **TiRex** - TiRex: Zero-Shot Forecasting Across Long and Short Horizons with Enhanced In-Context Learning [[NeurIPS 2025]](https://arxiv.org/pdf/2505.23719) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/TiRex.py)
-- [x] **Sundial** - Sundial: A Family of Highly Capable Time Series Foundation Models [[ICML 2025]](https://arxiv.org/pdf/2502.00816) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/Sundial.py)
-- [x] **Time-MoE** - Time-MoE: Billion-Scale Time Series Foundation Models with Mixture of Experts [[ICLR 2025]](https://arxiv.org/pdf/2409.16040) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/TimeMoE.py)
-- [x] **Toto** - Toto: Time Series Optimized Transformer for Observability [[arXiv 2024]](https://arxiv.org/pdf/2407.07874)
-- [x] **Chronos** - Chronos: Learning the Language of Time Series [[TMLR 2024]](https://arxiv.org/pdf/2403.07815) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/Chronos.py)
-- [x] **Moirai** - Unified Training of Universal Time Series Forecasting Transformers [[ICML 2024]](https://arxiv.org/pdf/2402.02592)
-- [x] **TimesFM** - TimesFM: A decoder-only foundation model for time-series forecasting [[ICML 2024]](https://arxiv.org/abs/2310.10688) [[代码]](https://github.com/thuml/Time-Series-Library/blob/main/models/TimesFM.py)
+| | 模型 | 论文 | 发表 | 代码 |
+|:-:|---|---|---|---|
+| ☑ | **Chronos2** | [Chronos-2: From Univariate to Universal Forecasting](https://arxiv.org/abs/2510.15821) | arXiv 2025 | [Chronos2.py](./tslib/models/Chronos2.py) |
+| ☑ | **TiRex** | [TiRex: Zero-Shot Forecasting Across Long and Short Horizons with Enhanced In-Context Learning](https://arxiv.org/pdf/2505.23719) | NeurIPS 2025 | [TiRex.py](./tslib/models/TiRex.py) |
+| ☑ | **Sundial** | [Sundial: A Family of Highly Capable Time Series Foundation Models](https://arxiv.org/pdf/2502.00816) | ICML 2025 | [Sundial.py](./tslib/models/Sundial.py) |
+| ☑ | **Time-MoE** | [Time-MoE: Billion-Scale Time Series Foundation Models with Mixture of Experts](https://arxiv.org/pdf/2409.16040) | ICLR 2025 | [TimeMoE.py](./tslib/models/TimeMoE.py) |
+| ☐ | **Toto** | [Toto: Time Series Optimized Transformer for Observability](https://arxiv.org/pdf/2407.07874) | arXiv 2024 |  |
+| ☑ | **Chronos** | [Chronos: Learning the Language of Time Series](https://arxiv.org/pdf/2403.07815) | TMLR 2024 | [Chronos.py](./tslib/models/Chronos.py) |
+| ☑ | **Moirai** | [Unified Training of Universal Time Series Forecasting Transformers](https://arxiv.org/pdf/2402.02592) | ICML 2024 | [Moirai.py](./tslib/models/Moirai.py) |
+| ☑ | **TimesFM** | [A decoder-only foundation model for time-series forecasting](https://arxiv.org/abs/2310.10688) | ICML 2024 | [TimesFM.py](./tslib/models/TimesFM.py) |
 
 ## 快速开始
 
