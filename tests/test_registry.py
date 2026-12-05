@@ -214,3 +214,52 @@ def test_a_default_follows_the_sizes_of_the_call(name, sizes_, expected):
 def test_every_argument_the_caller_gives_wins(name, given):  # also where it is run.py's own default
     args = build_model(name, seq_len=96, pred_len=24, enc_in=7, **given).args
     assert {key: getattr(args, key) for key in given} == given
+
+
+def test_a_call_like_a_scripts_builds_the_model_the_script_trains():
+    # the anomaly scripts pass --enc_in and --c_out and leave --dec_in at 7; classification leaves both at 7.
+    # a checkpoint of such a run must load into the model of the same arguments
+    script = build_model("Informer", task_name="anomaly_detection", seq_len=24, pred_len=0, enc_in=5, c_out=5).args
+    assert (script.dec_in, script.c_out) == (7, 5)
+    classified = build_model("Informer", task_name="classification", seq_len=24, pred_len=0, enc_in=5, num_class=3).args
+    assert (classified.dec_in, classified.c_out) == (7, 7)
+
+
+@pytest.mark.parametrize("channels", [1, 21])
+def test_tide_keeps_its_decoder_width(channels):  # its c_out is a width (the script passes 8 for 7 channels)
+    model = build_model("TiDE", seq_len=96, pred_len=24, enc_in=channels).eval()
+    assert model.args.c_out == default_args().c_out
+    with torch.no_grad():
+        assert forecast(model, torch.randn(B, 96, channels), torch.zeros(B, 96, 4), torch.zeros(B, 72, 4)).shape == (B, 24, channels)
+
+
+def test_timemixer_gets_a_method_when_the_caller_names_only_the_layers():
+    model = build_model("TimeMixer", seq_len=96, pred_len=24, enc_in=7, down_sampling_layers=1, down_sampling_window=2).eval()
+    assert model.args.down_sampling_method == "avg"
+    with torch.no_grad():
+        assert forecast(model, torch.randn(B, 96, 7), torch.zeros(B, 96, 4), torch.zeros(B, 72, 4)).shape == (B, 24, 7)
+
+
+@pytest.mark.parametrize("sizes_, seg_len", [
+    (dict(seq_len=144, pred_len=96), 48),  # 96 divides the horizon, not the window
+    (dict(seq_len=96, pred_len=48), 48),   # 96 divides the window, not the horizon
+    (dict(seq_len=192, pred_len=24, task_name="anomaly_detection"), 96)])  # no horizon in this task: 96 fits
+def test_segrnn_replaces_its_segment_only_where_it_does_not_fit(sizes_, seg_len):
+    assert build_model("SegRNN", enc_in=7, **sizes_).args.seg_len == seg_len
+
+
+def test_a_label_len_of_the_caller_or_one_that_fits_stays():
+    assert build_model("iTransformer", seq_len=36, pred_len=12, enc_in=7, label_len=48).args.label_len == 48
+    assert build_model("iTransformer", seq_len=48, pred_len=12, enc_in=7).args.label_len == 48
+
+
+def test_a_model_file_without_an_entry_runs_every_task(monkeypatch):
+    monkeypatch.delitem(MODELS, "DLinear")
+    model = build_model("DLinear", task_name="anomaly_detection", seq_len=96, pred_len=0, enc_in=7)
+    assert model(torch.randn(B, 96, 7), None, None, None).shape == (B, 96, 7)
+
+
+def test_the_pairs_that_need_one_more_argument_are_offered():
+    assert all(task in MODELS[name].tasks for name, task in EXTRA)
+    # zero-shot evaluation is for pretrained models: an untrained one finishes the experiment with a meaningless number
+    assert all(MODELS[name].note == "downloads weights" for name in list_models("zero_shot_forecast"))
