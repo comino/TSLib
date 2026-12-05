@@ -64,6 +64,7 @@ Not taken: PPDformer ([#691](https://github.com/thuml/Time-Series-Library/pull/6
 
 Fixes found while taking the models in:
 
+- `scripts/short_term_forecast/TSMixer_M4.sh` asked for the model `MTSMixer`, which has no model file, in its six commands; it names `TSMixer` now. A test checks that every `run.py` command in `scripts/` runs a model on a task the registry offers.
 - Two scripts stopped in the argument parser and run now: `scripts/imputation/ETT_script/MICN_ETTh1.sh` passed `--conv_kernel 12 16` in its four commands, which `run.py` does not know (the values are MICN's fixed ones); `scripts/long_term_forecast/ILI_script/Crossformer.sh` wrote `-dropout 0.6` with one dash in three of its four commands. A test checks the flags of all 1132 `run.py` commands in `scripts/`; it does not check their values.
 - Classification: a feature that is constant in the training split no longer blows up in the test split (it was divided by machine epsilon once the test split used the training statistics).
 - `run.py` finds the models when started from another directory than the repository root.
