@@ -33,13 +33,13 @@ The 10 % have to hold one forecast: the file needs about ten times `--pred_len` 
 
 | Path | Content |
 |---|---|
-| `checkpoints/<run name>/checkpoint.pth` | the trained weights |
+| `checkpoints/<run name>/checkpoint.pth`, `config.json` | the trained weights; the run's arguments and scaling |
 | `results/<run name>/pred.npy`, `true.npy` | forecasts and truth on the test part |
 | `test_results/<run name>/` | plots of some test windows |
 | `result_long_term_forecast.txt` | one line per run with its errors |
 
 The command line tests on the end of your file; it does not forecast beyond it. For the steps after your last row, train in [Python](forecast.md).
 
-The checkpoint [loads in Python](save.md), but the scaling is not stored with it: scale your data as above before you call the model, and pass the time features if the model uses them. The library has no helper for this yet.
+To use the trained model from Python, with the scaling of the run: [`load_model`](save.md).
 
 All arguments: [command line reference](../reference/cli.md).

@@ -1,5 +1,7 @@
-"""Use the models without run.py: the command line's defaults, a model by name, a forecast from a window."""
+"""Use the models without run.py: the command line's defaults, a model by name or from a run, a forecast from a window."""
 import importlib
+import json
+from pathlib import Path
 
 import torch
 
@@ -67,3 +69,27 @@ def forecast(model, x, x_mark=None, y_mark=None):
     decoder_input = torch.cat([x[:, x.shape[1] - args.label_len:], horizon], dim=1)
     first = -1 if args.features == 'MS' else 0  # MS: only the target, the last channel
     return model(x, x_mark, decoder_input, y_mark)[:, -args.pred_len:, first:]
+
+
+def load_model(folder, device='cpu'):
+    """The trained model of a run.py run from its folder under ./checkpoints, in eval mode on `device`.
+
+    model.args are the run's arguments. model.scaling holds the 'mean' and 'std' of each series the model reads, as
+    the run scaled its data: scale the input with it before a call and turn a forecast back. It is None for a run
+    that scaled nothing this way (M4). A model whose constructor reads the training data (Koopa) needs that data
+    in place again.
+    """
+    folder = Path(folder)
+    if not (folder / 'checkpoint.pth').exists():
+        raise FileNotFoundError(f'{folder} is not the folder of a run: it has no checkpoint.pth')
+    if not (folder / 'config.json').exists():
+        raise FileNotFoundError(f'{folder} has no config.json: runs write it since load_model exists; '
+                                'for an older run use build_model with its arguments')
+    config = json.loads((folder / 'config.json').read_text())
+    known = set(vars(default_args())) - {'model', 'use_gpu', 'device'} | {'num_class'}  # the rest is the experiment's
+    model = build_model(config['args']['model'], **{key: value for key, value in config['args'].items() if key in known})
+    weights = torch.load(folder / 'checkpoint.pth', map_location='cpu')
+    model.load_state_dict({key.removeprefix('module.'): value for key, value in weights.items()})  # a multi GPU run
+    scaling = config['scaling']
+    model.scaling = scaling and {key: torch.tensor(value, dtype=torch.float32, device=device) for key, value in scaling.items()}
+    return model.to(device).eval()

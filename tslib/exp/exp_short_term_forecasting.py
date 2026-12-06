@@ -1,7 +1,7 @@
 from tslib.data_provider.data_factory import data_provider
 from tslib.data_provider.m4 import M4Meta
 from tslib.exp.exp_basic import Exp_Basic
-from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual
+from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, save_config
 from tslib.utils.losses import mape_loss, mase_loss, smape_loss
 from tslib.utils.m4_summary import M4Summary
 import torch
@@ -57,6 +57,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
         path = os.path.join(self.args.checkpoints, setting)
         if not os.path.exists(path):
             os.makedirs(path)
+        save_config(path, self.args, train_data)
 
         time_now = time.time()
 
@@ -122,7 +123,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
             adjust_learning_rate(model_optim, epoch + 1, self.args)
 
         best_model_path = path + '/' + 'checkpoint.pth'
-        self.model.load_state_dict(torch.load(best_model_path))
+        self.model.load_state_dict(torch.load(best_model_path, map_location=self.device))
 
         return self.model
 
@@ -167,7 +168,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
 
         if test:
             print('loading model')
-            self.model.load_state_dict(torch.load(os.path.join(self.args.checkpoints, setting, 'checkpoint.pth')))
+            self.model.load_state_dict(torch.load(os.path.join(self.args.checkpoints, setting, 'checkpoint.pth'), map_location=self.device))
 
         folder_path = './test_results/' + setting + '/'
         if not os.path.exists(folder_path):

@@ -13,7 +13,7 @@ import torch
 
 from tests.test_scripts import known
 from tools.gen_docs import PAGES
-from tslib import build_model, default_args, forecast, list_models
+from tslib import build_model, default_args, forecast, list_models, load_model
 from tslib.registry import MODELS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -98,11 +98,14 @@ def csv_run(tmp_path, target=None):  # the page's command on a file like its exa
 def test_the_csv_page_trains_on_a_file_like_its_example(tmp_path):
     _, printed = csv_run(tmp_path)
     assert re.search(r"mse:\s*[\d.]+, mae:\s*[\d.]+", printed)
-    for path in ("checkpoints/*/checkpoint.pth", "results/*/pred.npy", "results/*/true.npy", "test_results/*",
-                 "result_long_term_forecast.txt"):  # the table "What it writes"
+    for path in ("checkpoints/*/checkpoint.pth", "checkpoints/*/config.json", "results/*/pred.npy", "results/*/true.npy",
+                 "test_results/*", "result_long_term_forecast.txt"):  # the table "What it writes"
         assert list(tmp_path.glob(path)), path
-    weights = torch.load(next(tmp_path.glob("checkpoints/*/checkpoint.pth")), map_location="cpu")  # the save page
-    build_model("DLinear", seq_len=96, label_len=48, pred_len=24, enc_in=3, dec_in=3, c_out=3).load_state_dict(weights)
+    model = load_model(next(tmp_path.glob("checkpoints/*")))  # the save page
+    window = torch.randn(96, 3)
+    with torch.no_grad():
+        future = forecast(model, ((window - model.scaling["mean"]) / model.scaling["std"])[None])[0]
+    assert future.shape == (24, 3)
 
 
 def test_the_csv_page_says_how_the_data_is_scaled_and_ordered(tmp_path):
