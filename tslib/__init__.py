@@ -93,3 +93,6 @@ def load_model(folder, device='cpu'):
     scaling = config['scaling']
     model.scaling = scaling and {key: torch.tensor(value, dtype=torch.float32, device=device) for key, value in scaling.items()}
     return model.to(device).eval()
+
+
+from tslib.forecaster import Forecaster  # noqa: E402 (it builds on the functions above)
