@@ -127,12 +127,12 @@ def test_one_training_window_and_one_held_back_are_enough(monkeypatch):
 
 
 def test_validation_error_is_the_error_on_the_held_back_steps_relative_to_repeating_the_last_value():
-    frame, _ = signal(260)
+    frame, _ = signal(1500)  # 277 held-back windows: more than one batch of them
     torch.manual_seed(0)
-    model = Forecaster("DLinear", pred_len=PRED, train_epochs=3, verbose=False).fit(frame)
+    model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame)
     scaled = (frame - model.scaling["mean"]) / model.scaling["std"]
     errors = naive = 0
-    for end in range(208, 260 - PRED + 1):  # every forecast whose 24 steps lie in the held-back fifth
+    for end in range(1200, 1500 - PRED + 1):  # every forecast whose 24 steps lie in the held-back fifth
         truth = scaled.iloc[end:end + PRED]
         errors += (model.predict(frame.iloc[:end]) - frame.iloc[end:end + PRED]).abs().sum() / model.scaling["std"]
         naive += (truth - scaled.iloc[end - 1]).abs().sum()
@@ -169,8 +169,9 @@ def test_one_series_may_come_as_a_pandas_series():
         model.fit(frame.to_numpy())
 
 
-def test_months_stamped_at_their_start_get_the_month_of_the_year(monkeypatch):
-    index = pd.date_range("2000-01-01", periods=200, freq="MS")
+@pytest.mark.parametrize("freq", ["MS", "QS"])
+def test_months_and_quarters_stamped_at_their_start_get_the_month_of_the_year(monkeypatch, freq):
+    index = pd.date_range("2000-01-01", periods=200, freq=freq)
     model, spy, _ = spied(monkeypatch, pd.DataFrame({"step": np.arange(200.0)}, index=index))
     _, x, x_mark, _ = spy.calls[0]
     rows = np.round(x[:, :, 0].numpy() * model.scaling["std"][0] + model.scaling["mean"][0]).astype(int)
@@ -246,14 +247,70 @@ def test_predict_and_save_need_a_fit(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["pred_len", "seq_len", "train_epochs", "batch_size", "patience"])
-def test_counts_below_one_are_refused(name):
+@pytest.mark.parametrize("value", [0, 2.5])
+def test_counts_that_are_no_whole_number_from_one_are_refused(name, value):
     with pytest.raises(ValueError, match=name):
-        Forecaster("DLinear", **{"pred_len": PRED, name: 0})
+        Forecaster("DLinear", **{"pred_len": PRED, name: value})
 
 
 def test_training_that_gives_no_finite_error_says_so():
+    model = Forecaster("DLinear", pred_len=PRED, learning_rate=1e30, verbose=False)
     with pytest.raises(FloatingPointError, match="learning_rate"):
-        Forecaster("DLinear", pred_len=PRED, learning_rate=1e30, verbose=False).fit(signal(300)[0])
+        model.fit(signal(300)[0])
+    with pytest.raises(ValueError, match="fit"):
+        model.predict()
+
+
+def test_a_fit_that_breaks_while_training_leaves_no_model(monkeypatch):
+    frame, _ = signal(300)
+    model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame)
+    monkeypatch.setattr(torch.optim, "Adam", lambda *given, **named: (_ for _ in ()).throw(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        model.fit(frame)
+    with pytest.raises(ValueError, match="fit"):
+        model.predict(frame)  # not the untrained model of the fit that broke
+
+
+def test_a_last_batch_of_one_window_does_not_break_a_model_with_batch_statistics():
+    frame = pd.DataFrame({"a": np.sin(np.arange(75) / 3)})  # 33 training windows in batches of 32
+    future = Forecaster("Pyraformer", pred_len=4, seq_len=24, train_epochs=1, verbose=False, **SMALL).fit(frame).predict()
+    assert future.shape == (4, 1) and np.isfinite(future.to_numpy()).all()
+
+
+def test_a_series_that_stands_still_in_the_held_back_part_has_no_validation_error(tmp_path):
+    frame, _ = signal(300)
+    model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame.assign(flat=3.0))
+    assert np.isnan(model.validation_error["flat"]) and model.validation_error[["load", "price"]].notna().all()
+    model.save(tmp_path)
+    assert "Infinity" not in (text := (tmp_path / "config.json").read_text()) and "NaN" not in text  # a file any parser reads
+    pd.testing.assert_series_equal(Forecaster.load(tmp_path).validation_error, model.validation_error)
+
+
+def test_dates_are_continued_in_the_time_zone_of_the_fit():
+    index = pd.date_range("2024-01-01", periods=300, freq="h", tz="Europe/Berlin")
+    frame = pd.DataFrame({"a": np.sin(np.arange(300) / 3)}, index=index)
+    model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame)
+    for other in (frame.tz_convert("UTC"), frame.tz_localize(None)):  # the calendar features would be those of another clock
+        with pytest.raises(ValueError, match="Europe/Berlin"):
+            model.predict(other)
+    assert str(model.predict().index.tz) == "Europe/Berlin"
+
+
+def test_dates_that_cannot_be_continued_in_their_inferred_step_are_refused():
+    days = pd.bdate_range("2024-01-01", periods=40)
+    hours = pd.DatetimeIndex([day + pd.Timedelta(hours=hour) for day in days for hour in range(8, 16)])  # an 8 to 16 working day
+    with pytest.raises(ValueError, match="reset_index"):
+        Forecaster("DLinear", pred_len=4, seq_len=24, train_epochs=1, verbose=False).fit(pd.DataFrame({"a": np.arange(320.0)}, index=hours))
+    berlin = pd.date_range("2025-01-01", periods=200, freq="24h", tz="UTC").tz_convert("Europe/Berlin")  # over the clock change
+    with pytest.raises(ValueError, match="tz_convert"):
+        Forecaster("DLinear", pred_len=4, seq_len=24, train_epochs=1, verbose=False).fit(pd.DataFrame({"a": np.arange(200.0)}, index=berlin))
+
+
+def test_a_count_is_checked_at_predict_too():
+    frame, _ = signal(300, dates=False)
+    model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame)
+    with pytest.raises(ValueError, match="steps of 1"):
+        model.predict(frame.set_axis(np.arange(300) * 10))
 
 
 def test_a_series_that_is_constant_while_training_does_not_blow_up_when_it_moves_later():
@@ -337,6 +394,9 @@ def test_the_models_of_the_test_above_are_the_forecasting_models():
     (lambda frame: frame.set_axis(["load", "load"], axis=1), "repeat"),
     (lambda frame: frame.set_axis(frame.index.to_period()), "to_timestamp"),
     (lambda frame: frame.reset_index(drop=True).drop(50), "equal steps.*reset_index"),  # a count with a gap
+    (lambda frame: frame.reset_index(drop=True).iloc[::-1], "equal steps.*reset_index"),  # a count that runs backwards
+    (lambda frame: frame.set_axis(np.arange(400, 0, -1, dtype="uint64")), "equal steps.*reset_index"),
+    (lambda frame: frame.reset_index(drop=True).iloc[:1], "rows"),
     (lambda frame: frame.set_axis(pd.MultiIndex.from_product([["a"], frame.index])), "to_datetime"),
     (lambda frame: pd.concat([frame, frame.iloc[-1:]]), "sort_index"),  # a repeated stamp
 ])
@@ -372,7 +432,8 @@ def test_arguments_the_frame_decides_or_that_belong_to_a_run_are_refused(setting
 
 def test_the_refused_arguments_are_arguments_of_run_py_and_leave_the_models_theirs():
     parser = set(vars(default_args()))
-    assert FRAME_DECIDES | RUNNER <= parser and {"use_gpu", "gpu", "augmentation_ratio", "inverse", "target", "model", "lradj"} <= RUNNER
+    run = "use_gpu gpu augmentation_ratio inverse target model lradj seed data seasonal_patterns root_path use_amp num_workers itr loss"
+    assert FRAME_DECIDES | RUNNER <= parser and set(run.split() + ["is_training", "checkpoints", "des", "devices"]) <= RUNNER
     assert {"d_model", "e_layers", "label_len", "dropout", "top_k", "patch_len", "moving_avg"}.isdisjoint(FRAME_DECIDES | RUNNER)
 
 
@@ -386,7 +447,9 @@ def test_predict_says_what_is_wrong_with_its_frame():
     model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame)
     daily = frame.set_axis(pd.date_range("2024-01-01", periods=400, freq="D"))
     for spoiled, words in [(frame.rename(columns={"price": "cost"}), "price"), (frame.iloc[-50:], "rows"),
-                           (daily, "steps of h"), (frame.reset_index(drop=True), "steps of h"), (frame.drop(frame.index[-5]), "steps of h")]:
+                           (daily, "steps of h"), (frame.reset_index(drop=True), "steps of h"), (frame.drop(frame.index[-5]), "steps of h"),
+                           (frame.set_axis(frame.index[:-10].append(frame.index[-10:-9] + pd.Timedelta("30min")).append(frame.index[-9:])),
+                            "steps of h")]:  # one stamp inside the newest rows is off; first and last are right
         with pytest.raises(ValueError, match=words):
             model.predict(spoiled)
 
