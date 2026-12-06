@@ -13,6 +13,7 @@ from tslib.utils.tools import save_config
 
 FRAME_DECIDES = {'task_name', 'features', 'enc_in', 'dec_in', 'c_out', 'freq', 'embed'}
 NOT_READ = {'lradj', 'loss', 'seed', 'use_amp', 'num_workers', 'itr'}  # arguments of run.py's training that mean nothing here
+RUNNER = NOT_READ
 REFUSED = {'Koopa': 'its constructor reads a benchmark file',
            'TemporalFusionTransformer': 'it is wired to the series of the benchmark datasets'}
 LETTER = {6: 's', 5: 't', 4: 'h', 3: 'd', 2: 'w', 1: 'm'}  # the --freq whose embedding takes this many calendar features

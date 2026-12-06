@@ -6,6 +6,7 @@ import torch
 
 import tslib
 from tslib import Forecaster, build_model, default_args, forecast, list_models, registry
+from tslib.forecaster import FRAME_DECIDES, RUNNER
 from tslib.utils.timefeatures import time_features
 from tslib.utils.tools import save_config
 
@@ -60,65 +61,97 @@ class Spy(torch.nn.Module):
         return self.level + torch.zeros_like(decoder_input)
 
 
-def spied(monkeypatch, frame, **settings):
-    spies = []
+def spied(monkeypatch, frame, validation=0.2, **settings):
+    """A Forecaster fitted for one epoch with a Spy as its model, the spy, and the targets of its training batches."""
+    spies, targets, loss = [], [], torch.nn.functional.mse_loss
     monkeypatch.setattr("tslib.forecaster.build_model", lambda name, **given: spies.append(Spy(**given)) or spies[-1])
-    model = Forecaster("DLinear", pred_len=PRED, seq_len=48, train_epochs=1, verbose=False, **settings).fit(frame)
-    return model, spies[0]
+    monkeypatch.setattr(torch.nn.functional, "mse_loss", lambda forecasts, target: targets.append(target) or loss(forecasts, target))
+    model = Forecaster("DLinear", pred_len=PRED, seq_len=48, train_epochs=1, verbose=False, **settings)
+    return model.fit(frame, validation), spies[0], targets
 
 
-def test_windows_are_split_in_time_and_get_the_calendar_features_of_their_own_dates(monkeypatch):
+@pytest.mark.parametrize("freq, label_len", [("h", 48), ("h", 0), ("h", 12), ("15min", 48), ("D", 48), ("B", 48), ("W", 48), ("ME", 48)])
+def test_windows_are_split_in_time_and_get_the_calendar_features_of_their_own_dates(monkeypatch, freq, label_len):
     rows, cut = 300, 240  # the newest fifth is held back
-    index = pd.date_range("2024-03-01", periods=rows, freq="h")
-    frame = pd.DataFrame({"step": np.arange(rows, dtype=float), "other": np.random.default_rng(0).normal(size=rows)}, index=index)
-    model, spy = spied(monkeypatch, frame)
-    assert (spy.args.enc_in, spy.args.c_out, spy.args.features, spy.args.freq) == (2, 2, "M", "h")
-    features = torch.tensor(time_features(index, freq="h").T, dtype=torch.float32)
-    mean, std = np.arange(cut).mean(), np.arange(cut).std()  # scaled with the training part only
-    starts = {True: set(), False: set()}
+    index = pd.date_range("2024-03-01", periods=rows, freq=freq)
+    other = np.random.default_rng(0).normal(size=rows) + 100 * (np.arange(rows) >= cut)  # a jump in the held-back part
+    frame = pd.DataFrame({"step": np.arange(rows, dtype=float), "other": other}, index=index)
+    model, spy, targets = spied(monkeypatch, frame, label_len=label_len)
+    features = torch.tensor(time_features(index, freq=freq).T, dtype=torch.float32)
+    assert (spy.args.enc_in, spy.args.c_out, spy.args.features, WIDTH[spy.args.freq]) == (2, 2, "M", features.shape[1])
+    np.testing.assert_allclose(model.scaling["mean"], frame.iloc[:cut].mean())  # scaled with the training part only
+    np.testing.assert_allclose(model.scaling["std"], frame.iloc[:cut].std(ddof=0))
+    mean, std = model.scaling["mean"][0], model.scaling["std"][0]
+    row = lambda scaled: torch.round(scaled * std + mean).long()  # the row of a value of the series "step"
+    starts, targets = {True: [], False: []}, iter(targets)
     for training, x, x_mark, y_mark in spy.calls:
-        first = torch.round(x[:, 0, 0] * std + mean).long()  # the row a window starts at, read from the series "step"
-        starts[training] |= set(first.tolist())
+        first = row(x[:, 0, 0])
+        starts[training] += first.tolist()
+        assert (row(x[:, :, 0]) == first[:, None] + torch.arange(48)).all()
         torch.testing.assert_close(x_mark, features[first[:, None] + torch.arange(48)])
-        torch.testing.assert_close(y_mark, features[first[:, None] + torch.arange(48 - spy.args.label_len, 48 + PRED)])
-    assert starts[True] and max(starts[True]) + 48 + PRED <= cut  # no training target in the held-back part
-    assert starts[False] == set(range(cut - 48, rows - 48 - PRED + 1))  # every held-back target, inputs reaching back
+        torch.testing.assert_close(y_mark, features[first[:, None] + torch.arange(48 - label_len, 48 + PRED)])
+        if training:  # the loss compares with the PRED rows that follow the window
+            assert (row(next(targets)[:, :, 0]) == first[:, None] + torch.arange(48, 48 + PRED)).all()
+    assert sorted(starts[True]) == list(range(cut - 48 - PRED + 1))  # every training window once, no target held back
+    assert set(starts[False]) == set(range(cut - 48, rows - 48 - PRED + 1))  # every held-back target, inputs reaching back
 
     spy.calls.clear()
-    future = model.predict()
+    newer = frame.assign(other=frame["other"] - 7).iloc[:-5]  # predict reads the frame it is given, not the fitted one
+    future = model.predict(newer)
     (training, x, x_mark, y_mark), = spy.calls
-    after = pd.date_range(index[-1], periods=PRED + 1, freq="h")[1:]  # the true next dates
-    assert not training and future.index.equals(after)
-    torch.testing.assert_close(x_mark[0], features[-48:])
-    expected = time_features(index[rows - spy.args.label_len:].append(after), freq="h").T
-    np.testing.assert_allclose(y_mark[0], expected, atol=1e-6)
+    after = pd.date_range(newer.index[-1], periods=PRED + 1, freq=freq)[1:]  # the true next dates
+    assert not training and future.index.equals(after) and after[0] == index[-5]
+    assert (row(x[0, :, 0]) == torch.arange(rows - 5 - 48, rows - 5)).all()
+    np.testing.assert_allclose(x[0, :, 1], (newer["other"].iloc[-48:] - model.scaling["mean"][1]) / model.scaling["std"][1], rtol=1e-5)
+    np.testing.assert_allclose(x_mark[0], time_features(newer.index[-48:], freq=freq).T, atol=1e-6)
+    expected = time_features(newer.index[len(newer) - label_len:].append(after), freq=freq).T
+    np.testing.assert_allclose(y_mark[0], expected.reshape(label_len + PRED, -1), atol=1e-6)
 
 
-@pytest.mark.parametrize("freq, letter", [("15min", "t"), ("D", "d"), ("B", "d"), ("W", "w"), ("ME", "m"), ("MS", None)])
-def test_the_frequency_of_the_dates_decides_the_calendar_features(monkeypatch, freq, letter):
-    index = pd.date_range("2020-01-01", periods=200, freq=freq)
-    frame = pd.DataFrame({"a": np.arange(200.0), "b": np.ones(200)}, index=index)
-    model, spy = spied(monkeypatch, frame)
-    _, _, x_mark, y_mark = spy.calls[0]
-    if letter is None:  # no calendar features for this frequency in the library
-        assert x_mark is None and y_mark is None
-    else:
-        assert x_mark.shape[-1] == y_mark.shape[-1] == WIDTH[letter] == WIDTH[spy.args.freq]
-    assert model.predict().index.equals(pd.date_range(index[-1], periods=PRED + 1, freq=freq)[1:])
+def test_a_frequency_without_calendar_features_passes_none(monkeypatch):
+    index = pd.date_range("2020-01-01", periods=200, freq="MS")  # month start: the library has no features for it
+    model, spy, _ = spied(monkeypatch, pd.DataFrame({"a": np.arange(200.0), "b": np.ones(200)}, index=index))
+    assert all(x_mark is None and y_mark is None for _, _, x_mark, y_mark in spy.calls)
+    assert model.predict().index.equals(pd.date_range(index[-1], periods=PRED + 1, freq="MS")[1:])
+
+
+def test_one_training_window_and_one_held_back_are_enough(monkeypatch):
+    frame = pd.DataFrame({"step": np.arange(96.0), "other": np.ones(96)})  # 48 + 24 rows to train on, 24 held back
+    model, spy, _ = spied(monkeypatch, frame, validation=0.25)
+    row = lambda scaled: round(float(scaled * model.scaling["std"][0] + model.scaling["mean"][0]))
+    assert sorted({(training, row(x[0, 0, 0])) for training, x, _, _ in spy.calls}) == [(False, 24), (True, 0)]
+    with pytest.raises(ValueError, match="rows"):
+        Forecaster("DLinear", pred_len=PRED, seq_len=48, verbose=False).fit(frame.iloc[:95], validation=0.25)
+
+
+def test_validation_error_is_the_error_on_the_held_back_steps_relative_to_repeating_the_last_value():
+    frame, _ = signal(260)
+    torch.manual_seed(0)
+    model = Forecaster("DLinear", pred_len=PRED, train_epochs=3, verbose=False).fit(frame)
+    scaled = (frame - model.scaling["mean"]) / model.scaling["std"]
+    errors = np.zeros(2)
+    for end in range(208, 260 - PRED + 1):  # every forecast whose 24 steps lie in the held-back fifth
+        truth = scaled.iloc[end:end + PRED]
+        forecast_ = (model.predict(frame.iloc[:end]) - model.scaling["mean"]) / model.scaling["std"]
+        errors += [(forecast_ - truth).abs().to_numpy().sum(), (truth - scaled.iloc[end - 1]).abs().to_numpy().sum()]
+    assert model.validation_error == pytest.approx(errors[0] / errors[1], rel=1e-4)
 
 
 def test_a_saved_forecaster_forecasts_the_same_and_its_folder_reads_as_a_run(tmp_path):
     frame, _ = signal(400)
-    model = Forecaster("iTransformer", pred_len=PRED, train_epochs=1, patience=7, verbose=False, **SMALL).fit(frame)
+    given = dict(train_epochs=1, learning_rate=0.002, batch_size=16, patience=7)
+    model = Forecaster("iTransformer", pred_len=PRED, verbose=False, **given, **SMALL).fit(frame)
     future = model.predict()
     model.save(tmp_path / "saved")
     loaded = Forecaster.load(tmp_path / "saved")
     pd.testing.assert_frame_equal(loaded.predict(frame), future)
-    assert (loaded.patience, loaded.settings["d_model"]) == (7, 16)  # a second fit would train the same way
+    assert {name: getattr(loaded, name) for name in given} == given and loaded.settings == SMALL  # a second fit trains the same way
+    assert loaded.validation_error == model.validation_error
     with pytest.raises(ValueError, match="frame"):
         loaded.predict()  # the data is not saved
 
     raw = tslib.load_model(tmp_path / "saved")  # as the page "Save and load" uses a run's folder
+    assert {name: getattr(raw.args, name) for name in given} == given  # the arguments say how it was trained
     marks = torch.tensor(time_features(frame.index[-SEQ:].append(future.index), freq="h").T, dtype=torch.float32)[None]
     window = torch.tensor(frame.to_numpy()[-SEQ:], dtype=torch.float32)
     mean, std = raw.scaling["mean"], raw.scaling["std"]
@@ -127,12 +160,88 @@ def test_a_saved_forecaster_forecasts_the_same_and_its_folder_reads_as_a_run(tmp
     np.testing.assert_allclose(scaled * std + mean, future.to_numpy(), rtol=1e-4)
 
 
-def test_load_sends_the_folder_of_a_run_to_load_model(tmp_path):
-    model = build_model("DLinear", seq_len=48, pred_len=12, enc_in=3)
-    torch.save(model.state_dict(), tmp_path / "checkpoint.pth")
-    save_config(tmp_path, model.args, data=None)
+def test_load_sends_the_folder_of_a_run_to_load_model_before_it_builds_anything(tmp_path):
+    (tmp_path / "checkpoint.pth").touch()
+    (tmp_path / "config.json").write_text('{"args": {"model": "a model that cannot be built"}, "scaling": null}')
     with pytest.raises(ValueError, match="load_model"):
         Forecaster.load(tmp_path)
+    with pytest.raises(FileNotFoundError, match="checkpoint.pth"):
+        Forecaster.load(tmp_path / "nothing")
+
+
+def test_series_named_by_tuples_come_back_from_a_saved_forecaster(tmp_path):
+    frame, _ = signal(300)
+    frame.columns = pd.MultiIndex.from_tuples([("north", "load"), ("north", "price")])
+    model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame)
+    model.save(tmp_path)
+    pd.testing.assert_frame_equal(Forecaster.load(tmp_path).predict(frame), model.predict())
+
+
+def test_a_second_fit_starts_anew_and_a_refused_one_leaves_nothing_half_fitted():
+    hourly, _ = signal(300)
+    counted = pd.DataFrame({"only": np.sin(np.arange(250) / 5)})
+
+    def fitted(model):
+        torch.manual_seed(1)
+        return model.fit(counted).predict()
+
+    again = Forecaster("DLinear", pred_len=PRED, train_epochs=2, verbose=False).fit(hourly)
+    pd.testing.assert_frame_equal(fitted(again), fitted(Forecaster("DLinear", pred_len=PRED, train_epochs=2, verbose=False)))
+    with pytest.raises(ValueError, match="rows"):
+        again.fit(hourly.iloc[:50])
+    with pytest.raises(ValueError, match="fit"):
+        again.predict(counted)  # not the old model under new names
+
+
+def test_predict_and_save_need_a_fit(tmp_path):
+    model = Forecaster("DLinear", pred_len=PRED, verbose=False)
+    for call in (model.predict, lambda: model.predict(signal(300)[0]), lambda: model.save(tmp_path)):
+        with pytest.raises(ValueError, match="fit"):
+            call()
+
+
+@pytest.mark.parametrize("name", ["pred_len", "seq_len", "train_epochs", "batch_size", "patience"])
+def test_counts_below_one_are_refused(name):
+    with pytest.raises(ValueError, match=name):
+        Forecaster("DLinear", **{"pred_len": PRED, name: 0})
+
+
+def test_training_that_gives_no_finite_error_says_so():
+    with pytest.raises(FloatingPointError, match="learning_rate"):
+        Forecaster("DLinear", pred_len=PRED, learning_rate=1e30, verbose=False).fit(signal(300)[0])
+
+
+def test_a_series_that_is_constant_while_training_does_not_blow_up_when_it_moves_later():
+    frame, truth = signal(500)
+    torch.manual_seed(0)
+    model = Forecaster("TSMixer", pred_len=PRED, train_epochs=3, verbose=False, **SMALL).fit(frame.assign(flat=230.4))
+    assert model.scaling["std"][2] == 1  # as the loaders scale a constant series; 230.4 is not exact in binary
+    moved = frame.assign(flat=np.where(np.arange(500) < 440, 230.4, 231.4))
+    assert (model.predict(moved)["load"] - truth["load"]).abs().max() < 200  # load is near 1000
+
+
+@pytest.mark.parametrize("step, last", [(10, 2990), (0.5, 149.5), (3600, 1701076400)])
+def test_an_index_that_counts_is_continued_in_its_own_step(step, last):
+    frame, _ = signal(300)
+    frame.index = pd.Index(last - step * np.arange(299, -1, -1))
+    future = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame).predict()
+    np.testing.assert_allclose(future.index, last + step * np.arange(1, PRED + 1))
+
+
+@pytest.mark.parametrize("freq, seq_len", [("B", 3), ("B", 5), ("h", 2), ("W", 3), ("ME", 4)])
+def test_short_windows_of_dates_continue_from_every_end(freq, seq_len):
+    index = pd.date_range("2024-01-01", periods=120, freq=freq)
+    frame = pd.DataFrame({"a": np.sin(np.arange(120) / 3)}, index=index)
+    model = Forecaster("DLinear", pred_len=2, seq_len=seq_len, train_epochs=1, verbose=False).fit(frame)
+    for end in range(100, 120):
+        assert model.predict(frame.iloc[:end]).index[0] == index[end], end
+
+
+def test_days_counted_in_another_time_zone_continue():
+    index = pd.date_range("2024-03-01", periods=300, freq="24h", tz="UTC").tz_convert("Europe/Berlin")  # crosses a clock change
+    frame = pd.DataFrame({"a": np.sin(np.arange(300) / 3)}, index=index)
+    future = Forecaster("DLinear", pred_len=3, seq_len=24, train_epochs=1, verbose=False).fit(frame).predict()
+    assert list(future.index) == [index[-1] + pd.Timedelta(hours=24 * day) for day in (1, 2, 3)]
 
 
 def test_the_weights_of_the_best_epoch_are_kept(capsys):
@@ -184,6 +293,12 @@ def test_the_models_of_the_test_above_are_the_forecasting_models():
     (lambda frame: frame.set_index(frame.index.astype(str)), "to_datetime"),
     (lambda frame: frame.drop(frame.index[50]), f"{pd.Timestamp('2024-01-03 03:00')}.*asfreq"),  # a gap: the stamp after it
     (lambda frame: frame.iloc[::-1], "sort_index"),
+    (lambda frame: frame.assign(load=frame["load"].mask(frame.index == frame.index[5], np.inf)), "infinite"),
+    (lambda frame: frame.astype(complex), "real numbers"),
+    (lambda frame: frame.set_axis(["load", "load"], axis=1), "repeat"),
+    (lambda frame: frame.set_axis(frame.index.to_period()), "to_timestamp"),
+    (lambda frame: frame.reset_index(drop=True).drop(50), "equal steps.*reset_index"),  # a count with a gap
+    (lambda frame: frame.set_axis(pd.MultiIndex.from_product([["a"], frame.index])), "to_datetime"),
     (lambda frame: pd.concat([frame, frame.iloc[-1:]]), "sort_index"),  # a repeated stamp
 ])
 def test_a_frame_that_cannot_be_used_says_why(spoil, words):
@@ -205,10 +320,16 @@ def test_the_held_back_share_lies_between_0_and_1(share):
         Forecaster("DLinear", pred_len=PRED, verbose=False).fit(signal(400)[0], validation=share)
 
 
-@pytest.mark.parametrize("setting", ["enc_in", "c_out", "features", "freq", "embed", "task_name", "lradj", "loss", "seed", "no_such"])
-def test_arguments_the_frame_decides_or_nothing_reads_are_refused(setting):
+@pytest.mark.parametrize("setting", sorted(FRAME_DECIDES | RUNNER) + ["no_such"])
+def test_arguments_the_frame_decides_or_that_belong_to_a_run_are_refused(setting):
     with pytest.raises(TypeError, match=setting):
         Forecaster("DLinear", pred_len=PRED, **{setting: 1})
+
+
+def test_the_refused_arguments_are_arguments_of_run_py_and_leave_the_models_theirs():
+    parser = set(vars(default_args()))
+    assert FRAME_DECIDES | RUNNER <= parser and {"use_gpu", "gpu", "augmentation_ratio", "inverse", "target", "model", "lradj"} <= RUNNER
+    assert {"d_model", "e_layers", "label_len", "dropout", "top_k", "patch_len", "moving_avg"}.isdisjoint(FRAME_DECIDES | RUNNER)
 
 
 def test_a_model_without_forecasting_is_refused():
@@ -221,7 +342,7 @@ def test_predict_says_what_is_wrong_with_its_frame():
     model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame)
     daily = frame.set_axis(pd.date_range("2024-01-01", periods=400, freq="D"))
     for spoiled, words in [(frame.rename(columns={"price": "cost"}), "price"), (frame.iloc[-50:], "rows"),
-                           (daily, "steps of h, this one has steps of D"), (frame.reset_index(drop=True), "this one has no dates")]:
+                           (daily, "steps of h"), (frame.reset_index(drop=True), "steps of h"), (frame.drop(frame.index[-5]), "steps of h")]:
         with pytest.raises(ValueError, match=words):
             model.predict(spoiled)
 
