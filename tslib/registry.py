@@ -76,7 +76,7 @@ MODELS = {
     'TiRex': pretrained('tirex'),
     'TimeFilter': Entry(ALL, defaults=lambda a: classes(a)),
     # the scales of its scripts; with run.py's default (no down-sampling) its forward pass stops
-    'TimeMixer': Entry(ALL, note='classification: channel_independence=0', defaults=lambda a: dict(
+    'TimeMixer': Entry(ALL, note='classification: channel_independence=0; with time features and several series, a batch\'s windows get each other\'s features (known deviation, as in the authors\' code)', defaults=lambda a: dict(
         {} if a.down_sampling_layers else dict(down_sampling_layers=3, down_sampling_window=2),
         **({} if a.down_sampling_method else dict(down_sampling_method='avg')))),
     'TimeMoE': pretrained('transformers'),

@@ -6,65 +6,82 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
+from sklearn.preprocessing import StandardScaler
 
 from tslib import build_model, default_args, forecast, load_model, registry
 from tslib.utils.timefeatures import time_features_from_frequency_str
 from tslib.utils.tools import save_config
 
 FRAME_DECIDES = {'task_name', 'features', 'enc_in', 'dec_in', 'c_out', 'freq', 'embed'}
-NOT_READ = {'lradj', 'loss', 'seed', 'use_amp', 'num_workers', 'itr'}  # arguments of run.py's training that mean nothing here
-RUNNER = NOT_READ
+RUNNER = set(  # run.py's arguments about its run, its data and its devices: they would change nothing here
+    'is_training model_id model data root_path data_path target checkpoints seasonal_patterns inverse mask_rate anomaly_ratio '
+    'num_workers itr des loss lradj use_amp use_gpu gpu gpu_type use_multi_gpu devices use_dtw augmentation_ratio seed '
+    'jitter scaling permutation randompermutation magwarp timewarp windowslice windowwarp rotation spawner dtwwarp shapedtwwarp '
+    'wdba discdtw discsdtw extra_tag'.split())
 REFUSED = {'Koopa': 'its constructor reads a benchmark file',
            'TemporalFusionTransformer': 'it is wired to the series of the benchmark datasets'}
 LETTER = {6: 's', 5: 't', 4: 'h', 3: 'd', 2: 'w', 1: 'm'}  # the --freq whose embedding takes this many calendar features
+DROP = 'or drop it with reset_index(drop=True)'
 
 
 def numbers(frame):
-    """The values [steps, series] of a frame; a ValueError for columns that are not numbers and for gaps."""
-    other = [str(column) for column in frame.columns if not pd.api.types.is_numeric_dtype(frame[column])]
+    """The values [steps, series] of a frame; a ValueError for columns that are not real numbers and for gaps."""
+    if not frame.columns.is_unique:
+        raise ValueError('column names repeat: every series needs its own name')
+    other = [str(name) for name, kind in frame.dtypes.items()
+             if not pd.api.types.is_numeric_dtype(kind) or pd.api.types.is_complex_dtype(kind)]
     if other:
-        raise ValueError(f'the columns {other} hold no numbers: every column is a series, dates go into the index '
+        raise ValueError(f'the columns {other} hold no real numbers: every column is a series, dates go into the index '
                          'with set_index')
-    if frame.isna().any().any():
-        raise ValueError('missing values: fill them first, for example with interpolate()')
-    return frame.to_numpy(dtype=float)
+    values = frame.to_numpy(dtype=float)
+    if not np.isfinite(values).all():
+        raise ValueError('missing or infinite values: fill them first, for example with interpolate()')
+    return values
 
 
-def frequency(index):
-    """The pandas frequency of dates that can be continued, None for an index without dates; a ValueError otherwise."""
-    drop = 'or drop them with reset_index(drop=True)'
-    if not isinstance(index, pd.DatetimeIndex):
-        if not pd.api.types.is_numeric_dtype(index):
-            raise ValueError(f'the index holds text: turn it into dates with pd.to_datetime, {drop}')
-        return None
-    if not (index.is_monotonic_increasing and index.is_unique):
-        raise ValueError(f'the dates must increase without repeats: sort_index() and remove the repeats, {drop}')
-    freq = pd.infer_freq(index)
-    if freq is None:
-        steps = index[1:] - index[:-1]
-        odd = index[1:][steps != steps.value_counts().idxmax()][0]
-        raise ValueError(f'the dates are not regular, first at {odd}: fill the gaps with asfreq, {drop}')
-    return freq
+def step_of(index):
+    """How an index counts on: a pandas frequency for dates, a number for a count; a ValueError if it does not."""
+    if isinstance(index, pd.DatetimeIndex):
+        if not (index.is_monotonic_increasing and index.is_unique):
+            raise ValueError(f'the dates must increase without repeats: sort_index() and remove the repeats, {DROP}')
+        freq = pd.infer_freq(index)
+        if freq is None:
+            gaps = index[1:] - index[:-1]
+            odd = index[1:][gaps != gaps.value_counts().idxmax()]
+            where = f', first at {odd[0]}' if len(odd) else ''
+            raise ValueError(f'the dates are not regular{where}: fill the gaps with asfreq, {DROP}')
+        return freq
+    if isinstance(index, pd.MultiIndex) or not pd.api.types.is_numeric_dtype(index):
+        raise ValueError('the index holds neither dates nor a count: turn it into dates with pd.to_datetime '
+                         f'(periods with to_timestamp), {DROP}')
+    gaps = np.diff(index)
+    if not (gaps[0] > 0 and np.allclose(gaps, gaps[0])):
+        raise ValueError(f'the index does not count on in equal steps: {DROP[3:]}')
+    return gaps[0]
 
 
-def calendar(index, freq):
-    """Calendar features [steps, features] of dates as the loaders build them; None without dates or features."""
+def counts_on(index, step):
+    """Whether an index counts on in the step of a fitted frame."""
+    if isinstance(step, str):
+        expected = pd.date_range(index[0], periods=len(index), freq=step) if isinstance(index, pd.DatetimeIndex) else []
+        return len(expected) == len(index) and bool((index == expected).all())
+    return pd.api.types.is_numeric_dtype(index) and not isinstance(index, pd.MultiIndex) and np.allclose(np.diff(index), step)
+
+
+def following(index, step, steps):
+    """The index of the steps after the end of this one."""
+    if isinstance(step, str):
+        return pd.date_range(index[-1], periods=steps + 1, freq=step)[1:]
+    return pd.Index(index[-1] + step * np.arange(1, steps + 1))
+
+
+def calendar(index, step):
+    """Calendar features [steps, features] of dates as the loaders build them; None for a count or a frequency without."""
     try:
-        features = time_features_from_frequency_str(freq) if freq else []
+        features = time_features_from_frequency_str(step) if isinstance(step, str) else []
     except RuntimeError:  # a frequency the library has no calendar features for, such as month start
         features = []
     return torch.tensor(np.vstack([feature(index) for feature in features]).T, dtype=torch.float32) if features else None
-
-
-def following(index, freq, steps):
-    """The index of the steps after the end of this one."""
-    if freq:
-        return pd.date_range(index[-1], periods=steps + 1, freq=freq)[1:]
-    return pd.RangeIndex(int(index[-1]) + 1, int(index[-1]) + 1 + steps)
-
-
-def steps_of(freq):
-    return f'steps of {freq}' if freq else 'no dates'
 
 
 class Forecaster:
@@ -80,10 +97,14 @@ class Forecaster:
         registry.check(name, 'long_term_forecast')
         if name in REFUSED:
             raise ValueError(f'{name} is not for a Forecaster: {REFUSED[name]}')
-        refused = sorted(set(settings) & (FRAME_DECIDES | NOT_READ))
+        refused = sorted(set(settings) & (FRAME_DECIDES | RUNNER))
         if refused:
-            raise TypeError(f'{refused}: the frame decides these, or a Forecaster does not read them')
+            raise TypeError(f'{refused}: the frame decides these, or they belong to a run of run.py; a Forecaster takes '
+                            'the arguments of the model')
         default_args(**settings)  # a TypeError for a name that is no argument
+        counts = dict(pred_len=pred_len, seq_len=seq_len, train_epochs=train_epochs, batch_size=batch_size, patience=patience)
+        if min(counts.values()) < 1:
+            raise ValueError(f'{", ".join(counts)} must be at least 1')
         note = registry.entry(name).note
         if note and verbose:
             print(f'{name}: {note}')
@@ -101,31 +122,31 @@ class Forecaster:
         """
         if not 0 < validation < 1:
             raise ValueError('validation is the share of the newest steps that is held back: between 0 and 1')
-        values, self.freq, self.columns = numbers(frame), frequency(frame.index), list(frame.columns)
+        self.model = self.tail = None  # a fit that fails leaves nothing half fitted
+        values, step = numbers(frame), step_of(frame.index)
         rows, span = len(values), self.seq_len + self.pred_len
         cut = int(rows * (1 - validation))
         if cut < span or rows - cut < self.pred_len:
             raise ValueError(f'{rows} rows are too few: training needs {span} (seq_len + pred_len) and gets {cut}, the '
                              f'held-back part needs {self.pred_len} and gets {rows - cut}; pass more rows or a smaller seq_len')
-        std = values[:cut].std(0)
-        self.scaling = {'mean': values[:cut].mean(0), 'std': np.where(std > 0, std, 1.0)}
-        self.tail = frame.iloc[-self.seq_len:].copy()
-        stamps = calendar(frame.index, self.freq)
+        scaler = StandardScaler().fit(values[:cut])  # as the loaders scale: a constant series keeps its level
+        self.columns, self.step, self.scaling = list(frame.columns), step, {'mean': scaler.mean_, 'std': scaler.scale_}
+        stamps = calendar(frame.index, step)
+        training = dict(train_epochs=self.train_epochs, learning_rate=self.learning_rate, batch_size=self.batch_size,
+                        patience=self.patience)  # for the record: a Forecaster trains itself
         self.model = build_model(self.name, seq_len=self.seq_len, pred_len=self.pred_len, features='M',
-                                 freq=LETTER[stamps.shape[1]] if stamps is not None else 'h',
+                                 freq=LETTER[stamps.shape[1]] if stamps is not None else 'h', **training,
                                  **dict.fromkeys(('enc_in', 'dec_in', 'c_out'), len(self.columns)), **self.settings).to(self.device)
         data = self._scaled(values), stamps if stamps is None else stamps.to(self.device)
-        train, held = torch.arange(cut - span + 1), torch.arange(cut - self.seq_len, rows - span + 1)
-        self._train(data, train, held)
-        forecasts, targets = self._held_back(data, held)
-        last = data[0][held + self.seq_len - 1][:, None]
-        self.validation_error = ((forecasts - targets).abs().mean() / (last - targets).abs().mean()).item()
+        self._train(data, torch.arange(cut - span + 1), torch.arange(cut - self.seq_len, rows - span + 1))
+        self.tail = frame.iloc[-self.seq_len:].copy()
         if self.verbose:
             print(f'on the held-back steps the error is {self.validation_error:.2f} of that of repeating the last value')
         return self
 
     def predict(self, frame=None):
         """The pred_len steps after the end of a frame (default: the one of fit), as a frame with the same series."""
+        self._fitted()
         frame = self.tail if frame is None else frame
         if frame is None:
             raise ValueError('a loaded Forecaster holds no data: pass the frame to continue')
@@ -135,38 +156,45 @@ class Forecaster:
         frame = frame[self.columns].iloc[-self.seq_len:]
         if len(frame) < self.seq_len:
             raise ValueError(f'{len(frame)} rows: the model reads the newest {self.seq_len}')
-        freq = frequency(frame.index)
-        if freq != self.freq:
-            raise ValueError(f'the model was fitted on a frame with {steps_of(self.freq)}, this one has {steps_of(freq)}')
-        index = following(frame.index, freq, self.pred_len)
-        stamps = calendar(frame.index.append(index), freq) if freq else None
+        if not counts_on(frame.index, self.step):
+            raise ValueError(f'the model was fitted on an index in steps of {self.step}; the newest {self.seq_len} rows of '
+                             'this frame do not count on like that')
+        index = following(frame.index, self.step, self.pred_len)
+        stamps = calendar(frame.index.append(index), self.step)
         self.model.eval()
         with torch.no_grad():
             scaled = self._forecast(self._scaled(numbers(frame))[None], stamps if stamps is None else stamps.to(self.device)[None])
         values = scaled[0].cpu().numpy() * self.scaling['std'] + self.scaling['mean']
-        return pd.DataFrame(values, index=index, columns=self.columns)
+        return pd.DataFrame(values, index=index, columns=frame.columns)
 
     def save(self, folder):
         """Write the fitted model to a folder. Forecaster.load reads it; so does tslib.load_model, as the folder of a run."""
+        self._fitted()
         Path(folder).mkdir(parents=True, exist_ok=True)
         torch.save(self.model.state_dict(), Path(folder) / 'checkpoint.pth')
         arguments = dict(pred_len=self.pred_len, seq_len=self.seq_len, train_epochs=self.train_epochs, patience=self.patience,
                          learning_rate=self.learning_rate, batch_size=self.batch_size, verbose=self.verbose, **self.settings)
-        save_config(folder, self.model.args, scaling={key: value.tolist() for key, value in self.scaling.items()},
-                    forecaster={'columns': self.columns, 'freq': self.freq, 'arguments': arguments})
+        kept = {'columns': self.columns, 'step': self.step, 'validation_error': self.validation_error, 'arguments': arguments}
+        save_config(folder, self.model.args, scaling={key: value.tolist() for key, value in self.scaling.items()}, forecaster=kept)
 
     @classmethod
     def load(cls, folder, device='cpu'):
         """The Forecaster that save() wrote to a folder. It holds no data: predict needs a frame."""
-        model = load_model(folder, device)
-        config = json.loads((Path(folder) / 'config.json').read_text())
-        if 'forecaster' not in config:
+        path = Path(folder) / 'config.json'
+        config = json.loads(path.read_text()) if path.exists() else None
+        if config is not None and 'forecaster' not in config:
             raise ValueError(f'{folder} is the folder of a run of run.py: read it with tslib.load_model')
+        model = load_model(folder, device)  # says what a folder lacks
         kept = config['forecaster']
         self = cls(model.args.model, device=device, **kept['arguments'])
-        self.model, self.columns, self.freq = model, kept['columns'], kept['freq']
+        self.model, self.step, self.validation_error = model, kept['step'], kept['validation_error']
+        self.columns = [tuple(name) if isinstance(name, list) else name for name in kept['columns']]
         self.scaling = {key: np.array(value) for key, value in config['scaling'].items()}
         return self
+
+    def _fitted(self):
+        if self.model is None:
+            raise ValueError('fit the Forecaster first')
 
     def _scaled(self, values):
         return torch.tensor((values - self.scaling['mean']) / self.scaling['std'], dtype=torch.float32, device=self.device)
@@ -184,29 +212,37 @@ class Forecaster:
         return self._forecast(series[rows[:, :self.seq_len]], stamps if stamps is None else stamps[rows]), series[rows[:, self.seq_len:]]
 
     def _held_back(self, data, held):
+        """On the held-back windows: the mean squared error, and the absolute error relative to repeating the last value."""
         self.model.eval()
+        squared = absolute = naive = count = 0
         with torch.no_grad():
-            pairs = [self._windows(data, starts) for starts in held.split(256)]
-        return [torch.cat(part) for part in zip(*pairs)]
+            for starts in held.split(256):
+                forecasts, targets = self._windows(data, starts)
+                last = data[0][starts + self.seq_len - 1][:, None]
+                squared += ((forecasts - targets) ** 2).sum().item()
+                absolute += (forecasts - targets).abs().sum().item()
+                naive += (last - targets).abs().sum().item()
+                count += targets.numel()
+        return squared / count, absolute / naive if naive else float('inf')
 
     def _train(self, data, train, held):
         optimizer = torch.optim.Adam(self.model.parameters(), lr=self.learning_rate)
-        full = len(train) // self.batch_size * self.batch_size or len(train)  # as run.py: no incomplete last batch
         best, waited = float('inf'), 0
         for epoch in range(self.train_epochs):
             self.model.train()
-            for starts in train[torch.randperm(len(train))[:full]].split(self.batch_size):
+            for starts in train[torch.randperm(len(train))].split(self.batch_size):
                 loss = torch.nn.functional.mse_loss(*self._windows(data, starts))
                 optimizer.zero_grad()
                 loss.backward()
                 optimizer.step()
-            loss = torch.nn.functional.mse_loss(*self._held_back(data, held)).item()
+            loss, relative = self._held_back(data, held)
             if self.verbose:
                 print(f'epoch {epoch + 1}: error on the held-back steps {loss:.6f}')
-            if epoch == 0 or loss < best:
-                best, weights, waited = loss, copy.deepcopy(self.model.state_dict()), 0
-            else:
-                waited += 1
-                if waited >= self.patience:
-                    break
+            if loss < best:  # never for an error that is not a number
+                best, self.validation_error, weights, waited = loss, relative, copy.deepcopy(self.model.state_dict()), 0
+            elif (waited := waited + 1) >= self.patience:
+                break
+        if best == float('inf'):
+            self.model = None
+            raise FloatingPointError('training gave no finite error on the held-back steps: try a lower learning_rate')
         self.model.load_state_dict(weights)

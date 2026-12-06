@@ -27,7 +27,7 @@ future = model.predict()                                              # [24, 2]:
 ## Your data
 
 - **Numbers only, no gaps.** Every column is a series that is forecast. Fill missing values first, for example with `frame.interpolate()`.
-- **Dates go into the index** and must be regular: `pd.read_csv("data.csv", index_col="date", parse_dates=True)`. Fill missing steps with `frame.asfreq("h")`. A frame without dates works too; its forecast is numbered on.
+- **Dates go into the index** and must be regular: `pd.read_csv("data.csv", index_col="date", parse_dates=True)`. Fill missing steps with `frame.asfreq("h")`. A frame without dates works too: its index is a count in equal steps, as after `frame.reset_index(drop=True)`, and the forecast counts on.
 - **Enough rows.** A model reads `seq_len` steps (96 unless you pass another) to forecast `pred_len`. For short data pass a smaller `seq_len`.
 
 ## Later, with newer data
@@ -48,7 +48,7 @@ again = Forecaster.load("my-forecaster").predict(frame)    # [24, 2]
 - **Another model.** Replace `"DLinear"` by a forecasting model of the [model table](../reference/models.md). Its arguments are those of the [command line](../reference/cli.md) by name: `Forecaster("iTransformer", pred_len=24, d_model=64, e_layers=2)`.
 - **Training.** `train_epochs=30`, `learning_rate=0.001`, `batch_size=32` and `patience=3` unless you pass others. The learning rate stays constant. The command line halves it every epoch, which is the benchmark's protocol and learns little on a small table.
 - **GPU.** `Forecaster("DLinear", pred_len=24, device="cuda")`.
-- **The same result twice.** Call `torch.manual_seed(0)` before `fit`.
+- **The same result twice.** Call `torch.manual_seed(0)` before `fit`. FEDformer also draws with NumPy: `np.random.seed(0)`. Informer and Reformer draw at every forecast.
 
 ## Train it yourself
 
@@ -80,10 +80,10 @@ Give the model the last 96 steps you have. It returns the 24 steps after them.
 ```python
 network.eval()
 with torch.no_grad():
-    prediction = forecast(network, scaled[-96:][None])       # [1, 24, 3]
+    prediction = forecast(network, scaled[-96:][None])     # [1, 24, 3]
 ahead = prediction[0] * std + mean                         # [24, 3], back in your units
 ```
 
-Some models can use calendar features of each step. Pass them as `forecast(network, x, x_mark, y_mark)`; without them the call above is enough.
+Some models can use calendar features of each step. Pass them as `forecast(model, x, x_mark, y_mark)`; without them the call above is enough.
 
 Next: [choose a model](choose.md).
