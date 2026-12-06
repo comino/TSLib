@@ -60,16 +60,23 @@ def step_of(index):
         if freq is None:
             gaps = index[1:] - index[:-1]
             odd = index[1:][gaps != gaps.value_counts().idxmax()]
-            where = f', first at {odd[0]}' if len(odd) else ''
-            raise ValueError(f'the dates are not regular{where}: fill the gaps with asfreq, {DROP}')
+            if len(odd):
+                raise ValueError(f'the dates are not regular, first at {odd[0]}: fill the gaps with asfreq, {DROP}')
+            raise ValueError(f'the dates count in equal steps, but not on the clock of their time zone: tz_convert("UTC") them, {DROP}')
+        if not counts_on(index, freq):  # working hours other than pandas' own, for example
+            raise ValueError(f'pandas reads steps of {freq} from the dates but does not continue them like that: {DROP[3:]}')
         return freq
-    if isinstance(index, pd.MultiIndex) or not pd.api.types.is_numeric_dtype(index):
+    if isinstance(index, pd.MultiIndex) or not pd.api.types.is_numeric_dtype(index) or index.dtype.kind in 'bc':
         raise ValueError('the index holds neither dates nor a count: turn it into dates with pd.to_datetime '
                          f'(periods with to_timestamp), {DROP}')
-    gaps = np.diff(index)
-    if not (gaps[0] > 0 and np.allclose(gaps, gaps[0])):
+    gaps = np.diff(index.to_numpy(dtype=float))
+    if not ((gaps > 0).all() and np.allclose(gaps, gaps[0], rtol=1e-3, atol=0)):
         raise ValueError(f'the index does not count on in equal steps: {DROP[3:]}')
-    return gaps[0]
+    return index[1] - index[0]
+
+
+def zone_of(index):
+    return str(index.tz) if isinstance(index, pd.DatetimeIndex) and index.tz is not None else None
 
 
 def counts_on(index, step):
@@ -77,7 +84,9 @@ def counts_on(index, step):
     if isinstance(step, str):
         expected = pd.date_range(index[0], periods=len(index), freq=step) if isinstance(index, pd.DatetimeIndex) else []
         return len(expected) == len(index) and bool((index == expected).all())
-    return pd.api.types.is_numeric_dtype(index) and not isinstance(index, pd.MultiIndex) and np.allclose(np.diff(index), step)
+    if isinstance(index, (pd.DatetimeIndex, pd.MultiIndex)) or not pd.api.types.is_numeric_dtype(index):
+        return False
+    return np.allclose(np.diff(index.to_numpy(dtype=float)), float(step), rtol=1e-3, atol=0)
 
 
 def following(index, step, steps):
@@ -116,14 +125,14 @@ class Forecaster:
                             'the arguments of the model')
         default_args(**settings)  # a TypeError for a name that is no argument
         counts = dict(pred_len=pred_len, seq_len=seq_len, train_epochs=train_epochs, batch_size=batch_size, patience=patience)
-        if min(counts.values()) < 1:
-            raise ValueError(f'{", ".join(counts)} must be at least 1')
+        if any(int(value) != value or value < 1 for value in counts.values()):
+            raise ValueError(f'{", ".join(counts)} must be whole numbers of at least 1')
         note = registry.entry(name).note
         if note and verbose:
             print(f'{name}: {note}')
         self.name, self.settings, self.device, self.verbose = name, settings, device, verbose
-        self.pred_len, self.seq_len, self.train_epochs = pred_len, seq_len, train_epochs
-        self.learning_rate, self.batch_size, self.patience = learning_rate, batch_size, patience
+        self.pred_len, self.seq_len, self.train_epochs, self.batch_size, self.patience = map(int, counts.values())
+        self.learning_rate = learning_rate
         self.model = self.tail = None
 
     def fit(self, frame, validation=0.2):
@@ -137,22 +146,27 @@ class Forecaster:
             raise ValueError('validation is the share of the newest steps that is held back: between 0 and 1')
         self.model = self.tail = None  # a fit that fails leaves nothing half fitted
         frame = table(frame)
-        values, step = numbers(frame), step_of(frame.index)
+        values = numbers(frame)
         rows, span = len(values), self.seq_len + self.pred_len
         cut = int(rows * (1 - validation))
         if cut < span or rows - cut < self.pred_len:
             raise ValueError(f'{rows} rows are too few: training needs {span} (seq_len + pred_len) and gets {cut}, the '
                              f'held-back part needs {self.pred_len} and gets {rows - cut}; pass more rows or a smaller seq_len')
         scaler = StandardScaler().fit(values[:cut])  # as the loaders scale: a constant series keeps its level
-        self.columns, self.step, self.scaling = list(frame.columns), step, {'mean': scaler.mean_, 'std': scaler.scale_}
-        stamps = calendar(frame.index, step)
+        self.columns, self.step, self.zone = list(frame.columns), step_of(frame.index), zone_of(frame.index)
+        self.scaling = {'mean': scaler.mean_, 'std': scaler.scale_}
+        stamps = calendar(frame.index, self.step)
         training = dict(train_epochs=self.train_epochs, learning_rate=self.learning_rate, batch_size=self.batch_size,
                         patience=self.patience)  # for the record: a Forecaster trains itself
         self.model = build_model(self.name, seq_len=self.seq_len, pred_len=self.pred_len, features='M',
                                  freq=LETTER[stamps.shape[1]] if stamps is not None else 'h', **training,
                                  **dict.fromkeys(('enc_in', 'dec_in', 'c_out'), len(self.columns)), **self.settings).to(self.device)
         data = self._scaled(values), stamps if stamps is None else stamps.to(self.device)
-        self._train(data, torch.arange(cut - span + 1), torch.arange(cut - self.seq_len, rows - span + 1))
+        try:
+            self._train(data, torch.arange(cut - span + 1), torch.arange(cut - self.seq_len, rows - span + 1))
+        except BaseException:  # also a fit that is interrupted
+            self.model = None
+            raise
         self.tail = frame.iloc[-self.seq_len:].copy()
         if self.verbose:
             error = self.validation_error.round(2)
@@ -175,6 +189,9 @@ class Forecaster:
         if not counts_on(frame.index, self.step):
             raise ValueError(f'the model was fitted on an index in steps of {self.step}; the newest {self.seq_len} rows of '
                              'this frame do not count on like that')
+        if zone_of(frame.index) != self.zone:
+            fitted = f'in the time zone {self.zone}' if self.zone else 'without a time zone'
+            raise ValueError(f'the model was fitted on dates {fitted}: convert the dates of this frame to that')
         index = following(frame.index, self.step, self.pred_len)
         stamps = calendar(frame.index.append(index), self.step)
         self.model.eval()
@@ -190,8 +207,8 @@ class Forecaster:
         torch.save(self.model.state_dict(), Path(folder) / 'checkpoint.pth')
         arguments = dict(pred_len=self.pred_len, seq_len=self.seq_len, train_epochs=self.train_epochs, patience=self.patience,
                          learning_rate=self.learning_rate, batch_size=self.batch_size, verbose=self.verbose, **self.settings)
-        kept = {'columns': self.columns, 'step': self.step, 'validation_error': self.validation_error.tolist(),
-                'arguments': arguments}
+        errors = [None if np.isnan(error) else error for error in self.validation_error]  # no NaN in a JSON file
+        kept = {'columns': self.columns, 'step': self.step, 'zone': self.zone, 'validation_error': errors, 'arguments': arguments}
         save_config(folder, self.model.args, scaling={key: value.tolist() for key, value in self.scaling.items()}, forecaster=kept)
 
     @classmethod
@@ -204,9 +221,9 @@ class Forecaster:
         model = load_model(folder, device)  # says what a folder lacks
         kept = config['forecaster']
         self = cls(model.args.model, device=device, **kept['arguments'])
-        self.model, self.step = model, kept['step']
+        self.model, self.step, self.zone = model, kept['step'], kept['zone']
         self.columns = [tuple(name) if isinstance(name, list) else name for name in kept['columns']]
-        self.validation_error = pd.Series(kept['validation_error'], index=self.columns)
+        self.validation_error = pd.Series(kept['validation_error'], index=self.columns, dtype=float)
         self.scaling = {key: np.array(value) for key, value in config['scaling'].items()}
         return self
 
@@ -231,7 +248,7 @@ class Forecaster:
 
     def _held_back(self, data, held):
         """On the held-back windows: the mean squared error, and per series the absolute error relative to repeating
-        the last value."""
+        the last value (not a number for a series that stands still there)."""
         self.model.eval()
         squared = absolute = naive = count = 0
         with torch.no_grad():
@@ -242,7 +259,7 @@ class Forecaster:
                 absolute += (forecasts - targets).abs().sum((0, 1))
                 naive += (last - targets).abs().sum((0, 1))
                 count += targets.numel()
-        return squared / count, (absolute / naive).tolist()
+        return squared / count, torch.where(naive > 0, absolute / naive, torch.nan).tolist()
 
     def _train(self, data, train, held):
         optimizer = torch.optim.Adam(self.model.parameters(), lr=self.learning_rate)
@@ -253,6 +270,8 @@ class Forecaster:
         for epoch in range(self.train_epochs):
             self.model.train()
             for starts in train[torch.randperm(len(train))].split(self.batch_size):
+                if len(starts) == 1 < len(train):  # batch statistics need two windows
+                    continue
                 loss = torch.nn.functional.mse_loss(*self._windows(data, starts))
                 optimizer.zero_grad()
                 loss.backward()
@@ -265,7 +284,6 @@ class Forecaster:
             elif (waited := waited + 1) >= self.patience:
                 break
         if best == float('inf'):
-            self.model = None
             raise FloatingPointError('training gave no finite error on the held-back steps: try a lower learning_rate')
         self.model.load_state_dict(weights)
         self.validation_error = pd.Series(error, index=self.columns)
