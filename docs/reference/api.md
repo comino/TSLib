@@ -1,6 +1,8 @@
 # Python API
 
-Five functions, all in `tslib`.
+One class and five functions, all in `tslib`.
+
+::: tslib.Forecaster
 
 ::: tslib.build_model
 

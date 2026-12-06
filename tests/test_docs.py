@@ -28,6 +28,7 @@ def blocks(page, language):
 def run(page, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)  # a page may write a file
     torch.manual_seed(0)
+    np.random.seed(0)
     names = {}
     for block in blocks(page, "python"):
         exec(block, names)
@@ -45,12 +46,22 @@ def test_the_python_of_a_page_runs_and_gives_the_shapes_it_states(page, tmp_path
         assert printed in capsys.readouterr().out
 
 
-def test_the_first_forecast_is_in_the_units_of_the_data(tmp_path, monkeypatch):
+def test_the_first_forecast_continues_the_frame_in_its_units(tmp_path, monkeypatch):
     names = run(DOCS / "use" / "forecast.md", tmp_path, monkeypatch)
-    assert names["future"].shape == (24, 3) and torch.isfinite(names["future"]).all()
+    frame, future = names["frame"], names["future"]
+    assert future.index.equals(pd.date_range(frame.index[-1], periods=25, freq="h")[1:]) and list(future.columns) == list(frame.columns)
+    assert future["load"].between(380, 620).all() and np.isfinite(future["price"]).all()  # load swings from 400 to 600
+    error = names["model"].validation_error  # the page says: load far below 1, the random walk price near 1
+    assert error["load"] < 0.3 and 0.7 < error["price"] < 1.5
+    assert names["later"].index[0] == frame.index[-48] and names["again"].equals(future)
+
+
+def test_the_loop_of_the_first_forecast_page_gives_the_units_of_the_data(tmp_path, monkeypatch):
+    names = run(DOCS / "use" / "forecast.md", tmp_path, monkeypatch)
+    assert names["ahead"].shape == (24, 3) and torch.isfinite(names["ahead"]).all()
     last, spread = names["series"][-1], names["std"].min()
     assert (names["prediction"][0, 0] - last).abs().max() > spread  # the check below tells the units apart
-    assert (names["future"][0] - last).abs().max() < spread
+    assert (names["ahead"][0] - last).abs().max() < spread
 
 
 def test_a_saved_model_forecasts_like_the_one_it_was_saved_from(tmp_path, monkeypatch):

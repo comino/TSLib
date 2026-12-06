@@ -1,5 +1,7 @@
 # Save and load
 
+A [`Forecaster`](forecast.md#later-with-newer-data) saves and loads itself. This page is for a model you built with `build_model` or trained with the command line.
+
 A model is a PyTorch module. Save its weights, and keep the arguments you built it with.
 
 ```python

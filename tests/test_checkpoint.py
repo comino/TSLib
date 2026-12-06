@@ -141,6 +141,14 @@ def test_load_model_puts_the_model_and_its_scaling_on_the_device(run):
     assert next(model.parameters()).device.type == "meta" and model.scaling["std"].device.type == "meta"
 
 
+def test_load_model_reads_weights_and_nothing_else_from_a_checkpoint(tmp_path):
+    from tslib.utils.tools import save_config
+    torch.save({"weights": Path("not a tensor")}, tmp_path / "checkpoint.pth")  # a pickled object that is no weight
+    save_config(tmp_path, default_args(model="DLinear"), data=None)
+    with pytest.raises(Exception, match="(?i)weights_only|unsupported global"):
+        tslib.load_model(tmp_path)
+
+
 def test_a_run_from_before_says_what_is_missing(tmp_path):
     (tmp_path / "checkpoint.pth").touch()
     with pytest.raises(FileNotFoundError, match="config.json"):
