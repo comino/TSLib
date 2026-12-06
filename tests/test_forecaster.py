@@ -1,4 +1,6 @@
 """Forecaster: a table of series in, the steps after its end out, in the units of the data."""
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -35,7 +37,7 @@ def test_the_forecast_follows_a_known_signal_in_the_units_of_each_series(name):
     assert future.index.equals(truth.index) and list(future.columns) == ["load", "price"]
     error, naive = (future - truth).abs().mean(), (truth - frame.iloc[-1]).abs().mean()  # naive: repeat the last value
     assert (error < 0.5 * naive).all(), (error, naive)
-    assert model.validation_error < 0.5
+    assert list(model.validation_error.index) == ["load", "price"] and (model.validation_error < 0.5).all()
     pd.testing.assert_frame_equal(model.predict(), future)  # no dropout at predict
     pd.testing.assert_frame_equal(model.predict(frame[["price", "load"]]), future)  # series go by name, not by position
 
@@ -109,10 +111,10 @@ def test_windows_are_split_in_time_and_get_the_calendar_features_of_their_own_da
 
 
 def test_a_frequency_without_calendar_features_passes_none(monkeypatch):
-    index = pd.date_range("2020-01-01", periods=200, freq="MS")  # month start: the library has no features for it
+    index = pd.date_range("2020-01-01", periods=200, freq="YS")  # years: the library has no features for them
     model, spy, _ = spied(monkeypatch, pd.DataFrame({"a": np.arange(200.0), "b": np.ones(200)}, index=index))
     assert all(x_mark is None and y_mark is None for _, _, x_mark, y_mark in spy.calls)
-    assert model.predict().index.equals(pd.date_range(index[-1], periods=PRED + 1, freq="MS")[1:])
+    assert model.predict().index.equals(pd.date_range(index[-1], periods=PRED + 1, freq="YS")[1:])
 
 
 def test_one_training_window_and_one_held_back_are_enough(monkeypatch):
@@ -129,12 +131,51 @@ def test_validation_error_is_the_error_on_the_held_back_steps_relative_to_repeat
     torch.manual_seed(0)
     model = Forecaster("DLinear", pred_len=PRED, train_epochs=3, verbose=False).fit(frame)
     scaled = (frame - model.scaling["mean"]) / model.scaling["std"]
-    errors = np.zeros(2)
+    errors = naive = 0
     for end in range(208, 260 - PRED + 1):  # every forecast whose 24 steps lie in the held-back fifth
         truth = scaled.iloc[end:end + PRED]
-        forecast_ = (model.predict(frame.iloc[:end]) - model.scaling["mean"]) / model.scaling["std"]
-        errors += [(forecast_ - truth).abs().to_numpy().sum(), (truth - scaled.iloc[end - 1]).abs().to_numpy().sum()]
-    assert model.validation_error == pytest.approx(errors[0] / errors[1], rel=1e-4)
+        errors += (model.predict(frame.iloc[:end]) - frame.iloc[end:end + PRED]).abs().sum() / model.scaling["std"]
+        naive += (truth - scaled.iloc[end - 1]).abs().sum()
+    pd.testing.assert_series_equal(model.validation_error, errors / naive, rtol=1e-4)  # one number per series
+
+
+def test_validation_error_tells_a_series_that_cannot_be_forecast_from_one_that_can():
+    rng = np.random.default_rng(1)
+    frame = pd.DataFrame({"wave": 500 + 100 * np.sin(np.arange(1000) * 2 * np.pi / 24) + rng.normal(size=1000),
+                          "walk": 40 + rng.normal(size=1000).cumsum()}, index=pd.date_range("2024-01-01", periods=1000, freq="h"))
+    torch.manual_seed(0)
+    error = Forecaster("DLinear", pred_len=PRED, verbose=False).fit(frame).validation_error
+    assert error["wave"] < 0.3 and error["walk"] > 0.8  # nothing beats the last value of a random walk by much
+
+
+def test_fit_says_what_it_trains_before_the_first_epoch(capsys):
+    Forecaster("DLinear", pred_len=PRED, train_epochs=1).fit(signal(400)[0])
+    first, second = capsys.readouterr().out.splitlines()[:2]
+    assert first.startswith("training DLinear") and "201 windows" in first and second.startswith("epoch 1")  # 320 - 120 + 1
+
+
+def test_training_is_adam_at_the_given_constant_rate(monkeypatch):
+    made, adam = [], torch.optim.Adam
+    monkeypatch.setattr(torch.optim, "Adam", lambda *given, **named: made.append(adam(*given, **named)) or made[-1])
+    Forecaster("DLinear", pred_len=PRED, train_epochs=3, learning_rate=0.004, verbose=False).fit(signal(300)[0])
+    assert len(made) == 1 and [group["lr"] for group in made[0].param_groups] == [0.004]
+
+
+def test_one_series_may_come_as_a_pandas_series():
+    frame, _ = signal(300)
+    model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame["load"])
+    assert model.predict().shape == (PRED, 1) and model.predict(frame["load"]).equals(model.predict(frame[["load"]]))
+    with pytest.raises(TypeError, match="DataFrame"):
+        model.fit(frame.to_numpy())
+
+
+def test_months_stamped_at_their_start_get_the_month_of_the_year(monkeypatch):
+    index = pd.date_range("2000-01-01", periods=200, freq="MS")
+    model, spy, _ = spied(monkeypatch, pd.DataFrame({"step": np.arange(200.0)}, index=index))
+    _, x, x_mark, _ = spy.calls[0]
+    rows = np.round(x[:, :, 0].numpy() * model.scaling["std"][0] + model.scaling["mean"][0]).astype(int)
+    np.testing.assert_allclose(x_mark[:, :, 0], (index.month.to_numpy()[rows] - 1) / 11 - 0.5, atol=1e-6)
+    assert spy.args.freq == "m" and x_mark.shape[-1] == 1
 
 
 def test_a_saved_forecaster_forecasts_the_same_and_its_folder_reads_as_a_run(tmp_path):
@@ -146,7 +187,11 @@ def test_a_saved_forecaster_forecasts_the_same_and_its_folder_reads_as_a_run(tmp
     loaded = Forecaster.load(tmp_path / "saved")
     pd.testing.assert_frame_equal(loaded.predict(frame), future)
     assert {name: getattr(loaded, name) for name in given} == given and loaded.settings == SMALL  # a second fit trains the same way
-    assert loaded.validation_error == model.validation_error
+    pd.testing.assert_series_equal(loaded.validation_error, model.validation_error)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        Forecaster.load(tmp_path / "saved")
+    assert not [warning for warning in caught if "weights_only" in str(warning.message)]
     with pytest.raises(ValueError, match="frame"):
         loaded.predict()  # the data is not saved
 
@@ -285,6 +330,8 @@ def test_the_models_of_the_test_above_are_the_forecasting_models():
     (lambda frame: frame.set_index(frame.index.astype(str)), "to_datetime"),
     (lambda frame: frame.drop(frame.index[50]), f"{pd.Timestamp('2024-01-03 03:00')}.*asfreq"),  # a gap: the stamp after it
     (lambda frame: frame.iloc[::-1], "sort_index"),
+    (lambda frame: pd.concat([frame.assign(shop=shop) for shop in (1, 2, 3)]).sort_index(), "pivot"),  # a row per date and shop
+    (lambda frame: frame.assign(load=frame["load"].mask(frame.index < frame.index[5])), "dropna"),  # a series that starts later
     (lambda frame: frame.assign(load=frame["load"].mask(frame.index == frame.index[5], np.inf)), "infinite"),
     (lambda frame: frame.astype(complex), "real numbers"),
     (lambda frame: frame.set_axis(["load", "load"], axis=1), "repeat"),
@@ -304,6 +351,11 @@ def test_a_series_that_never_changes_does_not_spoil_the_others():
     torch.manual_seed(0)
     future = Forecaster("DLinear", pred_len=PRED, train_epochs=3, verbose=False).fit(frame.assign(flat=3.0)).predict()
     assert np.isfinite(future.to_numpy()).all() and (future["flat"] - 3).abs().max() < 1
+
+
+def test_a_held_back_part_shorter_than_the_horizon_is_refused():
+    with pytest.raises(ValueError, match="held-back part needs 24 and gets 10"):
+        Forecaster("DLinear", pred_len=PRED, seq_len=48, verbose=False).fit(signal(100)[0], validation=0.1)
 
 
 @pytest.mark.parametrize("share", [0, 1, -0.1])
