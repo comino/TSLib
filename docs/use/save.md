@@ -40,4 +40,6 @@ seq_len, label_len = model.args.seq_len, model.args.label_len
 future = tslib.forecast(model, x, marks[:, :seq_len], marks[:, seq_len - label_len:])
 ```
 
-A classification run stores the mean and standard deviation it standardised its series with in the same place.
+This is for a run with `--embed timeF`, the default. A run with `--embed fixed` or `learned` read whole numbers instead (month, day, weekday, hour, and for data by the minute the quarter of the hour), as `Dataset_Custom` in `tslib/data_provider/data_loader.py` builds them: with the features above it gives a wrong forecast or an error.
+
+A classification run stores the mean and standard deviation it standardised its series with in the same place. Scale a series with them first, then fill it with zeros up to `model.args.seq_len` and pass a mask with ones over its real steps. A run on EthanolConcentration standardised each scaled series over time as well.

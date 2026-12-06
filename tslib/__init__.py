@@ -75,7 +75,7 @@ def load_model(folder, device='cpu'):
     """The trained model of a run.py run from its folder under ./checkpoints, in eval mode on `device`.
 
     model.args are the run's arguments. model.scaling holds the 'mean' and 'std' of each series the model reads, as
-    the run scaled its data: scale a window with it before a call and turn the result back. It is None for a run
+    the run scaled its data: scale the input with it before a call and turn a forecast back. It is None for a run
     that scaled nothing this way (M4). A model whose constructor reads the training data (Koopa) needs that data
     in place again.
     """
