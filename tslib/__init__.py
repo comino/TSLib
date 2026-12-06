@@ -88,7 +88,7 @@ def load_model(folder, device='cpu'):
     config = json.loads((folder / 'config.json').read_text())
     known = set(vars(default_args())) - {'model', 'use_gpu', 'device'} | {'num_class'}  # the rest is the experiment's
     model = build_model(config['args']['model'], **{key: value for key, value in config['args'].items() if key in known})
-    weights = torch.load(folder / 'checkpoint.pth', map_location='cpu')
+    weights = torch.load(folder / 'checkpoint.pth', map_location='cpu', weights_only=True)
     model.load_state_dict({key.removeprefix('module.'): value for key, value in weights.items()})  # a multi GPU run
     scaling = config['scaling']
     model.scaling = scaling and {key: torch.tensor(value, dtype=torch.float32, device=device) for key, value in scaling.items()}

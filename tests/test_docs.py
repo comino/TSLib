@@ -51,7 +51,8 @@ def test_the_first_forecast_continues_the_frame_in_its_units(tmp_path, monkeypat
     frame, future = names["frame"], names["future"]
     assert future.index.equals(pd.date_range(frame.index[-1], periods=25, freq="h")[1:]) and list(future.columns) == list(frame.columns)
     assert future["load"].between(380, 620).all() and np.isfinite(future["price"]).all()  # load swings from 400 to 600
-    assert names["model"].validation_error < 1  # the page says: below 1 beats repeating the last value
+    error = names["model"].validation_error  # the page says: load far below 1, the random walk price near 1
+    assert error["load"] < 0.3 and 0.7 < error["price"] < 1.5
     assert names["later"].index[0] == frame.index[-48] and names["again"].equals(future)
 
 
