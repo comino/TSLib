@@ -244,26 +244,18 @@ def test_days_counted_in_another_time_zone_continue():
     assert list(future.index) == [index[-1] + pd.Timedelta(hours=24 * day) for day in (1, 2, 3)]
 
 
-def test_the_weights_of_the_best_epoch_are_kept(capsys):
+def test_training_stops_after_patience_worse_epochs_and_keeps_the_weights_of_the_best(capsys):
     frame, _ = signal(400)
 
     def run(epochs):
         torch.manual_seed(0)
-        return Forecaster("DLinear", pred_len=PRED, train_epochs=epochs, learning_rate=0.3, patience=10).fit(frame).predict()
+        future = Forecaster("DLinear", pred_len=PRED, train_epochs=epochs, learning_rate=0.3, patience=2).fit(frame).predict()
+        return future, [float(line.split()[-1]) for line in capsys.readouterr().out.splitlines() if line.startswith("epoch")]
 
-    late = run(5)
-    losses = [float(line.split()[-1]) for line in capsys.readouterr().out.splitlines() if line.startswith("epoch")]
+    late, losses = run(30)
     best = int(np.argmin(losses)) + 1
-    assert len(losses) == 5 and best < 5, losses  # a later epoch must be worse, or this run proves nothing
-    pd.testing.assert_frame_equal(run(best), late)
-
-
-def test_training_stops_when_the_held_back_error_stops_improving(capsys):
-    frame, _ = signal(400)
-    torch.manual_seed(0)
-    Forecaster("DLinear", pred_len=PRED, train_epochs=30, learning_rate=0.3, patience=2).fit(frame)
-    losses = [float(line.split()[-1]) for line in capsys.readouterr().out.splitlines() if line.startswith("epoch")]
-    assert len(losses) < 30 and int(np.argmin(losses)) == len(losses) - 3  # two worse epochs after the best, then the end
+    assert best == len(losses) - 2 < 28, losses  # two worse epochs after the best, then the end
+    pd.testing.assert_frame_equal(run(best)[0], late)  # not the weights of the last epoch
 
 
 FORECASTERS = [name for name in list_models("long_term_forecast") if not registry.MODELS[name].needs]
