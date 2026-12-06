@@ -28,8 +28,8 @@ def adjust_learning_rate(optimizer, epoch, args):
         print('Updating learning rate to {}'.format(lr))
 
 
-def save_config(path, args, data):
-    """Next to a run's weights: its arguments and how the training data was scaled, for tslib.load_model."""
+def save_config(path, args, data=None, **more):
+    """Next to a run's weights: its arguments and how the training data was scaled, for tslib.load_model; `more` is added."""
     scaler, normalizer = getattr(data, 'scaler', None), getattr(data, 'normalizer', None)  # the classification loader's
     scaling = None
     if hasattr(scaler, 'mean_'):
@@ -38,7 +38,7 @@ def save_config(path, args, data):
         scaling = {'mean': normalizer.mean.tolist(), 'std': normalizer.std.tolist()}
     with open(os.path.join(path, 'config.json'), 'w') as file:
         plain = lambda value: value.item() if hasattr(value, 'item') else str(value)  # numpy numbers; the device
-        json.dump({'args': vars(args), 'scaling': scaling}, file, default=plain, indent=1)
+        json.dump({'args': vars(args), 'scaling': scaling, **more}, file, default=plain, indent=1)
 
 
 class EarlyStopping:

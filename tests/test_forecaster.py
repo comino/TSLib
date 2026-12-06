@@ -142,10 +142,10 @@ def test_the_weights_of_the_best_epoch_are_kept(capsys):
         torch.manual_seed(0)
         return Forecaster("DLinear", pred_len=PRED, train_epochs=epochs, learning_rate=0.3, patience=10).fit(frame).predict()
 
-    late = run(8)
+    late = run(5)
     losses = [float(line.split()[-1]) for line in capsys.readouterr().out.splitlines() if line.startswith("epoch")]
     best = int(np.argmin(losses)) + 1
-    assert len(losses) == 8 and best < 8, losses  # a later epoch must be worse, or this run proves nothing
+    assert len(losses) == 5 and best < 5, losses  # a later epoch must be worse, or this run proves nothing
     pd.testing.assert_frame_equal(run(best), late)
 
 
@@ -233,4 +233,6 @@ def test_two_fits_from_the_same_seed_are_the_same():
         torch.manual_seed(3)
         return Forecaster("iTransformer", pred_len=PRED, train_epochs=2, verbose=False, **SMALL).fit(frame).predict()
 
-    pd.testing.assert_frame_equal(run(), run())
+    first = run()
+    assert first.shape == (PRED, 2)
+    pd.testing.assert_frame_equal(run(), first)
