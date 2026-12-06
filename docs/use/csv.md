@@ -38,7 +38,7 @@ The 10 % have to hold one forecast: the file needs about ten times `--pred_len` 
 | `test_results/<run name>/` | plots of some test windows |
 | `result_long_term_forecast.txt` | one line per run with its errors |
 
-The command line tests on the end of your file; it does not forecast beyond it. For the steps after your last row, train in [Python](forecast.md).
+The command line tests on the end of your file; it does not forecast beyond it. For the steps after your last row, use a `Forecaster` in [Python](forecast.md).
 
 To use the trained model from Python, with the scaling of the run: [`load_model`](save.md).
 

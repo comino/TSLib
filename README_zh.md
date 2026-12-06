@@ -15,12 +15,13 @@ pip install "git+https://github.com/comino/TSLib.git"
 ```
 
 ```python
-import torch
-from tslib import build_model, forecast
+import numpy as np
+import pandas as pd
+from tslib import Forecaster
 
-model = build_model("iTransformer", seq_len=96, pred_len=24, enc_in=7).eval()
-with torch.no_grad():
-    y = forecast(model, torch.randn(32, 96, 7))   # [32, 24, 7]
+frame = pd.DataFrame({"load": 500 + 100 * np.sin(np.arange(1000) * 2 * np.pi / 24) + np.random.randn(1000)},
+                     index=pd.date_range("2024-01-01", periods=1000, freq="h"))   # your data: one column per series
+future = Forecaster("DLinear", pred_len=24).fit(frame).predict()                  # [24, 1]: the next 24 hours
 ```
 
 - **使用模型**（在自己的数据上，通过 Python 或 CSV 文件）：[comino.github.io/TSLib/use](https://comino.github.io/TSLib/use/)

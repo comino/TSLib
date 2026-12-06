@@ -21,4 +21,7 @@ for embed in ("timeF", "fixed"):  # the two ways the loaders build time features
     args = default_args(data="custom", root_path=root, data_path="tiny.csv", embed=embed, num_workers=0)
     window = next(iter(data_provider(args, "train")[1]))[0]
     assert window.shape[1:] == (96, 2), window.shape
-print("installed package: forecasts and loads data")
+frame = pd.DataFrame({"a": np.sin(np.arange(300.0)), "b": np.arange(300.0)}, index=pd.date_range("2024-01-01", periods=300, freq="h"))
+future = tslib.Forecaster("DLinear", pred_len=24, train_epochs=1, verbose=False).fit(frame).predict()
+assert future.shape == (24, 2) and future.index[0] == frame.index[-1] + pd.Timedelta("1h"), future
+print("installed package: forecasts, loads data, fits a frame")
