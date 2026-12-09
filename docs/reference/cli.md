@@ -53,7 +53,7 @@
 | `--down_sampling_window` | `1` | down sampling window size |
 | `--down_sampling_method` |  | down sampling method, only support avg, max, conv |
 | `--seg_len` | `96` | the length of segmen-wise iteration of SegRNN |
-| `--num_workers` | `10` | data loader num workers |
+| `--num_workers` | `0` | processes that load the data; 0: the run itself does (the data is in memory) |
 | `--itr` | `1` | experiments times |
 | `--train_epochs` | `10` | train epochs |
 | `--batch_size` | `32` | batch size of train input data |
