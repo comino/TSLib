@@ -1,6 +1,6 @@
 """Where a run spends its time on this machine: one step of each model, loading, a whole run. Prints markdown tables.
 
-python benchmarks/speed.py                                     # every forecasting model: about ten minutes
+python benchmarks/speed.py                                     # every forecasting model: five to ten minutes
 python benchmarks/speed.py --models DLinear PatchTST --workers 0 2 10 --threads 4
 """
 import argparse
@@ -59,7 +59,7 @@ def step_times(name, steps, **width):
     def median(call):
         call()  # the first call warms up
         times, start = [], time.perf_counter()
-        while len(times) < steps and time.perf_counter() - start < 2 * steps:
+        while not times or (len(times) < steps and time.perf_counter() - start < 2 * steps):  # a slow model: fewer steps
             times.append(seconds(call))
         middle = statistics.median(times) * 1000
         return f'{middle:,.0f}' if middle >= 10 else f'{middle:.1f}'

@@ -53,4 +53,5 @@ def test_the_speed_benchmark_runs():
                            "--workers", "0"], cwd=ROOT, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-2000:]
     rows = {line.split("|")[1].strip(): line for line in done.stdout.splitlines() if line.startswith("| ")}
-    assert {"DLinear", "iTransformer", "0"} <= set(rows) and rows["iTransformer"].count("|") == 8  # two widths, three numbers each
+    numbers = [float(cell.replace(",", "")) for cell in rows["iTransformer"].split("|")[2:8]]  # two widths, three numbers each
+    assert {"DLinear", "iTransformer", "0"} <= set(rows) and numbers[0] > numbers[3] > 0 and min(numbers) > 0

@@ -39,10 +39,11 @@ A training step and a forecast for 32 windows of 96 steps and 7 series, 96 steps
 | Transformer | 10,540,039 | 661 | 206 | 121,095 | 70 | 20 |
 | iTransformer | 6,404,704 | 42 | 10 | 79,520 | 3.8 | 1.0 |
 
-- **A smaller width is the largest lever.** Most models are 10 to 30 times faster at the small width. The experiment scripts of the papers set their own widths, often small ones.
+- **A smaller width is the largest lever.** Half of the models train 10 to 30 times faster at the small width, two gain more, the others less. The experiment scripts of the papers set their own widths, often small ones.
 - **Some models do not read `d_model`:** DLinear, FiLM, FreTS and SCINet keep their size.
 - **Left out at the default width:** TimesNet (over a billion weights) and MambaSimple (over 12 GB of memory for a step). MambaSimple is slow at any width: it steps through the window in Python.
-- An epoch is this step times the number of batches: a table of 17,420 rows (ETTh1) has 376 batches of 32.
+- An epoch is this step times the number of batches: a file of 17,420 rows read as `--data custom` has 376 batches of 32.
+- A number is the median of five steps; for a step of more than two seconds, of fewer.
 
 ## Loading data needs no extra processes
 
@@ -59,7 +60,7 @@ Linux starts processes by fork; macOS and Windows start them by spawn, where eac
 ## Measure your machine
 
 ```bash
-python benchmarks/speed.py                                        # every forecasting model, about five minutes
+python benchmarks/speed.py                                        # every forecasting model, five to ten minutes
 python benchmarks/speed.py --models DLinear PatchTST --threads 8  # two models
 python benchmarks/speed.py --models DLinear --start spawn         # loader processes as macOS and Windows start them
 ```
