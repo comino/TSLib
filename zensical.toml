@@ -25,6 +25,7 @@ nav = [
     { "Models" = "reference/models.md" },
     { "Python API" = "reference/api.md" },
     { "Command line" = "reference/cli.md" },
+    { "Speed without a GPU" = "reference/speed.md" },
     { "Changelog" = "reference/changelog.md" },
   ] },
   { "Credits" = "about/credits.md" },

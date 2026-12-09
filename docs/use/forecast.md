@@ -45,7 +45,7 @@ again = Forecaster.load("my-forecaster").predict(frame)    # [24, 2]
 
 ## Settings
 
-- **Another model.** Replace `"DLinear"` by a forecasting model of the [model table](../reference/models.md). Its arguments are those of the [command line](../reference/cli.md) by name: `Forecaster("iTransformer", pred_len=24, d_model=64, e_layers=2)`. Most models are far larger than DLinear: at their default width a fit of 10,000 rows takes a machine without a GPU from half an hour to several hours. Start with a small `d_model`; `fit` prints the number of weights before it starts and one line per epoch.
+- **Another model.** Replace `"DLinear"` by a forecasting model of the [model table](../reference/models.md). Its arguments are those of the [command line](../reference/cli.md) by name: `Forecaster("iTransformer", pred_len=24, d_model=64, e_layers=2)`. Most models are far larger than DLinear: at their default width a fit of 10,000 rows takes a machine without a GPU from half an hour to several hours. Start with a small `d_model`: the [step times of every model](../reference/speed.md) show what it saves. `fit` prints the number of weights before it starts and one line per epoch.
 - **Training.** `train_epochs=30`, `learning_rate=0.001`, `batch_size=32` and `patience=3` unless you pass others. The learning rate stays constant. The command line halves it every epoch, which is the benchmark's protocol and learns little on a small table.
 - **GPU.** `Forecaster("DLinear", pred_len=24, device="cuda")`.
 - **The same result twice.** Call `torch.manual_seed(0)` before `fit`. FEDformer also draws with NumPy: `np.random.seed(0)`. Informer and Reformer draw at every forecast.
