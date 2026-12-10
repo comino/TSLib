@@ -43,7 +43,7 @@ A training step and a forecast for 32 windows of 96 steps and 7 series, 96 steps
 - **Some models do not read `d_model`:** DLinear, FiLM, FreTS and SCINet keep their size.
 - **Left out at the default width:** TimesNet (over a billion weights) and MambaSimple (over 12 GB of memory for a step). MambaSimple is slow at any width: it steps through the window in Python.
 - An epoch is this step times the number of batches: a file of 17,420 rows read as `--data custom` has 376 batches of 32.
-- A number is the median of five steps; for a step of more than two seconds, of fewer.
+- A number is the median of five steps, or of as many as fit into ten seconds.
 
 ## Loading data needs no extra processes
 

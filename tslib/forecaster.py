@@ -29,7 +29,7 @@ SLOW = 60  # seconds per epoch from which fit names the way to a faster model
 
 def estimate(seconds):
     """What fit says about the time of an epoch, with the way out when it is long."""
-    time = f'{seconds / 60:.0f} min' if seconds >= 120 else f'{seconds:.0f} s' if seconds >= 10 else f'{seconds:.1f} s'
+    time = f'{seconds / 60:.0f} min' if seconds >= 120 else f'{seconds:.0f} s' if seconds >= 10 else f'{max(seconds, 0.1):.1f} s'
     hint = ': most models train faster with a smaller d_model, for example d_model=64, d_ff=128' if seconds >= SLOW else ''
     return f'about {time} per epoch{hint}'
 
@@ -279,16 +279,16 @@ class Forecaster:
         for epoch in range(self.train_epochs):
             self.model.train()
             batches = train[torch.randperm(len(train))].split(self.batch_size)
+            began, seen = perf_counter(), 0
             for number, starts in enumerate(batches):
-                if len(starts) == 1 < len(train):  # batch statistics need two windows
-                    continue
-                began = perf_counter()
-                loss = torch.nn.functional.mse_loss(*self._windows(data, starts))
-                optimizer.zero_grad()
-                loss.backward()
-                optimizer.step()
-                if self.verbose and epoch == 0 and number == min(2, len(batches) - 1):  # the first steps warm up
-                    print(estimate((perf_counter() - began) * len(batches)))
+                if len(starts) > 1 or self.batch_size == 1 or len(train) == 1:  # batch statistics need two windows
+                    loss = torch.nn.functional.mse_loss(*self._windows(data, starts))
+                    optimizer.zero_grad()
+                    loss.backward()
+                    optimizer.step()
+                    seen += len(starts)
+                if self.verbose and epoch == 0 and number == min(2, len(batches) - 1):
+                    print(estimate((perf_counter() - began) * len(train) / seen))
             loss, relative = self._held_back(data, held)
             if self.verbose:
                 print(f'epoch {epoch + 1}: error on the held-back steps {loss:.6f}')
