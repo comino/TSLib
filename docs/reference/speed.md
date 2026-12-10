@@ -55,7 +55,7 @@ The data of every dataset lies in memory, so a batch is a slice. Extra loader pr
 | 2 | 0.5 | 1.3 | 3.4 | 9.9 |
 | 10 | 0.7 | 2.2 | 14.2 | 41.9 |
 
-Linux starts processes by fork; macOS and Windows start them by spawn, where each one loads PyTorch again. The spawn columns were measured on Linux with that start method, not on a Mac. `--num_workers` is 0 unless you pass it (upstream: 10). The count does not change a result: the forecasts of runs with 0, 2 and 10 processes are equal bit for bit.
+Linux starts processes by fork; macOS and Windows start them by spawn, where each one loads PyTorch again. The spawn columns were measured on Linux with that start method, not on a Mac. So a run starts none unless you pass `--num_workers` (upstream: 10). Two kinds of run keep upstream's 10: M4 and classification with `--augmentation_ratio` draw random numbers for each sample inside the loader processes, so there the count decides the result. Everywhere else it changes nothing: runs of long-term forecasting, imputation, anomaly detection and classification gave the same weights and forecasts with 0 and with 2 processes.
 
 ## Measure your machine
 

@@ -2,6 +2,7 @@ import argparse
 import os
 import torch
 import torch.backends
+from tslib.data_provider.data_factory import workers
 from tslib.utils.print_args import print_args
 import random
 import numpy as np
@@ -80,8 +81,9 @@ def build_parser():
                         help='the length of segmen-wise iteration of SegRNN')
 
     # optimization
-    parser.add_argument('--num_workers', type=int, default=0,
-                        help='processes that load the data; 0: the run itself does (the data is in memory)')
+    parser.add_argument('--num_workers', type=int, default=None,
+                        help='processes that load the data; default: none, the data is in memory (10 for M4 and for '
+                             'classification with augmentation, which draw their samples in them)')
     parser.add_argument('--itr', type=int, default=1, help='experiments times')
     parser.add_argument('--train_epochs', type=int, default=10, help='train epochs')
     parser.add_argument('--batch_size', type=int, default=32, help='batch size of train input data')
@@ -195,6 +197,7 @@ def main():
         args.gpu = args.device_ids[0]
 
     print('Args in experiment:')
+    args.num_workers = workers(args)
     print_args(args)
 
 
