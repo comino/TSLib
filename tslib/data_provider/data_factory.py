@@ -19,6 +19,14 @@ data_dict = {
 }
 
 
+def workers(args):
+    """Loader processes of a run: the given count, else none, because the data lies in memory. M4 and classification with
+    augmentation draw random numbers per sample inside them, so the count decides their results: they keep upstream's 10."""
+    if args.num_workers is not None:
+        return args.num_workers
+    return 10 if args.data == 'm4' or (args.task_name == 'classification' and args.augmentation_ratio > 0) else 0
+
+
 def data_provider(args, flag, normalizer=None, class_names=None):
     Data = data_dict[args.data]
     timeenc = 0 if args.embed != 'timeF' else 1
@@ -41,7 +49,7 @@ def data_provider(args, flag, normalizer=None, class_names=None):
             data_set,
             batch_size=batch_size,
             shuffle=shuffle_flag,
-            num_workers=args.num_workers,
+            num_workers=workers(args),
             drop_last=drop_last)
         return data_set, data_loader
     elif args.task_name == 'classification':
@@ -58,7 +66,7 @@ def data_provider(args, flag, normalizer=None, class_names=None):
             data_set,
             batch_size=batch_size,
             shuffle=shuffle_flag,
-            num_workers=args.num_workers,
+            num_workers=workers(args),
             drop_last=drop_last,
             collate_fn=lambda x: collate_fn(x, max_len=args.seq_len)
         )
@@ -83,6 +91,6 @@ def data_provider(args, flag, normalizer=None, class_names=None):
             data_set,
             batch_size=batch_size,
             shuffle=shuffle_flag,
-            num_workers=args.num_workers,
+            num_workers=workers(args),
             drop_last=drop_last)
         return data_set, data_loader

@@ -2,6 +2,7 @@
 import copy
 import json
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 import pandas as pd
@@ -23,6 +24,14 @@ REFUSED = {'Koopa': 'its constructor reads a benchmark file',
 LETTER = {6: 's', 5: 't', 4: 'h', 3: 'd', 2: 'w', 1: 'm'}  # the --freq whose embedding takes this many calendar features
 ENDS = {pd.offsets.MonthBegin: pd.offsets.MonthEnd, pd.offsets.QuarterBegin: pd.offsets.QuarterEnd}  # same calendar features
 DROP = 'or drop it with reset_index(drop=True)'
+SLOW = 60  # seconds per epoch from which fit names the way to a faster model
+
+
+def estimate(seconds):
+    """What fit says about the time of an epoch, with the way out when it is long."""
+    time = f'{seconds / 60:.0f} min' if seconds >= 120 else f'{seconds:.0f} s' if seconds >= 10 else f'{max(seconds, 0.1):.1f} s'
+    hint = ': most models train faster with a smaller d_model, for example d_model=64, d_ff=128' if seconds >= SLOW else ''
+    return f'about {time} per epoch{hint}'
 
 
 def table(frame):
@@ -269,13 +278,17 @@ class Forecaster:
         best, waited = float('inf'), 0
         for epoch in range(self.train_epochs):
             self.model.train()
-            for starts in train[torch.randperm(len(train))].split(self.batch_size):
-                if len(starts) == 1 < len(train):  # batch statistics need two windows
-                    continue
-                loss = torch.nn.functional.mse_loss(*self._windows(data, starts))
-                optimizer.zero_grad()
-                loss.backward()
-                optimizer.step()
+            batches = train[torch.randperm(len(train))].split(self.batch_size)
+            began, seen = perf_counter(), 0
+            for number, starts in enumerate(batches):
+                if len(starts) > 1 or self.batch_size == 1 or len(train) == 1:  # batch statistics need two windows
+                    loss = torch.nn.functional.mse_loss(*self._windows(data, starts))
+                    optimizer.zero_grad()
+                    loss.backward()
+                    optimizer.step()
+                    seen += len(starts)
+                if self.verbose and epoch == 0 and number == min(2, len(batches) - 1):
+                    print(estimate((perf_counter() - began) * len(train) / seen))
             loss, relative = self._held_back(data, held)
             if self.verbose:
                 print(f'epoch {epoch + 1}: error on the held-back steps {loss:.6f}')

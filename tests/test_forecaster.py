@@ -1,4 +1,5 @@
 """Forecaster: a table of series in, the steps after its end out, in the units of the data."""
+import re
 import warnings
 
 import numpy as np
@@ -8,7 +9,7 @@ import torch
 
 import tslib
 from tslib import Forecaster, build_model, default_args, forecast, list_models, registry
-from tslib.forecaster import FRAME_DECIDES, RUNNER
+from tslib.forecaster import FRAME_DECIDES, RUNNER, estimate
 from tslib.utils.timefeatures import time_features
 from tslib.utils.tools import save_config
 
@@ -148,10 +149,38 @@ def test_validation_error_tells_a_series_that_cannot_be_forecast_from_one_that_c
     assert error["wave"] < 0.3 and error["walk"] > 0.8  # nothing beats the last value of a random walk by much
 
 
-def test_fit_says_what_it_trains_before_the_first_epoch(capsys):
+def test_fit_says_what_it_trains_and_how_long_an_epoch_takes(capsys, monkeypatch):
+    clock = iter(range(0, 10 ** 6, 2))  # two seconds pass between two looks at the clock
+    monkeypatch.setattr("tslib.forecaster.perf_counter", lambda: next(clock))
     Forecaster("DLinear", pred_len=PRED, train_epochs=1).fit(signal(400)[0])
-    first, second = capsys.readouterr().out.splitlines()[:2]
-    assert first.startswith("training DLinear") and "201 windows" in first and second.startswith("epoch 1")  # 320 - 120 + 1
+    first, second, third = capsys.readouterr().out.splitlines()[:3]
+    assert first.startswith("training DLinear") and "201 windows" in first and third.startswith("epoch 1")  # 320 - 120 + 1
+    assert second == "about 4.2 s per epoch"  # 2 s for the first 96 of 201 windows
+
+    monkeypatch.setattr("tslib.forecaster.SLOW", 4)
+    Forecaster("DLinear", pred_len=PRED, train_epochs=1).fit(signal(400)[0])
+    assert re.fullmatch("about 4.2 s per epoch: .*d_model.*", capsys.readouterr().out.splitlines()[1])  # a long one: the way out
+
+
+@pytest.mark.parametrize("batch_size", [200, 199, 100, 500])  # batches of [200, 1], [199, 2], [100, 100, 1], [201] windows
+def test_the_estimate_comes_for_any_split_into_batches(capsys, monkeypatch, batch_size):
+    clock = iter(range(0, 10 ** 6, 2))
+    monkeypatch.setattr("tslib.forecaster.perf_counter", lambda: next(clock))
+    Forecaster("DLinear", pred_len=PRED, train_epochs=1, batch_size=batch_size).fit(signal(400)[0])
+    assert capsys.readouterr().out.splitlines()[1] == "about 2.0 s per epoch"  # 2 s for (nearly) all windows
+
+
+def test_batches_of_one_window_train_when_they_are_asked_for(monkeypatch):
+    frame = pd.DataFrame({"step": np.arange(120.0), "other": np.ones(120)})
+    _, spy, _ = spied(monkeypatch, frame, batch_size=1)
+    assert sum(training for training, *_ in spy.calls) == 96 - 48 - PRED + 1  # every training window, one by one
+
+
+def test_an_estimate_reads_in_the_unit_of_its_size():
+    hint = estimate(60).split(": ")[1]
+    assert "d_model" in hint and [estimate(seconds) for seconds in (0.004, 0.26, 45, 61, 600)] == [
+        "about 0.1 s per epoch", "about 0.3 s per epoch", "about 45 s per epoch", f"about 61 s per epoch: {hint}",
+        f"about 10 min per epoch: {hint}"]
 
 
 def test_training_is_adam_at_the_given_constant_rate(monkeypatch):
