@@ -19,6 +19,10 @@ data_dict = {
 }
 
 
+def workers(args):
+    return args.num_workers
+
+
 def data_provider(args, flag, normalizer=None, class_names=None):
     Data = data_dict[args.data]
     timeenc = 0 if args.embed != 'timeF' else 1

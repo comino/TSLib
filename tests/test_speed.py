@@ -1,19 +1,55 @@
 """A run does not pay for what it does not need: loader processes for data in memory, figures that stay open."""
+import inspect
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from tslib import default_args
+from tslib.data_provider import data_factory
+from tslib.data_provider.data_factory import data_dict, workers
 from tslib.utils.tools import visual
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_run_py_loads_in_its_own_process_unless_asked():  # 10 loader processes cost seconds per pass where they are spawned
-    assert default_args().num_workers == 0
+def test_a_run_starts_no_loader_processes_unless_asked_or_its_samples_are_drawn_in_them():
+    count = lambda **given: workers(default_args(**given))
+    assert default_args().num_workers is None  # not given: the rule below decides
+    assert count() == 0 and count(task_name="classification") == 0 and count(task_name="anomaly_detection", data="PSM") == 0
+    assert count(data="m4") == 10 and count(task_name="classification", augmentation_ratio=1) == 10  # upstream's: it decides the draws
+    assert count(num_workers=3) == 3 and count(data="m4", num_workers=0) == 0  # asked
+
+
+def test_the_datasets_that_draw_per_sample_are_the_two_of_the_rule():
+    draws = {name for name, dataset in data_dict.items() if re.search("random|augment", inspect.getsource(dataset.__getitem__))}
+    assert draws == {"m4", "UEA"}
+
+
+def test_every_loader_takes_the_count_of_the_rule():
+    source = inspect.getsource(data_factory.data_provider)
+    assert source.count("DataLoader(") == 3 == source.count("num_workers=workers(args)")
+
+
+@pytest.fixture
+def csv(tmp_path):
+    frame = pd.DataFrame(np.random.default_rng(0).normal(size=(400, 3)), columns=["a", "b", "OT"])
+    frame.insert(0, "date", pd.date_range("2024-01-01", periods=400, freq="h"))
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    return tmp_path
+
+
+def test_run_py_prints_the_count_it_uses(csv):
+    words = ("--task_name long_term_forecast --is_training 1 --model_id t --model DLinear --data custom --root_path ./ --data_path data.csv "
+             "--features M --seq_len 24 --label_len 12 --pred_len 12 --enc_in 3 --dec_in 3 --c_out 3 --train_epochs 1").split()
+    done = subprocess.run([sys.executable, "-m", "tslib.cli", *words], cwd=csv, env={**os.environ, "PYTHONPATH": str(ROOT)},
+                          capture_output=True, text=True)
+    assert done.returncode == 0 and re.search(r"Num Workers:\s+0\s", done.stdout), done.stderr[-2000:]
 
 
 BATCHES = """
@@ -31,12 +67,9 @@ for workers in (0, 2):
 """
 
 
-def test_loader_processes_do_not_change_the_batches(tmp_path):  # so the default above changes no result
-    frame = pd.DataFrame(np.random.default_rng(0).normal(size=(400, 3)), columns=["a", "b", "OT"])
-    frame.insert(0, "date", pd.date_range("2024-01-01", periods=400, freq="h"))
-    frame.to_csv(tmp_path / "data.csv", index=False)
+def test_loader_processes_do_not_change_the_batches_of_a_dataset_that_draws_nothing(csv):
     # in a process of its own: after this one has forked loader processes, scipy's solver hangs in it (FiLM's constructor)
-    done = subprocess.run([sys.executable, "-c", BATCHES, str(tmp_path)], cwd=ROOT, capture_output=True, text=True)
+    done = subprocess.run([sys.executable, "-c", BATCHES, str(csv)], cwd=ROOT, capture_output=True, text=True)
     digests = [line.split()[1] for line in done.stdout.splitlines() if line.startswith("BATCHES")]
     assert len(digests) == 2 and digests[0] == digests[1], done.stderr[-2000:]
 

@@ -2,6 +2,7 @@
 import copy
 import json
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 import pandas as pd
@@ -23,6 +24,11 @@ REFUSED = {'Koopa': 'its constructor reads a benchmark file',
 LETTER = {6: 's', 5: 't', 4: 'h', 3: 'd', 2: 'w', 1: 'm'}  # the --freq whose embedding takes this many calendar features
 ENDS = {pd.offsets.MonthBegin: pd.offsets.MonthEnd, pd.offsets.QuarterBegin: pd.offsets.QuarterEnd}  # same calendar features
 DROP = 'or drop it with reset_index(drop=True)'
+SLOW = 60  # seconds per epoch from which fit names the way to a faster model
+
+
+def estimate(seconds):
+    return ''
 
 
 def table(frame):
