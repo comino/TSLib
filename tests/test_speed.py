@@ -13,6 +13,8 @@ import pytest
 from tslib import default_args
 from tslib.data_provider import data_factory
 from tslib.data_provider.data_factory import data_dict, workers
+from tslib.data_provider.uea import collate_fn
+from tslib.utils.print_args import print_args
 from tslib.utils.tools import visual
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,11 +26,17 @@ def test_a_run_starts_no_loader_processes_unless_asked_or_its_samples_are_drawn_
     assert count() == 0 and count(task_name="classification") == 0 and count(task_name="anomaly_detection", data="PSM") == 0
     assert count(data="m4") == 10 and count(task_name="classification", augmentation_ratio=1) == 10  # upstream's: it decides the draws
     assert count(num_workers=3) == 3 and count(data="m4", num_workers=0) == 0  # asked
+    assert count(augmentation_ratio=1) == 0  # forecasting augments once, when it reads the file
 
 
-def test_the_datasets_that_draw_per_sample_are_the_two_of_the_rule():
-    draws = {name for name, dataset in data_dict.items() if re.search("random|augment", inspect.getsource(dataset.__getitem__))}
-    assert draws == {"m4", "UEA"}
+def test_the_datasets_that_draw_per_sample_are_the_two_of_the_rule():  # as far as __getitem__ and collate_fn show it
+    draws = {name for name, dataset in data_dict.items() if re.search("rand|augment", inspect.getsource(dataset.__getitem__))}
+    assert draws == {"m4", "UEA"} and not re.search("rand|augment", inspect.getsource(collate_fn))
+
+
+def test_arguments_without_a_count_can_be_printed(capsys):
+    print_args(default_args())
+    assert "Num Workers:" in capsys.readouterr().out
 
 
 def test_every_loader_takes_the_count_of_the_rule():
