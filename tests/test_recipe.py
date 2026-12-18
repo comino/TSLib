@@ -15,6 +15,7 @@ from tslib.exp.exp_imputation import Exp_Imputation
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast as Exp
 from tslib.exp.exp_short_term_forecasting import Exp_Short_Term_Forecast
 from tslib.exp.exp_zero_shot_forecasting import Exp_Zero_Shot_Forecast
+from tslib.utils import recipe
 from tslib.utils.tools import dotdict
 
 BATCHES = 9  # tiny.csv: 70 training rows, windows of 4 + 2 -> 65 windows, in batches of 8
@@ -161,7 +162,7 @@ def test_init_of_weights_of_another_shape_is_an_error(csv_dir, monkeypatch):
     (dict(init='start.pth', is_training=0), 'init'),
     (dict(clip_grad=0.0), 'clip_grad'),
     (dict(lradj='warmup_cosine', warmup_steps=-1), 'warmup_steps'),
-    (dict(lradj='no_such'), 'lradj'),
+    (dict(lradj='no_such'), 'lradj'),  # training reads it: upstream crashed after the first epoch
 ])
 def test_a_flag_that_would_change_nothing_or_cannot_work_is_refused(csv_dir, flags, named):
     with pytest.raises(ValueError, match=named):
@@ -198,3 +199,10 @@ def test_arguments_made_by_hand_without_the_new_fields_train_as_before(csv_dir, 
     exp = Exp(made(fields))  # and the report is off: the test step writes none
     exp.test('hand', test=1)
     assert not (csv_dir / 'results' / 'hand' / 'run.json').exists() and (csv_dir / 'results' / 'hand' / 'pred.npy').exists()
+
+
+@pytest.mark.parametrize('flags', [dict(is_training=0), dict(task_name='classification')])
+def test_an_lradj_that_a_run_never_reads_is_not_refused(csv_dir, flags):  # main accepted it there; a script may pass one
+    args = default_args(num_workers=0, **{**forecast_args(csv_dir), 'lradj': 'TST', **flags})
+    Exp_ = Exp_Classification if flags.get('task_name') else Exp
+    recipe.check(args, Exp_.RECIPE)  # what the experiment's constructor checks before it loads data

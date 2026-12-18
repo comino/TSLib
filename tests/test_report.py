@@ -208,3 +208,17 @@ def test_revision_is_none_where_the_code_has_no_known_commit(tmp_path, monkeypat
     monkeypatch.setattr(report, 'ROOT', tmp_path)
     monkeypatch.setattr(report.metadata, 'distribution', missing)
     assert report.revision() is None
+
+
+@pytest.mark.parametrize('model', ['DLinear', 'Informer'])  # Informer also draws in its forward pass
+def test_the_report_changes_no_later_run_of_itr(tmp_path_factory, model):
+    runs = []
+    for words in ([], ['--report']):
+        work, _ = folder(tmp_path_factory, 'itr')
+        cli(work, '--train_epochs', '1', '--itr', '2', *words, model=model)
+        later = sorted((work / 'checkpoints').iterdir())[-1]
+        assert later.name.endswith('_1'), 'precondition: the second run of the call'
+        runs.append((torch.load(later / 'checkpoint.pth', weights_only=True),
+                     np.load(work / 'results' / later.name / 'pred.npy')))
+    assert all(torch.equal(runs[0][0][name], runs[1][0][name]) for name in runs[0][0]), 'the report moved the next run'
+    assert np.array_equal(runs[0][1], runs[1][1])
