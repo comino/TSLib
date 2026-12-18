@@ -134,7 +134,7 @@ def build_parser():
 
     # Augmentation
     parser.add_argument('--augmentation_ratio', type=int, default=0, help="How many times to augment")
-    parser.add_argument('--seed', type=int, default=2, help="seed of the data augmentation; the run itself has a fixed seed")
+    parser.add_argument('--seed', type=int, default=2, help="seed of the data augmentation; the run's own seed is --run_seed")
     parser.add_argument('--jitter', default=False, action="store_true", help="Jitter preset augmentation")
     parser.add_argument('--scaling', default=False, action="store_true", help="Scaling preset augmentation")
     parser.add_argument('--permutation', default=False, action="store_true",
@@ -193,12 +193,14 @@ def build_parser():
 
 
 def main():
-    fix_seed = 2021
-    random.seed(fix_seed)
-    torch.manual_seed(fix_seed)
-    np.random.seed(fix_seed)
-
     args = build_parser().parse_args()
+    if args.run_seed is None:
+        args.run_seed = 2021  # upstream's
+    random.seed(args.run_seed)
+    torch.manual_seed(args.run_seed)
+    np.random.seed(args.run_seed)
+    if args.deterministic:
+        torch.use_deterministic_algorithms(True)
     if torch.cuda.is_available() and args.use_gpu:
         args.device = torch.device('cuda:{}'.format(args.gpu))
         print('Using GPU')

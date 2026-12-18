@@ -61,8 +61,18 @@
 | `--learning_rate` | `0.0001` | optimizer learning rate |
 | `--des` | `test` | exp description |
 | `--loss` | `MSE` | loss function |
-| `--lradj` | `type1` | adjust learning rate |
+| `--lradj` | `type1` | learning rate schedule. Per epoch: type1 (halves), type2, type3, cosine. Per optimizer step, long-term forecasting only: constant, warmup_cosine |
 | `--use_amp` |  | use automatic mixed precision training |
+| `--optim` | `adam` | optimizer |
+| `--weight_decay` |  | decoupled weight decay of --optim adamw (its own default: 0.01) |
+| `--no_decay_norm_bias` |  | no weight decay on parameters with one dimension: biases and normalisation weights |
+| `--warmup_steps` | `0` | with --lradj constant or warmup_cosine: optimizer steps over which the rate rises linearly |
+| `--lr_min` | `0.0` | with --lradj warmup_cosine: the rate at the last step |
+| `--clip_grad` |  | clip the norm of the gradient to this value |
+| `--init` |  | checkpoint whose weights the training starts from, where names match |
+| `--report` |  | write run.json next to the results: arguments, commit, losses per epoch, and the errors on the validation and test windows overall, per channel and per step |
+| `--run_seed` |  | seed of the run, for every task (default: 2021) |
+| `--deterministic` |  | torch.use_deterministic_algorithms: an operation without a deterministic form is an error |
 | `--use_gpu` |  | use gpu (default: on) |
 | `--no_use_gpu` |  | disable gpu (force cpu) |
 | `--gpu` | `0` | gpu |
@@ -73,7 +83,7 @@
 | `--p_hidden_layers` | `2` | number of hidden layers in projector |
 | `--use_dtw` |  | enable dtw metric (time consuming; default: off) |
 | `--augmentation_ratio` | `0` | How many times to augment |
-| `--seed` | `2` | seed of the data augmentation; the run itself has a fixed seed |
+| `--seed` | `2` | seed of the data augmentation; the run's own seed is --run_seed |
 | `--jitter` |  | Jitter preset augmentation |
 | `--scaling` |  | Scaling preset augmentation |
 | `--permutation` |  | Equal Length Permutation preset augmentation |

@@ -89,7 +89,7 @@ def test_the_validation_errors_are_those_of_the_saved_model_on_the_validation_wi
     assert len(starts) == VAL_WINDOWS
     past = torch.tensor(np.stack([rows[i:i + SEQ] for i in starts]), dtype=torch.float32)
     truth = np.stack([rows[i + SEQ:i + SEQ + PRED] for i in starts])
-    gap = tslib.forecast(model, past).numpy().astype(np.float64) - truth
+    gap = tslib.forecast(model, past).detach().numpy().astype(np.float64) - truth
     assert told['val']['mse'] == pytest.approx((gap ** 2).mean(), rel=1e-4)
     assert told['val']['mae_per_channel'] == pytest.approx(np.abs(gap).mean(axis=(0, 1)), rel=1e-4)
     assert told['val']['mse_per_step'] == pytest.approx((gap ** 2).mean(axis=(0, 2)), rel=1e-4)
@@ -126,7 +126,10 @@ def test_a_test_only_run_reports_the_errors_without_a_history(run, tmp_path_fact
     cli(work, '--train_epochs', '4', '--patience', '4', '--report', training=0)
     again = read(work)
     assert again['history'] is None and again['best_epoch'] is None
-    assert again['test']['mse'] == pytest.approx(first['test']['mse'], rel=1e-6) and again['val'] == pytest.approx(first['val'], rel=1e-6)
+    for split in ('val', 'test'):
+        assert again[split]['windows'] == first[split]['windows']
+        assert again[split]['mse'] == pytest.approx(first[split]['mse'], rel=1e-6)
+        assert again[split]['mae_per_step'] == pytest.approx(first[split]['mae_per_step'], rel=1e-6)
 
 
 @pytest.mark.parametrize('model', ['DLinear', 'iTransformer', 'PatchTST', 'TSMixer', 'Informer'])

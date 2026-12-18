@@ -4,7 +4,8 @@ import math
 import torch
 from torch import nn, optim
 
-OFF = dict(optim='adam', weight_decay=None, no_decay_norm_bias=False, warmup_steps=0, lr_min=0.0, clip_grad=None, init=None)
+OFF = dict(optim='adam', weight_decay=None, no_decay_norm_bias=False, warmup_steps=0, lr_min=0.0, clip_grad=None, init=None,
+           report=False)
 PER_EPOCH, PER_STEP = ('type1', 'type2', 'type3', 'cosine'), ('constant', 'warmup_cosine')
 
 
@@ -20,7 +21,7 @@ def check(args, offered):
         raise ValueError(f'--lradj {args.lradj}: not one of {", ".join(PER_EPOCH + PER_STEP)}')
     flags = asked(args)
     if flags and not offered:
-        raise ValueError(f'{", ".join(flags)}: the training recipe is for long_term_forecast only, not for {args.task_name}')
+        raise ValueError(f'{", ".join(flags)}: only long_term_forecast offers this, not {args.task_name}')
     wrong = {'weight_decay': args.optim != 'adamw' and 'needs --optim adamw: its decay is the decoupled one',
              'no_decay_norm_bias': args.optim != 'adamw' and 'needs --optim adamw',
              'warmup_steps': args.lradj not in PER_STEP and 'needs --lradj constant or warmup_cosine',

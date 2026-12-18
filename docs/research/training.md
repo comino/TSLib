@@ -43,3 +43,42 @@ error: a model built for 7 series does not take the input layer of one built for
   schedule per epoch, `--lr_min` without `--lradj warmup_cosine`, `--init` with `--is_training 0`.
 
 Mixed precision (`--use_amp`) with `--clip_grad` is written but was never run: it needs a CUDA device.
+
+## What a run reports
+
+`--report` writes `run.json` into `./results/<run name>/`, next to `pred.npy` and `true.npy`:
+
+| Field | What it holds |
+|---|---|
+| `args` | every argument of the run |
+| `revision` | the commit of the code: of a checkout (with `-dirty` if a tracked file differs from it), or the one `pip` installed from; `null` if neither is known |
+| `seed`, `torch`, `threads` | the seed of the run, the PyTorch version and its number of threads |
+| `history` | per epoch: `train`, `val` and `test` loss, as `run.py` prints them |
+| `best_epoch` | the epoch whose weights were saved and tested |
+| `val`, `test` | the errors of the saved weights on every window of the split: `mse` and `mae`, each also `_per_channel` and `_per_step`, and the number of `windows` |
+
+The errors are in the units the test step uses: of the scaled data, or of the data itself with `--inverse`. With
+`--features MS` they cover the target only. `history` holds the mean of the batch losses, as upstream computes it,
+so its `val` can differ slightly from `val.mse`, which weighs every window equally. With `--is_training 0` there
+is no training: `history` and `best_epoch` are `null`.
+
+No window is left out of the test: the loaders keep an incomplete last batch.
+
+## Seeds
+
+`run.py` seeds Python, NumPy and PyTorch with 2021 before every call, as upstream does; `--seed` is the seed of the
+data augmentation only. `--run_seed 7` seeds the run with another number, for every task. A call with `--itr 3`
+seeds once and trains three runs one after the other, so the second run of a call is not the first run of another.
+
+With the same seed, on the same machine and with the same number of threads, two runs end with the same weights;
+the tests check that for DLinear, iTransformer, PatchTST, TSMixer and Informer on the CPU. What still changes a result:
+
+- **The number of threads.** Seeded runs with 1, 4 and 8 threads gave the same weights for DLinear and slightly
+  different ones for iTransformer, TSMixer and PatchTST (after two epochs at most 4e-4 apart, PatchTST). `run.json`
+  records the number; `OMP_NUM_THREADS=4` fixes it.
+- **Loader processes** for M4 and for classification with augmentation, which draw their samples inside them
+  (`--num_workers`).
+- **Another machine or PyTorch version.** Not compared.
+
+`--deterministic` turns on `torch.use_deterministic_algorithms`: an operation that has no deterministic form
+raises an error instead of running.
