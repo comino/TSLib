@@ -18,7 +18,7 @@ RUNNER = set(  # run.py's arguments about its run, its data and its devices: the
     'is_training model_id model data root_path data_path target checkpoints seasonal_patterns inverse mask_rate anomaly_ratio '
     'num_workers itr des loss lradj use_amp use_gpu gpu gpu_type use_multi_gpu devices use_dtw augmentation_ratio seed '
     'jitter scaling permutation randompermutation magwarp timewarp windowslice windowwarp rotation spawner dtwwarp shapedtwwarp '
-    'wdba discdtw discsdtw extra_tag'.split())
+    'wdba discdtw discsdtw extra_tag optim weight_decay no_decay_norm_bias warmup_steps lr_min clip_grad init'.split())
 REFUSED = {'Koopa': 'its constructor reads a benchmark file',
            'TemporalFusionTransformer': 'it is wired to the series of the benchmark datasets'}
 LETTER = {6: 's', 5: 't', 4: 'h', 3: 'd', 2: 'w', 1: 'm'}  # the --freq whose embedding takes this many calendar features

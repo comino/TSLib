@@ -91,8 +91,23 @@ def build_parser():
     parser.add_argument('--learning_rate', type=float, default=0.0001, help='optimizer learning rate')
     parser.add_argument('--des', type=str, default='test', help='exp description')
     parser.add_argument('--loss', type=str, default='MSE', help='loss function')
-    parser.add_argument('--lradj', type=str, default='type1', help='adjust learning rate')
+    parser.add_argument('--lradj', type=str, default='type1',
+                        help='learning rate schedule. Per epoch: type1 (halves), type2, type3, cosine. '
+                             'Per optimizer step, long-term forecasting only: constant, warmup_cosine')
     parser.add_argument('--use_amp', action='store_true', help='use automatic mixed precision training', default=False)
+
+    # training recipe of long-term forecasting; without these a run trains as upstream's
+    parser.add_argument('--optim', type=str, default='adam', choices=['adam', 'adamw'], help='optimizer')
+    parser.add_argument('--weight_decay', type=float, default=None,
+                        help='decoupled weight decay of --optim adamw (its own default: 0.01)')
+    parser.add_argument('--no_decay_norm_bias', action='store_true', default=False,
+                        help='no weight decay on parameters with one dimension: biases and normalisation weights')
+    parser.add_argument('--warmup_steps', type=int, default=0,
+                        help='with --lradj constant or warmup_cosine: optimizer steps over which the rate rises linearly')
+    parser.add_argument('--lr_min', type=float, default=0.0, help='with --lradj warmup_cosine: the rate at the last step')
+    parser.add_argument('--clip_grad', type=float, default=None, help='clip the norm of the gradient to this value')
+    parser.add_argument('--init', type=str, default=None,
+                        help='checkpoint whose weights the training starts from, where names match')
 
     # GPU
     parser.add_argument('--use_gpu', action='store_true', default=True, help='use gpu (default: on)')
