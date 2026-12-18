@@ -206,3 +206,30 @@ def test_an_lradj_that_a_run_never_reads_is_not_refused(csv_dir, flags):  # main
     args = default_args(num_workers=0, **{**forecast_args(csv_dir), 'lradj': 'TST', **flags})
     Exp_ = Exp_Classification if flags.get('task_name') else Exp
     recipe.check(args, Exp_.RECIPE)  # what the experiment's constructor checks before it loads data
+
+
+@pytest.mark.parametrize('lradj, warm', [('warmup_cosine', BATCHES), ('warmup_cosine', 500), ('warmup_cosine', BATCHES - 1),
+                                         ('constant', BATCHES + 1)])
+def test_a_warmup_that_leaves_no_schedule_is_refused_or_still_ends_as_the_docs_say(csv_dir, monkeypatch, lradj, warm):
+    # training.md: the cosine goes "down to --lr_min at the last step"; a flag that changes nothing is worse than an error
+    low = 1e-4
+    try:
+        _, steps = trained(csv_dir, monkeypatch, lradj=lradj, warmup_steps=warm, **({'lr_min': low} if lradj == 'warmup_cosine' else {}))
+    except ValueError as error:
+        assert 'warmup_steps' in str(error) and str(BATCHES) in str(error), error
+        return
+    rates = [rate for _, rate, _ in steps]
+    assert rates[-1] == pytest.approx(low if lradj == 'warmup_cosine' else RATE)
+
+
+def test_an_empty_or_missing_init_is_refused_before_anything_is_built(csv_dir):  # `--init "$START"` with the variable unset
+    for path in ('', str(csv_dir / 'no_such.pth')):
+        with pytest.raises(ValueError, match='init'):
+            Exp(default_args(num_workers=0, init=path, **forecast_args(csv_dir)))
+
+
+@pytest.mark.parametrize('flags', [dict(optim='adamw'), dict(clip_grad=1.0), dict(lradj='constant'),
+                                   dict(lradj='warmup_cosine', warmup_steps=2)])
+def test_a_test_only_run_refuses_what_only_a_training_reads(csv_dir, flags):
+    with pytest.raises(ValueError, match='is_training'):
+        Exp(default_args(num_workers=0, is_training=0, **{**forecast_args(csv_dir), **flags}))

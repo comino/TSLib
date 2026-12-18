@@ -222,3 +222,22 @@ def test_the_report_changes_no_later_run_of_itr(tmp_path_factory, model):
                      np.load(work / 'results' / later.name / 'pred.npy')))
     assert all(torch.equal(runs[0][0][name], runs[1][0][name]) for name in runs[0][0]), 'the report moved the next run'
     assert np.array_equal(runs[0][1], runs[1][1])
+
+
+def test_the_report_of_a_diverged_run_is_strict_json(tmp_path, monkeypatch):  # RFC 8259 has no NaN: null instead
+    from tests.test_bughunt_exp import bare, forecast_args
+    from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
+
+    class Diverged(torch.nn.Module):
+        def forward(self, x, *_):
+            return x[:, -2:, :] * float('nan')
+    hours = np.arange(100)
+    pd.DataFrame({'date': pd.date_range('2024-01-01', periods=100, freq='h'), 'x0': np.sin(hours / 4),
+                  'x1': np.exp(hours / 20)}).to_csv(tmp_path / 'tiny.csv', index=False)
+    monkeypatch.chdir(tmp_path)
+    bare(Exp_Long_Term_Forecast, Diverged(), report=True, **forecast_args(tmp_path)).test('diverged')
+
+    def refuse(constant):
+        raise ValueError(f'{constant} is not JSON')
+    told = json.loads((tmp_path / 'results' / 'diverged' / 'run.json').read_text(), parse_constant=refuse)
+    assert told['test']['windows'] > 0 and told['test']['mse'] is None and told['test']['mse_per_step'][0] is None
