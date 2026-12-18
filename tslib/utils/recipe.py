@@ -1,5 +1,6 @@
 """The opt-in training recipe of long-term forecasting: optimizer, schedule per optimizer step, start weights."""
 import math
+import os
 
 import torch
 from torch import nn, optim
@@ -31,8 +32,11 @@ def check(args, offered):
              'no_decay_norm_bias': args.optim != 'adamw' and 'needs --optim adamw',
              'warmup_steps': args.lradj not in PER_STEP and 'needs --lradj constant or warmup_cosine',
              'lr_min': args.lradj != 'warmup_cosine' and 'needs --lradj warmup_cosine',
-             'init': not args.is_training and 'starts a training; --is_training 0 reads the run\'s own checkpoint',
+             'init': not os.path.isfile(args.init or '') and f'{args.init!r}: no such file',
              'clip_grad': args.clip_grad is not None and args.clip_grad <= 0 and 'must be above 0'}
+    training = [name for name in flags if name not in ('report', 'run_seed', 'deterministic')]
+    if training and not args.is_training:
+        raise ValueError(f'{", ".join(training)}: only a training reads this, and --is_training 0 trains nothing')
     for name in flags:
         if wrong.get(name):
             raise ValueError(f'--{name} {wrong[name]}')
@@ -57,6 +61,10 @@ def schedule(args, steps):
     if args.lradj not in PER_STEP:
         return None
     warm, top = args.warmup_steps, args.learning_rate
+    room = steps - 2 if args.lradj == 'warmup_cosine' else steps  # a cosine needs two steps to go from top to lr_min
+    if warm > room:
+        raise ValueError(f'--warmup_steps {warm}: the run has {steps} optimizer steps, so --lradj {args.lradj} '
+                         f'takes at most {max(room, 0)}')
 
     def rate(step):
         if step < warm:

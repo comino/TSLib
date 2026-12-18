@@ -1,5 +1,6 @@
 """A run's report: its arguments, the commit of the code, the losses of every epoch and the errors on the windows."""
 import json
+import math
 import subprocess
 from importlib import metadata
 from pathlib import Path
@@ -38,5 +39,15 @@ def write(folder, args, history, best_epoch, val, test):
     """run.json in the folder of a run's results."""
     told = {'args': vars(args), 'revision': revision(), 'seed': args.run_seed, 'torch': torch.__version__,
             'threads': torch.get_num_threads(), 'best_epoch': best_epoch, 'history': history, 'val': val, 'test': test}
+    plain = lambda value: value.item() if hasattr(value, 'item') else str(value)
     with open(Path(folder) / 'run.json', 'w') as file:
-        json.dump(told, file, default=lambda value: value.item() if hasattr(value, 'item') else str(value), indent=1)
+        file.write(json.dumps(strict(json.loads(json.dumps(told, default=plain))), indent=1, allow_nan=False))
+
+
+def strict(value):
+    """NaN and infinity as null: JSON has neither."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: strict(item) for key, item in value.items()}
+    return [strict(item) for item in value] if isinstance(value, list) else value

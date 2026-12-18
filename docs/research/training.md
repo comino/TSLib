@@ -1,6 +1,6 @@
 # Train with your own recipe
 
-`run.py` trains every model the way the published tables were made: Adam without weight decay, a learning rate
+`run.py` trains the forecasting models the way the published tables were made: Adam without weight decay, a learning rate
 that halves with every epoch from the third on, no warmup, no gradient clipping. That keeps the paper numbers reproducible. For your
 own experiments, long-term forecasting takes another recipe, flag by flag. Without these flags a run is unchanged.
 
@@ -37,10 +37,11 @@ error: a model built for 7 series does not take the input layer of one built for
 
 ## What refuses these flags
 
-- The other four tasks: their experiments do not have this recipe, and a flag that changed nothing would be worse
+- The other five tasks: their experiments do not have this recipe, and a flag that changed nothing would be worse
   than an error.
 - Combinations that would change nothing: `--weight_decay` without `--optim adamw`, `--warmup_steps` with a
-  schedule per epoch, `--lr_min` without `--lradj warmup_cosine`, `--init` with `--is_training 0`.
+  schedule per epoch, `--lr_min` without `--lradj warmup_cosine`, any training flag with `--is_training 0`, and a `--warmup_steps`
+  that leaves the schedule no room (for `warmup_cosine` at least two steps after it). `--init` must name a file.
 
 Mixed precision (`--use_amp`) with `--clip_grad` is written but was never run: it needs a CUDA device.
 
@@ -59,7 +60,8 @@ Mixed precision (`--use_amp`) with `--clip_grad` is written but was never run: i
 
 The errors are in the units the test step uses: of the scaled data, or of the data itself with `--inverse`. With
 `--features MS` they cover the target only. `history` holds the mean of the batch losses, as upstream computes it,
-so its `val` can differ slightly from `val.mse`, which weighs every window equally. With `--is_training 0` there
+so its `val` can differ slightly from `val.mse`, which weighs every window equally. `history` is always in the
+units of the scaled data, also with `--inverse`. With `--is_training 0` there
 is no training: `history` and `best_epoch` are `null`.
 
 No window is left out of the test: the loaders keep an incomplete last batch.
@@ -75,7 +77,8 @@ the tests check that for DLinear, iTransformer, PatchTST, TSMixer and Informer o
 
 - **The number of threads.** Seeded runs with 1, 4 and 8 threads gave the same weights for DLinear and slightly
   different ones for iTransformer, TSMixer and PatchTST (after two epochs at most 4e-4 apart, PatchTST). `run.json`
-  records the number; `OMP_NUM_THREADS=4` fixes it.
+  records the number; set `OMP_NUM_THREADS` and `MKL_NUM_THREADS` to fix it (where both are set, PyTorch
+  follows `MKL_NUM_THREADS`).
 - **Loader processes** for M4 and for classification with augmentation, which draw their samples inside them
   (`--num_workers`).
 - **Another machine or PyTorch version.** Not compared.
