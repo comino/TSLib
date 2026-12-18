@@ -6,7 +6,7 @@ from torch import nn, optim
 
 OFF = dict(optim='adam', weight_decay=None, no_decay_norm_bias=False, warmup_steps=0, lr_min=0.0, clip_grad=None, init=None,
            report=False)
-LATER = dict(lradj='type1', run_seed=None, deterministic=False)  # other fields that arguments built by hand may lack
+LATER = dict(lradj='type1', run_seed=None, deterministic=False, is_training=1)  # other fields that arguments built by hand may lack
 PER_EPOCH, PER_STEP = ('type1', 'type2', 'type3', 'cosine'), ('constant', 'warmup_cosine')
 
 
@@ -22,7 +22,7 @@ def check(args, offered):
     for name, off in {**OFF, **LATER}.items():
         if getattr(args, name, None) is None:
             setattr(args, name, off)
-    if args.lradj not in PER_EPOCH + PER_STEP:
+    if offered and args.is_training and args.lradj not in PER_EPOCH + PER_STEP:  # where training reads it
         raise ValueError(f'--lradj {args.lradj}: not one of {", ".join(PER_EPOCH + PER_STEP)}')
     flags = asked(args)
     if flags and not offered:
@@ -31,7 +31,7 @@ def check(args, offered):
              'no_decay_norm_bias': args.optim != 'adamw' and 'needs --optim adamw',
              'warmup_steps': args.lradj not in PER_STEP and 'needs --lradj constant or warmup_cosine',
              'lr_min': args.lradj != 'warmup_cosine' and 'needs --lradj warmup_cosine',
-             'init': not getattr(args, 'is_training', 1) and 'starts a training; --is_training 0 reads the run\'s own checkpoint',
+             'init': not args.is_training and 'starts a training; --is_training 0 reads the run\'s own checkpoint',
              'clip_grad': args.clip_grad is not None and args.clip_grad <= 0 and 'must be above 0'}
     for name in flags:
         if wrong.get(name):

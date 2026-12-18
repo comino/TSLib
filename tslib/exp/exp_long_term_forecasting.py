@@ -282,7 +282,8 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         np.save(folder_path + 'true.npy', trues)
         if self.args.report:
             vali_data, _ = self._get_data(flag='val')
-            val = [self._windows(vali_data, *batch) for batch in DataLoader(vali_data, batch_size=self.args.batch_size)]
+            with torch.random.fork_rng():  # the loader and some models draw: the next run of --itr must not see it
+                val = [self._windows(vali_data, *batch) for batch in DataLoader(vali_data, batch_size=self.args.batch_size)]
             report.write(folder_path, self.args, getattr(self, 'history', None), getattr(self, 'best_epoch', None),
                          report.errors(*map(np.concatenate, zip(*val))), report.errors(preds, trues))
 
