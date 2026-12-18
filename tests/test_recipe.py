@@ -1,6 +1,7 @@
 """The opt-in training recipe of long-term forecasting. Expected values come from the definitions of AdamW, of a
 linear warmup with a cosine decay and of clipping by norm, as the docs page states them, not from the code."""
 import math
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -14,6 +15,7 @@ from tslib.exp.exp_imputation import Exp_Imputation
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast as Exp
 from tslib.exp.exp_short_term_forecasting import Exp_Short_Term_Forecast
 from tslib.exp.exp_zero_shot_forecasting import Exp_Zero_Shot_Forecast
+from tslib.utils.tools import dotdict
 
 BATCHES = 9  # tiny.csv: 70 training rows, windows of 4 + 2 -> 65 windows, in batches of 8
 RATE = 0.01
@@ -176,3 +178,23 @@ def test_a_flag_that_would_change_nothing_or_cannot_work_is_refused(csv_dir, fla
 def test_the_other_tasks_refuse_the_recipe_instead_of_ignoring_it(Other, task, flags, named):
     with pytest.raises(ValueError, match=f'{named}.*long_term_forecast'):
         Other(default_args(task_name=task, model='DLinear', num_workers=0, **flags))
+
+
+NEW = 'optim weight_decay no_decay_norm_bias warmup_steps lr_min clip_grad init report run_seed deterministic'.split()
+
+
+@pytest.mark.parametrize('made', [lambda fields: SimpleNamespace(**fields), dotdict], ids=['namespace', 'dotdict'])
+def test_arguments_made_by_hand_without_the_new_fields_train_as_before(csv_dir, monkeypatch, made):
+    # notebooks and upstream's tutorial build the arguments themselves; dotdict answers None for a field it lacks
+    monkeypatch.chdir(csv_dir)
+    whole = vars(default_args(num_workers=0, learning_rate=RATE, **{**forecast_args(csv_dir), 'train_epochs': 3}))
+    fields = {name: value for name, value in whole.items() if name not in NEW}
+    assert len(fields) == len(whole) - len(NEW), 'precondition: every new field was there to leave out'
+    torch.manual_seed(3)
+    by_hand = Exp(made(fields)).train('hand').state_dict()
+    torch.manual_seed(3)
+    by_parser = Exp(SimpleNamespace(**whole)).train('parser').state_dict()
+    assert all(torch.equal(by_hand[name], by_parser[name]) for name in by_parser)
+    exp = Exp(made(fields))  # and the report is off: the test step writes none
+    exp.test('hand', test=1)
+    assert not (csv_dir / 'results' / 'hand' / 'run.json').exists() and (csv_dir / 'results' / 'hand' / 'pred.npy').exists()
