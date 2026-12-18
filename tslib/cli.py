@@ -108,6 +108,12 @@ def build_parser():
     parser.add_argument('--clip_grad', type=float, default=None, help='clip the norm of the gradient to this value')
     parser.add_argument('--init', type=str, default=None,
                         help='checkpoint whose weights the training starts from, where names match')
+    parser.add_argument('--report', action='store_true', default=False,
+                        help='write run.json next to the results: arguments, commit, losses per epoch, and the errors '
+                             'on the validation and test windows overall, per channel and per step')
+    parser.add_argument('--run_seed', type=int, default=None, help='seed of the run, for every task (default: 2021)')
+    parser.add_argument('--deterministic', action='store_true', default=False,
+                        help='torch.use_deterministic_algorithms: an operation without a deterministic form is an error')
 
     # GPU
     parser.add_argument('--use_gpu', action='store_true', default=True, help='use gpu (default: on)')

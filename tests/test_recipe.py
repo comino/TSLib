@@ -172,7 +172,7 @@ def test_a_flag_that_would_change_nothing_or_cannot_work_is_refused(csv_dir, fla
     (Exp_Zero_Shot_Forecast, 'zero_shot_forecast')])
 @pytest.mark.parametrize('flags, named', [
     (dict(optim='adamw'), 'optim'), (dict(clip_grad=1.0), 'clip_grad'), (dict(init='start.pth'), 'init'),
-    (dict(lradj='warmup_cosine'), 'lradj'), (dict(lradj='constant'), 'lradj')])
+    (dict(lradj='warmup_cosine'), 'lradj'), (dict(lradj='constant'), 'lradj'), (dict(report=True), 'report')])
 def test_the_other_tasks_refuse_the_recipe_instead_of_ignoring_it(Other, task, flags, named):
     with pytest.raises(ValueError, match=f'{named}.*long_term_forecast'):
         Other(default_args(task_name=task, model='DLinear', num_workers=0, **flags))
