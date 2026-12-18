@@ -2,9 +2,10 @@ from tslib.data_provider.data_factory import data_provider
 from tslib.exp.exp_basic import Exp_Basic
 from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, save_config
 from tslib.utils.metrics import metric
+from tslib.utils import recipe, report
 import torch
 import torch.nn as nn
-from torch import optim
+from torch.utils.data import DataLoader
 import os
 import time
 import warnings
@@ -16,6 +17,8 @@ warnings.filterwarnings('ignore')
 
 
 class Exp_Long_Term_Forecast(Exp_Basic):
+    RECIPE = True
+
     def __init__(self, args):
         super(Exp_Long_Term_Forecast, self).__init__(args)
 
@@ -31,8 +34,7 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         return data_set, data_loader
 
     def _select_optimizer(self):
-        model_optim = optim.Adam(self.model.parameters(), lr=self.args.learning_rate)
-        return model_optim
+        return recipe.optimizer(self.model, self.args)
 
     def _select_criterion(self):
         criterion = nn.MSELoss()
@@ -88,12 +90,16 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         train_steps = len(train_loader)
         early_stopping = EarlyStopping(patience=self.args.patience, verbose=True)
 
+        if self.args.init:
+            recipe.start(self.model, self.args.init)
         model_optim = self._select_optimizer()
         criterion = self._select_criterion()
+        rate = recipe.schedule(self.args, self.args.train_epochs * train_steps)
 
         if self.args.use_amp:
             scaler = torch.cuda.amp.GradScaler()
 
+        self.history, self.best_epoch = [], None
         for epoch in range(self.args.train_epochs):
             iter_count = 0
             train_loss = []
@@ -103,6 +109,9 @@ class Exp_Long_Term_Forecast(Exp_Basic):
             for i, (batch_x, batch_y, batch_x_mark, batch_y_mark) in enumerate(train_loader):
                 iter_count += 1
                 model_optim.zero_grad()
+                if rate:
+                    for group in model_optim.param_groups:
+                        group['lr'] = rate(epoch * train_steps + i)
                 batch_x = batch_x.float().to(self.device)
                 batch_y = batch_y.float().to(self.device)
                 batch_x_mark = batch_x_mark.float().to(self.device)
@@ -141,10 +150,15 @@ class Exp_Long_Term_Forecast(Exp_Basic):
 
                 if self.args.use_amp:
                     scaler.scale(loss).backward()
+                    if self.args.clip_grad:
+                        scaler.unscale_(model_optim)
+                        nn.utils.clip_grad_norm_(self.model.parameters(), self.args.clip_grad)
                     scaler.step(model_optim)
                     scaler.update()
                 else:
                     loss.backward()
+                    if self.args.clip_grad:
+                        nn.utils.clip_grad_norm_(self.model.parameters(), self.args.clip_grad)
                     model_optim.step()
 
             print("Epoch: {} cost time: {}".format(epoch + 1, time.time() - epoch_time))
@@ -154,17 +168,53 @@ class Exp_Long_Term_Forecast(Exp_Basic):
 
             print("Epoch: {0}, Steps: {1} | Train Loss: {2:.7f} Vali Loss: {3:.7f} Test Loss: {4:.7f}".format(
                 epoch + 1, train_steps, train_loss, vali_loss, test_loss))
+            self.history.append({'epoch': epoch + 1, 'train': float(train_loss), 'val': float(vali_loss), 'test': float(test_loss)})
             early_stopping(vali_loss, self.model, path)
+            if early_stopping.counter == 0:  # it saved these weights
+                self.best_epoch = epoch + 1
             if early_stopping.early_stop:
                 print("Early stopping")
                 break
 
-            adjust_learning_rate(model_optim, epoch + 1, self.args)
+            if not rate:
+                adjust_learning_rate(model_optim, epoch + 1, self.args)
 
         best_model_path = path + '/' + 'checkpoint.pth'
         self.model.load_state_dict(torch.load(best_model_path, map_location=self.device))
 
         return self.model
+
+    @torch.no_grad()
+    def _windows(self, data, batch_x, batch_y, batch_x_mark, batch_y_mark):
+        """Forecast and truth of a batch as the test scores them: [batch, pred_len, series], in the data's units with --inverse."""
+        batch_x = batch_x.float().to(self.device)
+        batch_y = batch_y.float().to(self.device)
+
+        batch_x_mark = batch_x_mark.float().to(self.device)
+        batch_y_mark = batch_y_mark.float().to(self.device)
+
+        # decoder input
+        dec_inp = torch.zeros_like(batch_y[:, -self.args.pred_len:, :]).float()
+        dec_inp = torch.cat([batch_y[:, :self.args.label_len, :], dec_inp], dim=1).float().to(self.device)
+        # encoder - decoder
+        if self.args.use_amp:
+            with torch.cuda.amp.autocast():
+                outputs = self.model(batch_x, batch_x_mark, dec_inp, batch_y_mark)
+        else:
+            outputs = self.model(batch_x, batch_x_mark, dec_inp, batch_y_mark)
+
+        f_dim = -1 if self.args.features == 'MS' else 0
+        outputs = outputs[:, -self.args.pred_len:, :]
+        batch_y = batch_y[:, -self.args.pred_len:, :].to(self.device)
+        outputs = outputs.detach().cpu().numpy()
+        batch_y = batch_y.detach().cpu().numpy()
+        if data.scale and self.args.inverse:
+            shape = batch_y.shape
+            if outputs.shape[-1] != batch_y.shape[-1]:
+                outputs = np.tile(outputs, [1, 1, int(batch_y.shape[-1] / outputs.shape[-1])])
+            outputs = data.inverse_transform(outputs.reshape(shape[0] * shape[1], -1)).reshape(shape)
+            batch_y = data.inverse_transform(batch_y.reshape(shape[0] * shape[1], -1)).reshape(shape)
+        return outputs[:, :, f_dim:], batch_y[:, :, f_dim:]
 
     def test(self, setting, test=0):
         test_data, test_loader = self._get_data(flag='test')
@@ -181,44 +231,11 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         self.model.eval()
         with torch.no_grad():
             for i, (batch_x, batch_y, batch_x_mark, batch_y_mark) in enumerate(test_loader):
-                batch_x = batch_x.float().to(self.device)
-                batch_y = batch_y.float().to(self.device)
-
-                batch_x_mark = batch_x_mark.float().to(self.device)
-                batch_y_mark = batch_y_mark.float().to(self.device)
-
-                # decoder input
-                dec_inp = torch.zeros_like(batch_y[:, -self.args.pred_len:, :]).float()
-                dec_inp = torch.cat([batch_y[:, :self.args.label_len, :], dec_inp], dim=1).float().to(self.device)
-                # encoder - decoder
-                if self.args.use_amp:
-                    with torch.cuda.amp.autocast():
-                        outputs = self.model(batch_x, batch_x_mark, dec_inp, batch_y_mark)
-                else:
-                    outputs = self.model(batch_x, batch_x_mark, dec_inp, batch_y_mark)
-
-                f_dim = -1 if self.args.features == 'MS' else 0
-                outputs = outputs[:, -self.args.pred_len:, :]
-                batch_y = batch_y[:, -self.args.pred_len:, :].to(self.device)
-                outputs = outputs.detach().cpu().numpy()
-                batch_y = batch_y.detach().cpu().numpy()
-                if test_data.scale and self.args.inverse:
-                    shape = batch_y.shape
-                    if outputs.shape[-1] != batch_y.shape[-1]:
-                        outputs = np.tile(outputs, [1, 1, int(batch_y.shape[-1] / outputs.shape[-1])])
-                    outputs = test_data.inverse_transform(outputs.reshape(shape[0] * shape[1], -1)).reshape(shape)
-                    batch_y = test_data.inverse_transform(batch_y.reshape(shape[0] * shape[1], -1)).reshape(shape)
-
-                outputs = outputs[:, :, f_dim:]
-                batch_y = batch_y[:, :, f_dim:]
-
-                pred = outputs
-                true = batch_y
-
+                pred, true = self._windows(test_data, batch_x, batch_y, batch_x_mark, batch_y_mark)
                 preds.append(pred)
                 trues.append(true)
                 if i % 20 == 0:
-                    input = batch_x.detach().cpu().numpy()
+                    input = batch_x.float().numpy()
                     if test_data.scale and self.args.inverse:
                         shape = input.shape
                         input = test_data.inverse_transform(input.reshape(shape[0] * shape[1], -1)).reshape(shape)
@@ -263,5 +280,11 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         np.save(folder_path + 'metrics.npy', np.array([mae, mse, rmse, mape, mspe]))
         np.save(folder_path + 'pred.npy', preds)
         np.save(folder_path + 'true.npy', trues)
+        if self.args.report:
+            vali_data, _ = self._get_data(flag='val')
+            with torch.random.fork_rng():  # the loader and some models draw: the next run of --itr must not see it
+                val = [self._windows(vali_data, *batch) for batch in DataLoader(vali_data, batch_size=self.args.batch_size)]
+            report.write(folder_path, self.args, getattr(self, 'history', None), getattr(self, 'best_epoch', None),
+                         report.errors(*map(np.concatenate, zip(*val))), report.errors(preds, trues))
 
         return

@@ -1,6 +1,7 @@
 import os
 import torch
 from tslib import registry
+from tslib.utils import recipe
 import importlib
 import pkgutil  
 
@@ -10,8 +11,11 @@ import pkgutil
 # All models will be automatically detected and can be used by specifying their names.
 
 class Exp_Basic(object):
+    RECIPE = False  # the experiment trains with tslib.utils.recipe
+
     def __init__(self, args):
         self.args = args
+        recipe.check(args, self.RECIPE)
         registry.check(args.model, args.task_name)  # a clear refusal before anything is built
 
         
