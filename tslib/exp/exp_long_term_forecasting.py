@@ -2,9 +2,9 @@ from tslib.data_provider.data_factory import data_provider
 from tslib.exp.exp_basic import Exp_Basic
 from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, save_config
 from tslib.utils.metrics import metric
+from tslib.utils import recipe
 import torch
 import torch.nn as nn
-from torch import optim
 import os
 import time
 import warnings
@@ -16,6 +16,8 @@ warnings.filterwarnings('ignore')
 
 
 class Exp_Long_Term_Forecast(Exp_Basic):
+    RECIPE = True
+
     def __init__(self, args):
         super(Exp_Long_Term_Forecast, self).__init__(args)
 
@@ -31,8 +33,7 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         return data_set, data_loader
 
     def _select_optimizer(self):
-        model_optim = optim.Adam(self.model.parameters(), lr=self.args.learning_rate)
-        return model_optim
+        return recipe.optimizer(self.model, self.args)
 
     def _select_criterion(self):
         criterion = nn.MSELoss()
@@ -88,8 +89,11 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         train_steps = len(train_loader)
         early_stopping = EarlyStopping(patience=self.args.patience, verbose=True)
 
+        if self.args.init:
+            recipe.start(self.model, self.args.init)
         model_optim = self._select_optimizer()
         criterion = self._select_criterion()
+        rate = recipe.schedule(self.args, self.args.train_epochs * train_steps)
 
         if self.args.use_amp:
             scaler = torch.cuda.amp.GradScaler()
@@ -103,6 +107,9 @@ class Exp_Long_Term_Forecast(Exp_Basic):
             for i, (batch_x, batch_y, batch_x_mark, batch_y_mark) in enumerate(train_loader):
                 iter_count += 1
                 model_optim.zero_grad()
+                if rate:
+                    for group in model_optim.param_groups:
+                        group['lr'] = rate(epoch * train_steps + i)
                 batch_x = batch_x.float().to(self.device)
                 batch_y = batch_y.float().to(self.device)
                 batch_x_mark = batch_x_mark.float().to(self.device)
@@ -141,10 +148,15 @@ class Exp_Long_Term_Forecast(Exp_Basic):
 
                 if self.args.use_amp:
                     scaler.scale(loss).backward()
+                    if self.args.clip_grad:
+                        scaler.unscale_(model_optim)
+                        nn.utils.clip_grad_norm_(self.model.parameters(), self.args.clip_grad)
                     scaler.step(model_optim)
                     scaler.update()
                 else:
                     loss.backward()
+                    if self.args.clip_grad:
+                        nn.utils.clip_grad_norm_(self.model.parameters(), self.args.clip_grad)
                     model_optim.step()
 
             print("Epoch: {} cost time: {}".format(epoch + 1, time.time() - epoch_time))
@@ -159,7 +171,8 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                 print("Early stopping")
                 break
 
-            adjust_learning_rate(model_optim, epoch + 1, self.args)
+            if not rate:
+                adjust_learning_rate(model_optim, epoch + 1, self.args)
 
         best_model_path = path + '/' + 'checkpoint.pth'
         self.model.load_state_dict(torch.load(best_model_path, map_location=self.device))

@@ -51,10 +51,11 @@ def trained(root, monkeypatch, **flags):  # the stub after one run, and what its
     return exp.model, steps
 
 
-def test_without_a_flag_a_run_trains_as_upstream(csv_dir, monkeypatch):  # Adam, the rate halves after every epoch
-    model, steps = trained(csv_dir, monkeypatch, train_epochs=2)
-    assert [kind for kind, _, _ in steps] == [torch.optim.Adam] * 2 * BATCHES
-    assert [rate for _, rate, _ in steps] == [RATE] * BATCHES + [RATE / 2] * BATCHES
+def test_without_a_flag_a_run_trains_as_upstream(csv_dir, monkeypatch):
+    # upstream's type1 sets, after epoch n, the rate to learning_rate * 0.5 ** (n - 1): the third epoch is the first at half
+    model, steps = trained(csv_dir, monkeypatch, train_epochs=3)
+    assert [kind for kind, _, _ in steps] == [torch.optim.Adam] * 3 * BATCHES
+    assert [rate for _, rate, _ in steps] == [RATE] * 2 * BATCHES + [RATE / 2] * BATCHES
     assert torch.equal(model.matrix, torch.ones(2, 2)) and torch.equal(model.vector, torch.ones(2))
 
 

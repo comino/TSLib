@@ -17,6 +17,7 @@ nav = [
   { "Do research" = [
     { "Set up" = "research/index.md" },
     { "Reproduce a paper number" = "research/reproduce.md" },
+    { "Train with your own recipe" = "research/training.md" },
     { "What the numbers mean" = "research/protocol.md" },
     { "Add your model" = "research/own-model.md" },
     { "How the code is organised" = "research/code.md" },
