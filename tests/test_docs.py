@@ -362,3 +362,12 @@ def test_every_page_is_in_the_navigation_and_every_entry_is_a_page():
 def test_every_paper_line_belongs_to_a_model_file():
     files = [line.split(",")[0] for line in (ROOT / "tools" / "papers.csv").read_text().splitlines()[1:]]
     assert set(filter(None, files)) == set(MODELS) and len(files) == len(set(files))
+
+
+def test_the_pointwise_benchmark_is_described_as_what_it_times():
+    source = (ROOT / "benchmarks/pointwise_conv.py").read_text()
+    _, described, code = source.split('"""', 2)
+    entry = next(line for line in (ROOT / "CHANGELOG.md").read_text().splitlines() if "benchmarks/pointwise_conv.py" in line)
+    assert ".backward()" in code and "optim" not in code  # it times no optimizer step, so neither text may promise one
+    for text in described, entry:
+        assert "forward and backward pass" in text.lower() and "training step" not in text.lower().replace("-", " ")
