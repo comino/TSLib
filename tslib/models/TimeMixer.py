@@ -316,14 +316,15 @@ class Model(nn.Module):
         x_mark_sampling_list.append(x_mark_enc)
 
         for i in range(self.configs.down_sampling_layers):
-            x_enc_sampling = down_pool(x_enc_ori)
+            length = x_enc_ori.shape[-1] // self.configs.down_sampling_window  # as the layers are sized; a conv rounds up
+            x_enc_sampling = down_pool(x_enc_ori)[..., :length]
 
             x_enc_sampling_list.append(x_enc_sampling.permute(0, 2, 1))
             x_enc_ori = x_enc_sampling
 
             if x_mark_enc is not None:
-                x_mark_sampling_list.append(x_mark_enc_mark_ori[:, ::self.configs.down_sampling_window, :])
-                x_mark_enc_mark_ori = x_mark_enc_mark_ori[:, ::self.configs.down_sampling_window, :]
+                x_mark_enc_mark_ori = x_mark_enc_mark_ori[:, ::self.configs.down_sampling_window, :][:, :length]
+                x_mark_sampling_list.append(x_mark_enc_mark_ori)
 
         x_enc = x_enc_sampling_list
         x_mark_enc = x_mark_sampling_list if x_mark_enc is not None else None

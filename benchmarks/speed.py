@@ -24,6 +24,7 @@ from tslib import build_model, default_args, forecast, list_models, registry  # 
 from tslib.data_provider.data_factory import data_provider  # noqa: E402
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast  # noqa: E402
 from tslib.forecaster import REFUSED  # noqa: E402
+from tslib.utils.auxiliary import with_auxiliary  # noqa: E402
 
 SMALL = dict(d_model=64, d_ff=128)
 TOO_LARGE = {'TimesNet', 'MambaSimple'}  # at run.py's width: over a billion weights; over 12 GB of memory for a step
@@ -53,7 +54,7 @@ def step_times(name, steps, **width):
     def train():
         loss = torch.nn.functional.mse_loss(predict(), y)
         optimizer.zero_grad()
-        loss.backward()
+        with_auxiliary(model, loss).backward()
         optimizer.step()
 
     def median(call):

@@ -92,6 +92,7 @@ class Model(nn.Module):
 
     def filter(self, x):
         x, routing_loss = self.backbone(x, self._get_mask(x.device), self.alpha)
+        self.auxiliary.pop(x.device, None)
         if self.training:
             self.auxiliary[x.device] = 0.05 * routing_loss  # the authors' weight
         return x

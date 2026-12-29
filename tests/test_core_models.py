@@ -361,12 +361,16 @@ def test_fedformer_without_start_steps_draws_frequencies_its_decoder_has(seq_len
         assert drawn and max(drawn) <= pred_len // 2
 
 
-def test_fedformer_with_start_steps_keeps_its_modes():  # as the authors' code: half the window and the horizon, whatever label_len
+@pytest.mark.parametrize("settings", [dict(label_len=12), dict(label_len=0, pred_len=0, task_name="imputation")])
+def test_fedformer_elsewhere_keeps_its_modes(settings):
+    # As the authors' code: half the window and the horizon, whatever label_len. The other tasks pass label_len 0 and never use
+    # the decoder, but it is in their checkpoints and its draws come before the encoder's weights.
+    settings = {**SMALL, **settings}
     np.random.seed(0)
-    layer = build_model("FEDformer", **{**SMALL, "label_len": 12}).decoder.layers[0].self_attention.inner_correlation
+    layer = build_model("FEDformer", **settings).decoder.layers[0].self_attention.inner_correlation
     np.random.seed(0)
     np.random.shuffle(list(range(48)))  # the encoder draws first
-    order = list(range((48 + 24) // 2))
+    order = list(range((48 + settings["pred_len"]) // 2))
     np.random.shuffle(order)
     assert layer.index == sorted(order[:32])
 

@@ -75,7 +75,7 @@ for epoch in range(5):
         optimizer.step()
 ```
 
-TimeFilter has a part, its router, that learns from a loss of its own. In a loop for it, minimise both: `from tslib.utils.auxiliary import with_auxiliary` and `with_auxiliary(network, loss).backward()`. `run.py` and `Forecaster` do this.
+TimeFilter has a part, its router, that learns from a loss of its own. In a loop for it, minimise both: `from tslib.utils.auxiliary import with_auxiliary` and `with_auxiliary(network, loss).backward()`. Call it after each forecast in training: the model keeps the router's loss of the last one only. `run.py` and `Forecaster` do this.
 
 Give the model the last 96 steps you have. It returns the 24 steps after them.
 

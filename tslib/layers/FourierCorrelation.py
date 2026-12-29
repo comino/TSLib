@@ -2,6 +2,8 @@
 # author=maziqing
 # email=maziqing.mzq@alibaba-inc.com
 
+import logging
+
 import numpy as np
 import torch
 import torch.nn as nn
@@ -25,11 +27,15 @@ def get_frequency_modes(seq_len, modes=64, mode_select_method='random'):
 
 
 class SavedModes(nn.Module):
-    """Keeps the selected frequency modes in the state dict; a checkpoint from before loads with the model's own."""
+    """Keeps the selected frequencies in the state dict; a checkpoint from before loads with the model's own, and says so."""
 
     def _load_from_state_dict(self, state_dict, prefix, *args, **kwargs):
         for name, modes in self.named_buffers(recurse=False):
-            state_dict.setdefault(prefix + name, modes)
+            if prefix + name not in state_dict:  # logged: the experiments switch warnings off
+                logging.getLogger(__name__).warning(
+                    f'the checkpoint holds no {prefix + name}: it was written before they were saved. The frequencies of the trained '
+                    'model cannot be recovered; the ones chosen now are used, so forecasts may differ from that model\'s')
+                state_dict[prefix + name] = modes
         super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
 
 

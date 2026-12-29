@@ -30,6 +30,11 @@ class Model(nn.Module):
         self.mode_select = mode_select
         self.modes = modes
 
+        # the authors size the decoder's modes for half a window of start steps; a forecast without any reads the horizon alone
+        decoder_len = self.seq_len // 2 + self.pred_len
+        if 'forecast' in self.task_name and self.label_len == 0:
+            decoder_len = max(self.pred_len, 2)  # fewer than 2 steps have no mode
+
         # Decomp
         self.decomp = series_decomp(configs.moving_avg)
         self.enc_embedding = DataEmbedding(configs.enc_in, configs.d_model, configs.embed, configs.freq,
@@ -42,7 +47,7 @@ class Model(nn.Module):
             decoder_self_att = MultiWaveletTransform(ich=configs.d_model, L=1, base='legendre')
             decoder_cross_att = MultiWaveletCross(in_channels=configs.d_model,
                                                   out_channels=configs.d_model,
-                                                  seq_len_q=self.seq_len // 2 + self.pred_len,
+                                                  seq_len_q=decoder_len,
                                                   seq_len_kv=self.seq_len,
                                                   modes=self.modes,
                                                   ich=configs.d_model,
@@ -58,12 +63,12 @@ class Model(nn.Module):
             decoder_self_att = FourierBlock(in_channels=configs.d_model,
                                             out_channels=configs.d_model,
                                             n_heads=configs.n_heads,
-                                            seq_len=self.seq_len // 2 + self.pred_len,
+                                            seq_len=decoder_len,
                                             modes=self.modes,
                                             mode_select_method=self.mode_select)
             decoder_cross_att = FourierCrossAttention(in_channels=configs.d_model,
                                                       out_channels=configs.d_model,
-                                                      seq_len_q=self.seq_len // 2 + self.pred_len,
+                                                      seq_len_q=decoder_len,
                                                       seq_len_kv=self.seq_len,
                                                       modes=self.modes,
                                                       mode_select_method=self.mode_select,
