@@ -72,7 +72,7 @@ future = Forecaster("DLinear", pred_len=24).fit(frame).predict()                
 
 ### 大型时间序列模型
 
-用于零样本预测的预训练模型。它们会下载权重，并需要[安装](#安装)一节中列出的依赖包。☐ Toto 由上游列出，但其代码不在本仓库中。
+用于零样本预测的预训练模型。它们会下载权重，并需要[安装页面](./docs/use/index.md#models-that-need-one-more-package)中列出的依赖包。☐ Toto 由上游列出，但其代码不在本仓库中。
 
 | | 模型 | 论文 | 发表 | 代码 |
 |:-:|---|---|---|---|

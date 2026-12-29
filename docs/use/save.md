@@ -26,12 +26,23 @@ A [run of the command line](csv.md) writes its arguments and the scaling of its 
 model = tslib.load_model("checkpoints/<run name>")           # in eval mode
 mean, std = model.scaling["mean"], model.scaling["std"]      # per series, as the run scaled them
 
-window = ...                                                 # your last seq_len rows: [seq_len, series]
+window = torch.tensor(frame[series].to_numpy()[-model.args.seq_len:])    # your last seq_len rows: [seq_len, series]
 with torch.no_grad():
     future = tslib.forecast(model, ((window - mean) / std)[None])[0] * std + mean
 ```
 
-The series are in the order of the file, with the `--target` column last. A run with `--features MS` forecasts the target only: turn its forecast back with `mean[-1:]` and `std[-1:]`. DLinear and PatchTST read the values only. Most other models also read calendar features, as the run gave them. Without them the call still runs, and gives a different forecast than the run would:
+`frame` is your data as a DataFrame with the columns of the run's file. The series must come in the order the run read them. That is the order of the file, except that two kinds of run move the `--target` column to the end: `--data custom` and `--features MS`. The ETT datasets with `--features M` keep the file's order, whatever the `--target`:
+
+```text
+args = model.args
+series = [name for name in frame.columns if name != "date"]
+if args.features == "S":
+    series = [args.target]
+elif args.features == "MS" or args.data == "custom":
+    series = [name for name in series if name != args.target] + [args.target]
+```
+
+The mean and standard deviation are in double precision, as the run used them. `tslib.forecast` takes a window scaled with them; if you call the model itself, turn it into single precision first: `model(x.float(), ...)`. A run with `--features MS` forecasts the target only: turn its forecast back with `mean[-1:]` and `std[-1:]`. DLinear and PatchTST read the values only. Most other models also read calendar features, as the run gave them. Without them the call still runs, and gives a different forecast than the run would:
 
 ```text
 from tslib.utils.timefeatures import time_features
@@ -44,4 +55,4 @@ future = tslib.forecast(model, x, marks[:, :seq_len], marks[:, seq_len - label_l
 
 This is for a run with `--embed timeF`, the default. A run with `--embed fixed` or `learned` read whole numbers instead (month, day, weekday, hour, and for data by the minute the quarter of the hour), as `Dataset_Custom` in `tslib/data_provider/data_loader.py` builds them: with the features above it gives a wrong forecast or an error.
 
-A classification run stores the mean and standard deviation it standardised its series with in the same place. Scale a series with them first, then fill it with zeros up to `model.args.seq_len` and pass a mask with ones over its real steps. A run on EthanolConcentration standardised each scaled series over time as well.
+A classification run stores the mean and standard deviation it standardised its series with in the same place. Scale a series with them first and turn it into single precision with `.float()`, then fill it with zeros up to `model.args.seq_len` and pass a mask with ones over its real steps. A run on EthanolConcentration standardised each scaled series over time as well.

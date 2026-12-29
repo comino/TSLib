@@ -13,7 +13,7 @@ pip install -r requirements.txt
 python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 ```
 
-`requirements.txt` brings its own PyTorch: the packages of the pretrained models ask for 2.6 or newer and replace an older one installed first. If the last line prints `False` on a machine with a GPU, install the PyTorch build for your CUDA version from [pytorch.org](https://pytorch.org/get-started/locally/). The tests of this library run on PyTorch 2.5.1 on the CPU.
+`requirements.txt` needs Python 3.11, no older and no newer one: its pinned packages ask for it. It brings its own PyTorch: the packages of the pretrained models ask for 2.6 or newer and replace an older one installed first. If the last line prints `False` on a machine with a GPU, install the PyTorch build for your CUDA version from [pytorch.org](https://pytorch.org/get-started/locally/). The tests of this library run on PyTorch 2.5.1 on the CPU.
 
 `run.py` also runs on a machine without a GPU; it then uses the CPU.
 

@@ -1,3 +1,4 @@
+# For Python 3.11: scipy and jax ask for 3.11 or newer, timesfm for older than 3.12.
 einops==0.8.1
 local-attention==1.11.2
 reformer-pytorch==1.4.4

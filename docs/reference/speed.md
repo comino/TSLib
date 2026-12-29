@@ -41,6 +41,7 @@ A training step and a forecast for 32 windows of 96 steps and 7 series, 96 steps
 
 - **A smaller width is the largest lever.** Half of the models train 10 to 30 times faster at the small width, two gain more, the others less. The experiment scripts of the papers set their own widths, often small ones.
 - **Some models do not read `d_model`:** DLinear, FiLM, FreTS and SCINet keep their size.
+- **Not measured:** Reformer, WPMixer and Mamba, which need another package, and Koopa and TemporalFusionTransformer, which are built around the benchmark files. With its package installed, `--models Reformer` measures one of the first three (Mamba on a CUDA GPU only, which this benchmark does not use).
 - **Left out at the default width:** TimesNet (over a billion weights) and MambaSimple (over 12 GB of memory for a step). MambaSimple is slow at any width: it steps through the window in Python.
 - An epoch is this step times the number of batches: a file of 17,420 rows read as `--data custom` has 376 batches of 32.
 - A number is the median of five steps, or of as many as fit into ten seconds.
@@ -60,9 +61,9 @@ Linux starts processes by fork; macOS and Windows start them by spawn, where eac
 ## Measure your machine
 
 ```bash
-python benchmarks/speed.py                                        # every forecasting model, five to ten minutes
+python benchmarks/speed.py                                        # the 30 models of this page, five to ten minutes
 python benchmarks/speed.py --models DLinear PatchTST --threads 8  # two models
 python benchmarks/speed.py --models DLinear --start spawn         # loader processes as macOS and Windows start them
 ```
 
-It prints the tables of this page for your machine.
+It prints the tables of this page for your machine. The last column of the second one, the test of a run, draws plots: it needs the `plot` extra (matplotlib), and says so where it is missing.

@@ -10,7 +10,7 @@ import pytest
 import torch
 
 from tslib import default_args
-from tslib.data_provider import data_factory, data_loader
+from tslib.data_provider import data_factory
 from tslib.exp import exp_long_term_forecasting as packaged
 from tslib.models import TimesNet
 
@@ -19,20 +19,13 @@ CELLS = [(cell["cell_type"], "".join(cell["source"])) for cell in json.loads(NOT
 TEXT = "\n".join(source for _, source in CELLS)
 
 
-def is_python(source):
-    try:
-        return bool(ast.parse(source))
-    except SyntaxError:
-        return False
-
-
 @pytest.fixture(scope="module")
 def tutorial():
     """The names of the notebook. A cell with methods fills in the class that was announced with "..." before, else the experiment."""
-    names, announced = {**vars(packaged), **vars(data_loader)}, None  # what the cells do not import themselves
-    names["Exp"] = type("Exp", (packaged.Exp_Long_Term_Forecast,), {})
+    names, announced = {}, None
+    names["Exp"] = type("Exp", (packaged.Exp_Long_Term_Forecast,), {})  # builds the model; the rest is the notebook's
     for kind, source in CELLS:
-        if kind != "code" or not is_python(source):
+        if kind != "code" or source.startswith("%pip"):
             continue
         exec(source, names)
         for part in ast.parse(source).body:
@@ -109,8 +102,12 @@ def test_the_counts_the_tutorial_names_are_those_of_a_run(ett):
         assert int(re.search(rf"^{flag} (\d+)", TEXT, flags=re.M).group(1)) == len(data_factory.data_provider(args, flag)[0])
     steps, batches = (len(data_factory.data_provider(args, flag)[1]) for flag in ("train", "test"))
     assert int(re.search(r"Steps: (\d+)", TEXT).group(1)) == steps
-    assert int(re.search(r"test shape: \((\d+), \d+, \d+, \d+\)|in (\d+) batches", TEXT).group(1) or
-               re.search(r"in (\d+) batches", TEXT).group(1)) == batches
+    assert int(re.search(r"in (\d+) batches", TEXT).group(1)) == batches
+
+
+def test_the_tutorial_installs_from_files_that_are_there():  # it runs in its own folder
+    paths = re.findall(r"^%pip install .*?(\S+)$", TEXT, flags=re.M)
+    assert paths == ["../requirements.txt", ".."] and all((NOTEBOOK.parent / path).exists() for path in paths)
 
 
 def test_the_commands_of_the_tutorial_are_run_pys():

@@ -1,6 +1,6 @@
 """Where a run spends its time on this machine: one step of each model, loading, a whole run. Prints markdown tables.
 
-python benchmarks/speed.py                                     # every forecasting model: five to ten minutes
+python benchmarks/speed.py                                     # the models of docs/reference/speed.md: five to ten minutes
 python benchmarks/speed.py --models DLinear PatchTST --workers 0 2 10 --threads 4
 """
 import argparse
@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import warnings
+from importlib.util import find_spec
 from pathlib import Path
 
 import numpy as np
@@ -76,12 +77,13 @@ def run_times(workers, rows):
     args = default_args(model='DLinear', data='custom', root_path='./', data_path='data.csv', features='M', enc_in=7, dec_in=7,
                         c_out=7, train_epochs=1, num_workers=workers)
     loader, run = quiet(lambda: data_provider(args, 'train'))[1], quiet(lambda: Exp_Long_Term_Forecast(args))
-    return [seconds(lambda: [None for _ in loader]), seconds(lambda: run.train('speed')), seconds(lambda: run.test('speed'))]
+    times = [f"{seconds(call):.1f}" for call in (lambda: [None for _ in loader], lambda: run.train('speed'))]
+    return times + [f"{seconds(lambda: run.test('speed')):.1f}" if find_spec('matplotlib') else 'needs matplotlib']  # it plots
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--models', nargs='*', default=MODELS, help='default: every forecasting model that needs no extra package')
+    parser.add_argument('--models', nargs='*', default=MODELS, help='default: the forecasting models that need no extra package and no benchmark file')
     parser.add_argument('--workers', nargs='*', type=int, default=[0, 2, 10], help='numbers of loader processes to compare')
     parser.add_argument('--threads', type=int, default=torch.get_num_threads())
     parser.add_argument('--steps', type=int, default=5, help='steps per measurement; the median counts')
@@ -108,7 +110,7 @@ def main():
     frame.to_csv('data.csv', index=False)
     print(f'\n| Loader processes | One pass over the training data, s | DLinear: one epoch, s | DLinear: test, s |\n|---|---|---|---|')
     for workers in args.workers:
-        print(f"| {workers} | {' | '.join(f'{value:.1f}' for value in run_times(workers, args.rows))} |", flush=True)
+        print(f"| {workers} | {' | '.join(run_times(workers, args.rows))} |", flush=True)
 
 
 if __name__ == '__main__':

@@ -81,9 +81,9 @@ def test_the_model_of_the_own_model_page_runs_as_an_experiment_calls_it(tmp_path
 
 
 def commands(text):
-    """The arguments of every run.py call in the bash blocks of a page."""
-    lines = [line for block in re.findall(r"^```bash\n(.*?)^```", text, flags=re.M | re.S) for line in block.splitlines()]
-    return [shlex.split(re.split(r"run\.py|tslib\.cli", line, maxsplit=1)[1].rstrip("\\"), comments=True) for line in lines
+    """The arguments of every run.py call in the bash blocks of a page, with its continuation lines."""
+    lines = [line for block in re.findall(r"^```bash\n(.*?)^```", text, flags=re.M | re.S) for line in block.replace("\\\n", " ").splitlines()]
+    return [shlex.split(re.split(r"run\.py|tslib\.cli", line, maxsplit=1)[1], comments=True) for line in lines
             if "run.py" in line or "tslib.cli" in line]
 
 
@@ -133,7 +133,7 @@ def test_the_short_term_command_of_the_walkthrough_trains_and_forecasts_m4(tmp_p
     done = subprocess.run([sys.executable, str(ROOT / "run.py"), *words, "--num_workers", "0"], cwd=tmp_path, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-2000:]
     written = pd.read_csv(next(tmp_path.glob("m4_results/*/*_forecast.csv")))  # where the page's table says
-    assert written.shape == (20, horizon + 1)
+    assert written.shape == (20, horizon)
 
 
 def csv_run(tmp_path, target=None):  # the page's command on a file like its example, with the fewest rows it names
@@ -198,11 +198,8 @@ def test_a_window_built_as_the_save_page_says_is_what_the_run_read(tmp_path, mon
     count = 1 if features == "S" else 7
     frame, model, window = trained_on_ett(tmp_path, monkeypatch, data=data, features=features, target=target, enc_in=count, dec_in=count,
                                           c_out=count)
-    page = (DOCS / "use" / "save.md").read_text()
-    rule = next((block for block in blocks(DOCS / "use" / "save.md", "text") if "series = " in block),
-                "series = [name for name in frame.columns if name not in ('date', model.args.target) and features != 'S'] + [model.args.target]")
-    names = {"frame": frame, "model": model, "features": features}
-    exec(rule, names)
+    names = {"frame": frame, "model": model}
+    exec(next(block for block in blocks(DOCS / "use" / "save.md", "text") if "series = " in block), names)
     first = 12 * 30 * 24 + 4 * 30 * 24 if data == "ETTh1" else len(frame) - int(len(frame) * 0.2)
     ours = torch.tensor(frame[names["series"]].to_numpy()[first - 48:first], dtype=torch.float32)
     np.testing.assert_allclose((ours - model.scaling["mean"]) / model.scaling["std"], window, atol=1e-4)
