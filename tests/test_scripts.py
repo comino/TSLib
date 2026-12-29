@@ -5,12 +5,16 @@ import re
 import subprocess
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import pytest
 import torch
 
-from tslib import build_model, forecast, registry
+from tslib import registry
 from tslib.cli import build_parser
 from tslib.data_provider.data_factory import data_dict
+from tslib.data_provider.data_loader import Dataset_Custom
+from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 PARSER = build_parser()
@@ -82,15 +86,23 @@ def test_scripts_size_a_model_for_the_series_of_its_dataset(commands):
     assert checked > 1500 and not wrong
 
 
-def test_the_wpmixer_scripts_forecast_every_series_of_their_dataset(commands):
-    runs = [args for script, args in parsed(commands) if script.endswith("_script/WPMixer.sh")]
-    assert len(runs) == 12  # electricity, traffic and weather with four horizons each
+@pytest.mark.parametrize("folder, name, file", [("ECL", "ECL", "electricity.csv"), ("Traffic", "traffic", "traffic.csv"), ("Weather", "weather", "weather.csv")])
+def test_the_wpmixer_scripts_score_every_series_of_their_dataset(commands, tmp_path, monkeypatch, folder, name, file):
+    runs = [args for script, args in parsed(commands) if script == f"long_term_forecast/{folder}_script/WPMixer.sh"]
+    assert sorted(args.pred_len for args in runs) == [96, 192, 336, 720]
+    assert {args.model_id for args in runs} == {f"{name}_wpmixer"}  # the folder of a run names the dataset only here: --data is custom for all
+    series, rows = SERIES[file], 3600  # a fifth of them is the longest horizon
+    frame = pd.DataFrame(np.random.default_rng(0).integers(0, 100, (rows, series)), columns=[*map(str, range(series - 1)), "OT"])
+    frame.insert(0, "date", pd.date_range("2024-01-01", periods=rows, freq="h"))
+    frame.to_csv(tmp_path / file, index=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(Dataset_Custom, "__len__", lambda self: 1)  # one window is enough
     for args in runs:
-        given = {name: getattr(args, name) for name in ("seq_len", "pred_len", "label_len", "enc_in", "dec_in", "c_out", "d_model", "patch_len")}
-        window = torch.randn(1, args.seq_len, SERIES[args.data_path])
-        with torch.no_grad():
-            assert forecast(build_model("WPMixer", **given).eval(), window).shape == (1, args.pred_len, window.shape[-1])
-    assert len({args.model_id for args in runs}) == 3  # a run's folder names the dataset only here: --data is custom for all
+        assert (args.data_path, args.data, args.model, args.features) == (file, "custom", "WPMixer", "M")
+        args.root_path, args.use_gpu, args.device = "./", False, torch.device("cpu")  # the rest is the script's
+        Exp_Long_Term_Forecast(args).test("run")
+        scored = np.load("results/run/pred.npy")
+        assert scored.shape == (1, args.pred_len, series) == np.load("results/run/true.npy").shape and np.isfinite(scored).all()
 
 
 def test_scripts_that_call_other_scripts_find_them():

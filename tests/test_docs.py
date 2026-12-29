@@ -97,12 +97,17 @@ def test_the_commands_of_the_pages_are_run_pys():
         assert args.data in data_dict, words
 
 
-@pytest.mark.parametrize("flag", ["--warmup_steps", "--clip_grad", "--data", "--model_id"])  # on the lines 5, 6, 2 and 1 of the call
-def test_a_typo_in_a_command_of_a_page_is_seen_on_every_line_of_it(flag):
-    text = (DOCS / "research" / "training.md").read_text()
-    command = next(block for block in blocks(DOCS / "research" / "training.md", "bash") if flag in block)
-    assert not any(map(problem, commands(text)))
-    assert any(map(problem, commands(text.replace(command, command.replace(f"{flag} ", f"{flag}z ")))))
+@pytest.mark.parametrize("program", ["python -u run.py", "python -m tslib.cli"])
+def test_a_typo_in_a_command_of_a_page_is_seen_on_every_line_of_it(program):
+    words = commands((DOCS / "research" / "training.md").read_text())[0]
+    lines = re.split(r" (?=--)", " ".join([program, *words]))  # an option per line
+    assert len(lines) > 15
+    page = lambda lines: "```bash\n" + " \\\n  ".join(lines) + "\n```\n"
+    assert commands(page(lines)) == [words] and problem(words) is None
+    for number, line in enumerate(lines[1:], 1):
+        flag = line.split()[0]
+        typo = commands(page([*lines[:number], line.replace(flag, flag + "z"), *lines[number + 1:]]))
+        assert flag in (problem(typo[0]) or ""), flag
 
 
 def test_the_flags_named_in_the_text_of_the_pages_exist():
@@ -121,18 +126,28 @@ def test_the_walkthrough_of_every_task_runs_the_five_experiments():
 def test_the_short_term_command_of_the_walkthrough_trains_and_forecasts_m4(tmp_path):
     page = (DOCS / "research" / "reproduce.md").read_text()
     words = commands(page)[1]
-    assert PARSER.parse_args(words).data == "m4"
-    pattern, folder = PARSER.parse_args(words).seasonal_patterns, tmp_path / "dataset" / "m4"
+    args = PARSER.parse_args(words)
+    assert (args.data, args.seasonal_patterns, args.num_workers) == ("m4", "Hourly", 2)
+    folder, rng, horizon = tmp_path / "dataset" / "m4", np.random.default_rng(0), 48  # TimesNet, table 3: two days of hours
     folder.mkdir(parents=True)  # the three files of the dataset, with 20 series
-    rng, horizon = np.random.default_rng(0), M4Meta.horizons_map[pattern]
-    pd.DataFrame({"M4id": [f"X{n}" for n in range(20)], "SP": pattern, "Frequency": 1, "Horizon": horizon}).to_csv(folder / "M4-info.csv")
+    info = {"M4id": [f"H{n}" for n in range(20)], "SP": "Hourly", "Frequency": 24, "Horizon": horizon}
+    pd.DataFrame(info).to_csv(folder / "M4-info.csv")
     for name, length in (("training.npz", 20 * horizon), ("test.npz", horizon)):
         with open(folder / name, "wb") as file:
             np.save(file, 100 + rng.normal(size=(20, length)))
-    done = subprocess.run([sys.executable, str(ROOT / "run.py"), *words, "--num_workers", "0"], cwd=tmp_path, capture_output=True, text=True)
+    output = "m4_results/TimesNet/Hourly_forecast.csv"
+    earlier = tmp_path / output
+    earlier.parent.mkdir(parents=True)
+    earlier.write_text("the forecasts of a run before")
+    heading = page.index("# 2. Short-term")
+    assert output in page[page.index("## One epoch"):heading]  # the page warns before the command overwrites it
+    keep = re.search(r"`(mv m4_results/TimesNet \S+)`", page).group(1)
+    subprocess.run(shlex.split(keep), cwd=tmp_path, check=True)
+    done = subprocess.run([sys.executable, str(ROOT / "run.py"), *words], cwd=tmp_path, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-2000:]
-    written = pd.read_csv(next(tmp_path.glob("m4_results/*/*_forecast.csv")))  # where the page's table says
-    assert written.shape == (20, horizon)
+    written = pd.read_csv(tmp_path / output)
+    assert written.shape == (20, horizon) and np.isfinite(written.to_numpy()).all()
+    assert (tmp_path / keep.split()[-1] / "Hourly_forecast.csv").read_text() == "the forecasts of a run before"
 
 
 def csv_run(tmp_path, target=None):  # the page's command on a file like its example, with the fewest rows it names
@@ -175,33 +190,49 @@ def test_the_csv_page_says_how_the_data_is_scaled_and_ordered(tmp_path):
     np.testing.assert_allclose(true[0, :, -1], (test[:24] - train.mean()) / train.std(), atol=1e-4)
 
 
-def trained_on_ett(tmp_path, monkeypatch, **given):
-    """The file's frame, load_model of a run on it, and the first window of the run's test split."""
+FILES = {"ETTh1": ("ETTh1.csv", "h", 14400, 11520), "ETTm1": ("ETTm1.csv", "15min", 57600, 46080), "custom": ("my.csv", "h", 2000, 1600)}
+#        rows of the file, and the first the run's test forecast: ETT is cut after 12 and 4 months, any other file before its newest fifth
+
+
+@pytest.mark.parametrize("data", FILES)
+@pytest.mark.parametrize("features", ["M", "MS", "S"])
+def test_the_recipe_of_the_save_page_repeats_the_forecast_of_the_run(tmp_path, monkeypatch, data, features):
     monkeypatch.chdir(tmp_path)
-    rows = 14400  # the ETT loaders cut at fixed rows: 12, 4 and 4 months
+    name, freq, rows, first = FILES[data]
     columns = ["HUFL", "HULL", "MUFL", "MULL", "LUFL", "LULL", "OT"]
-    frame = pd.DataFrame(np.random.default_rng(0).normal(size=(rows, 7)) + 10 * np.arange(7), columns=columns)  # each at its own level
-    frame.insert(0, "date", pd.date_range("2016-07-01", periods=rows, freq="h"))
-    frame.to_csv("ETTh1.csv", index=False)
-    args = default_args(model="DLinear", root_path="./", data_path="ETTh1.csv", seq_len=48, label_len=24, pred_len=24, train_epochs=1,
-                        batch_size=512, **given)
+    levels = 10.0 ** np.arange(7)  # each series at its own level and with its own spread
+    frame = pd.DataFrame((np.random.default_rng(0).normal(size=(rows, 7)) + 5) * levels, columns=columns)
+    frame.insert(0, "date", pd.date_range("2016-07-01", periods=rows, freq=freq))
+    frame.to_csv(name, index=False)
+    count = 1 if features == "S" else 7
+    args = default_args(model="iTransformer", data=data, root_path="./", data_path=name, features=features, target="MUFL", seq_len=48, label_len=24,
+                        pred_len=24, enc_in=count, dec_in=count, c_out=count, train_epochs=1, batch_size=1024, d_model=8, d_ff=8, n_heads=1,
+                        e_layers=1, freq="h")
     run = Exp_Long_Term_Forecast(args)
     run.train("run")
-    return frame, load_model("checkpoints/run"), run._get_data("test")[0][0][0]
+    run.test("run")
+    saved = np.load("results/run/pred.npy")[0]  # of the first window, in scaled units
+    frame.iloc[:first].to_csv("newest.csv", index=False)  # the data until the first forecast of the test
+    recipe = "\n".join(blocks(DOCS / "use" / "save.md", "text"))
+    names = {}
+    exec(recipe.replace("<run name>", "run").replace("my_data.csv", "newest.csv"), names)
+    shown = columns if features == "M" else ["MUFL"]  # custom data moves the target to the end
+    if data == "custom" and features == "M":
+        shown = [column for column in columns if column != "MUFL"] + ["MUFL"]
+    train = frame[shown].to_numpy()[:int(rows * 0.7) if data == "custom" else first * 3 // 4]
+    assert names["future"].shape == (24, len(shown)) and list(names["series"][-len(shown):]) == shown
+    expected = saved.astype(float) * train.std(0) + train.mean(0)
+    np.testing.assert_allclose((names["future"].numpy() - expected) / train.std(0), 0, atol=1e-5)
 
 
-@pytest.mark.parametrize("data", ["ETTh1", "custom"])
-@pytest.mark.parametrize("features", ["M", "MS", "S"])
-@pytest.mark.parametrize("target", ["HUFL", "OT"])
-def test_a_window_built_as_the_save_page_says_is_what_the_run_read(tmp_path, monkeypatch, data, features, target):
-    count = 1 if features == "S" else 7
-    frame, model, window = trained_on_ett(tmp_path, monkeypatch, data=data, features=features, target=target, enc_in=count, dec_in=count,
-                                          c_out=count)
-    names = {"frame": frame, "model": model}
-    exec(next(block for block in blocks(DOCS / "use" / "save.md", "text") if "series = " in block), names)
-    first = 12 * 30 * 24 + 4 * 30 * 24 if data == "ETTh1" else len(frame) - int(len(frame) * 0.2)
-    ours = torch.tensor(frame[names["series"]].to_numpy()[first - 48:first], dtype=torch.float32)
-    np.testing.assert_allclose((ours - model.scaling["mean"]) / model.scaling["std"], window, atol=1e-4)
+def test_the_save_page_names_what_an_apple_gpu_and_a_model_with_known_inputs_need():
+    page = (DOCS / "use" / "save.md").read_text()
+    sentence = next(line for line in page.splitlines() if "Apple GPU" in line)
+    assert "single precision" in sentence and "on the CPU" in sentence
+    model = build_model("TemporalFusionTransformer", data="ETTh1", seq_len=48, label_len=24, pred_len=24, enc_in=7, d_model=8).eval()
+    with pytest.raises(TypeError):
+        forecast(model, torch.randn(1, 48, 7))
+    assert "TemporalFusionTransformer" in next(line for line in page.splitlines() if "Without them" in line)
 
 
 CALLS = {  # the calls of the pages "Your first forecast" and "Other tasks"
@@ -246,6 +277,18 @@ def test_the_install_page_names_the_extras_and_the_python_of_the_package():
 
 def slug(heading):  # as GitHub makes an anchor of a heading
     return re.sub(r"[^\w\- ]", "", re.sub(r"\[([^]]*)\]\([^)]*\)", r"\1", heading).strip().lower()).replace(" ", "-")
+
+
+def test_the_readmes_send_the_pretrained_models_to_their_packages():
+    import tomllib
+    extras = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["optional-dependencies"]
+    for page, words in {"README.md": "Pretrained models for zero-shot", "README_zh.md": "零样本预测的预训练模型"}.items():
+        paragraph = next(line for line in (ROOT / page).read_text().splitlines() if words in line)
+        (path, anchor), = re.findall(r"\]\(\./(docs/\S+?)#(\S+)\)", paragraph)
+        sections = re.split(r"^#+ ", (ROOT / path).read_text(), flags=re.M)
+        section = next(part for part in sections if slug(part.splitlines()[0]) == anchor)
+        row = next(line for line in section.splitlines() if "the pretrained models" in line)
+        assert {"chronos", "tirex", "timesfm", "transformers"} <= set(re.findall(r"`(\w+)`", row)) & set(extras), page
 
 
 @pytest.mark.parametrize("page", ["README.md", "README_zh.md", "CONTRIBUTING.md"])
