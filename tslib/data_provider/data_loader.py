@@ -11,7 +11,7 @@ from tslib.data_provider.m4 import M4Dataset, M4Meta
 from tslib.data_provider.uea import subsample, interpolate_missing, Normalizer
 from tslib.utils.lazy import lazy
 import warnings
-from tslib.utils.augmentation import run_augmentation_single
+from tslib.utils.augmentation import CLASS_FLAGS, GUIDED_FLAGS, TIME_FLAGS, VALUE_FLAGS, item_rng, only, run_augmentation_single
 
 load_from_tsfile_to_dataframe = lazy('sktime.datasets', 'load_from_tsfile_to_dataframe')
 load_dataset = lazy('datasets', 'load_dataset')
@@ -20,7 +20,73 @@ warnings.filterwarnings('ignore')
 
 HUGGINGFACE_REPO = "thuml/Time-Series-Library"
 
-class Dataset_ETT_hour(Dataset):
+def local_files(root_path, names):
+    """The paths of a data set's files, None if the folder has none of them (then the hub has); a part of them is an error."""
+    paths = [os.path.join(root_path, name) for name in names]
+    missing = [path for path in paths if not os.path.exists(path)]
+    if missing and len(missing) < len(paths):
+        raise FileNotFoundError(f'{", ".join(missing)} is missing next to the other files of the data set: add it, or '
+                                'pass a --root_path without any of them to download the whole set')
+    return None if missing else paths
+
+
+class WindowDataset(Dataset):
+    """The windows of one split of a table; the subclasses read the table."""
+    epoch = 0
+
+    def history(self):
+        """Rows before a split that its first window reads. Imputation scores its whole input, so it reads none."""
+        return 0 if getattr(self.args, 'task_name', None) == 'imputation' else self.seq_len
+
+    def set_windows(self, data, data_stamp):
+        # imputation has no horizon, so its scored windows reach the end of the split; its training windows stay upstream's
+        self.horizon = 0 if self.history() == 0 and self.set_type != 0 else self.pred_len
+        if len(data) < self.seq_len + self.horizon:
+            raise ValueError(f'the {["train", "val", "test"][self.set_type]} split has {len(data)} rows for its windows, one needs '
+                             f'{self.seq_len + self.horizon}: pass a smaller --seq_len or --pred_len, or a longer table')
+        self.data_x = self.data_y = data
+        self.data_stamp = data_stamp
+        self.augment_windows = False
+        if self.set_type == 0 and self.args.augmentation_ratio > 0:
+            for flag in CLASS_FLAGS:
+                if getattr(self.args, flag):
+                    raise ValueError(f'--{flag} needs the classes of a classification data set, a table has none; '
+                                     '--dtwwarp and --shapedtwwarp work without')
+            self.data_x = run_augmentation_single(data, None, only(self.args, VALUE_FLAGS), np.random.RandomState(self.args.seed))[0]
+            # over the whole table, moved values would carry a window's targets into its input
+            self.augment_windows = any(getattr(self.args, flag) for flag in TIME_FLAGS)
+
+    def augmented(self, window, index):
+        """The window, its values moved in time; the guided warps follow a random earlier one, which ends before the first target."""
+        rng = item_rng(self.args, self.epoch, index)
+        earlier = rng.choice(index, min(index, 1))
+        partners = np.array([self.data_x[i:i + self.seq_len] for i in earlier]).reshape(-1, *window.shape)
+        labels = np.zeros(1 + len(partners))
+        return run_augmentation_single(window[np.newaxis], labels[:1], only(self.args, TIME_FLAGS), rng, (partners, labels[1:]))[0][0]
+
+    def __getitem__(self, index):
+        s_begin = index
+        s_end = s_begin + self.seq_len
+        r_begin = s_end - self.label_len
+        r_end = r_begin + self.label_len + self.horizon
+
+        seq_x = self.data_x[s_begin:s_end]
+        if self.augment_windows:
+            seq_x = self.augmented(seq_x, index)
+        seq_y = self.data_y[r_begin:r_end]
+        seq_x_mark = self.data_stamp[s_begin:s_end]
+        seq_y_mark = self.data_stamp[r_begin:r_end]
+
+        return seq_x, seq_y, seq_x_mark, seq_y_mark
+
+    def __len__(self):
+        return len(self.data_x) - self.seq_len - self.horizon + 1
+
+    def inverse_transform(self, data):
+        return self.scaler.inverse_transform(data)
+
+
+class Dataset_ETT_hour(WindowDataset):
     def __init__(self, args, root_path, flag='train', size=None,
                  features='S', data_path='ETTh1.csv',
                  target='OT', scale=True, timeenc=0, freq='h', seasonal_patterns=None):
@@ -62,7 +128,8 @@ class Dataset_ETT_hour(Dataset):
             ds = load_dataset(HUGGINGFACE_REPO, name=cfg_name)
             df_raw = ds["train"].to_pandas()
             
-        border1s = [0, 12 * 30 * 24 - self.seq_len, 12 * 30 * 24 + 4 * 30 * 24 - self.seq_len]
+        history = self.history()
+        border1s = [0, 12 * 30 * 24 - history, 12 * 30 * 24 + 4 * 30 * 24 - history]
         border2s = [12 * 30 * 24, 12 * 30 * 24 + 4 * 30 * 24, 12 * 30 * 24 + 8 * 30 * 24]
         border1 = border1s[self.set_type]
         border2 = border2s[self.set_type]
@@ -94,36 +161,10 @@ class Dataset_ETT_hour(Dataset):
             data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0) 
 
-        self.data_x = data[border1:border2]
-        self.data_y = data[border1:border2]
-
-        if self.set_type == 0 and self.args.augmentation_ratio > 0:
-            np.random.seed(self.args.seed)  # one draw per training set
-            self.data_x, self.data_y, augmentation_tags = run_augmentation_single(self.data_x, self.data_y, self.args)
-
-        self.data_stamp = data_stamp
-
-    def __getitem__(self, index):
-        s_begin = index
-        s_end = s_begin + self.seq_len
-        r_begin = s_end - self.label_len
-        r_end = r_begin + self.label_len + self.pred_len
-
-        seq_x = self.data_x[s_begin:s_end]
-        seq_y = self.data_y[r_begin:r_end]
-        seq_x_mark = self.data_stamp[s_begin:s_end]
-        seq_y_mark = self.data_stamp[r_begin:r_end]
-
-        return seq_x, seq_y, seq_x_mark, seq_y_mark
-
-    def __len__(self):
-        return len(self.data_x) - self.seq_len - self.pred_len + 1
-
-    def inverse_transform(self, data):
-        return self.scaler.inverse_transform(data)
+        self.set_windows(data[border1:border2], data_stamp)
 
 
-class Dataset_ETT_minute(Dataset):
+class Dataset_ETT_minute(WindowDataset):
     def __init__(self, args, root_path, flag='train', size=None,
                  features='S', data_path='ETTm1.csv',
                  target='OT', scale=True, timeenc=0, freq='t', seasonal_patterns=None):
@@ -165,7 +206,8 @@ class Dataset_ETT_minute(Dataset):
             ds = load_dataset(HUGGINGFACE_REPO, name=cfg_name)
             df_raw = ds["train"].to_pandas()
 
-        border1s = [0, 12 * 30 * 24 * 4 - self.seq_len, 12 * 30 * 24 * 4 + 4 * 30 * 24 * 4 - self.seq_len]
+        history = self.history()
+        border1s = [0, 12 * 30 * 24 * 4 - history, 12 * 30 * 24 * 4 + 4 * 30 * 24 * 4 - history]
         border2s = [12 * 30 * 24 * 4, 12 * 30 * 24 * 4 + 4 * 30 * 24 * 4, 12 * 30 * 24 * 4 + 8 * 30 * 24 * 4]
         border1 = border1s[self.set_type]
         border2 = border2s[self.set_type]
@@ -199,36 +241,10 @@ class Dataset_ETT_minute(Dataset):
             data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0)
 
-        self.data_x = data[border1:border2]
-        self.data_y = data[border1:border2]
-
-        if self.set_type == 0 and self.args.augmentation_ratio > 0:
-            np.random.seed(self.args.seed)  # one draw per training set
-            self.data_x, self.data_y, augmentation_tags = run_augmentation_single(self.data_x, self.data_y, self.args)
-
-        self.data_stamp = data_stamp
-
-    def __getitem__(self, index):
-        s_begin = index
-        s_end = s_begin + self.seq_len
-        r_begin = s_end - self.label_len
-        r_end = r_begin + self.label_len + self.pred_len
-
-        seq_x = self.data_x[s_begin:s_end]
-        seq_y = self.data_y[r_begin:r_end]
-        seq_x_mark = self.data_stamp[s_begin:s_end]
-        seq_y_mark = self.data_stamp[r_begin:r_end]
-
-        return seq_x, seq_y, seq_x_mark, seq_y_mark
-
-    def __len__(self):
-        return len(self.data_x) - self.seq_len - self.pred_len + 1
-
-    def inverse_transform(self, data):
-        return self.scaler.inverse_transform(data)
+        self.set_windows(data[border1:border2], data_stamp)
 
 
-class Dataset_Custom(Dataset):
+class Dataset_Custom(WindowDataset):
     def __init__(self, args, root_path, flag='train', size=None,
                  features='S', data_path='ETTh1.csv',
                  target='OT', scale=True, timeenc=0, freq='h', seasonal_patterns=None):
@@ -280,7 +296,8 @@ class Dataset_Custom(Dataset):
         num_train = int(len(df_raw) * 0.7)
         num_test = int(len(df_raw) * 0.2)
         num_vali = len(df_raw) - num_train - num_test
-        border1s = [0, num_train - self.seq_len, len(df_raw) - num_test - self.seq_len]
+        history = self.history()
+        border1s = [0, num_train - history, len(df_raw) - num_test - history]
         border2s = [num_train, num_train + num_vali, len(df_raw)]
         border1 = border1s[self.set_type]
         border2 = border2s[self.set_type]
@@ -312,33 +329,7 @@ class Dataset_Custom(Dataset):
             data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0)
 
-        self.data_x = data[border1:border2]
-        self.data_y = data[border1:border2]
-
-        if self.set_type == 0 and self.args.augmentation_ratio > 0:
-            np.random.seed(self.args.seed)  # one draw per training set
-            self.data_x, self.data_y, augmentation_tags = run_augmentation_single(self.data_x, self.data_y, self.args)
-
-        self.data_stamp = data_stamp
-
-    def __getitem__(self, index):
-        s_begin = index
-        s_end = s_begin + self.seq_len
-        r_begin = s_end - self.label_len
-        r_end = r_begin + self.label_len + self.pred_len
-
-        seq_x = self.data_x[s_begin:s_end]
-        seq_y = self.data_y[r_begin:r_end]
-        seq_x_mark = self.data_stamp[s_begin:s_end]
-        seq_y_mark = self.data_stamp[r_begin:r_end]
-
-        return seq_x, seq_y, seq_x_mark, seq_y_mark
-
-    def __len__(self):
-        return len(self.data_x) - self.seq_len - self.pred_len + 1
-
-    def inverse_transform(self, data):
-        return self.scaler.inverse_transform(data)
+        self.set_windows(data[border1:border2], data_stamp)
 
 
 class Dataset_M4(Dataset):
@@ -425,14 +416,10 @@ class PSMSegLoader(Dataset):
         self.step = step
         self.win_size = win_size
         self.scaler = StandardScaler()
-        train_path = os.path.join(root_path, "train.csv")
-        test_path = os.path.join(root_path, "test.csv")
-        label_path = os.path.join(root_path, "test_label.csv")
+        files = local_files(root_path, ["train.csv", "test.csv", "test_label.csv"])
 
-        if all(os.path.exists(p) for p in [train_path, test_path, label_path]):
-            train_df      = pd.read_csv(train_path)
-            test_df       = pd.read_csv(test_path)
-            test_label_df = pd.read_csv(label_path)
+        if files:
+            train_df, test_df, test_label_df = map(pd.read_csv, files)
         else:
             ds_data  = load_dataset(HUGGINGFACE_REPO, name="PSM-data")
             ds_label = load_dataset(HUGGINGFACE_REPO, name="PSM-label")
@@ -488,22 +475,10 @@ class MSLSegLoader(Dataset):
         self.win_size = win_size
         self.scaler = StandardScaler()
         
-        train_path = os.path.join(root_path, "MSL_train.npy")
-        test_path  = os.path.join(root_path, "MSL_test.npy")
-        label_path = os.path.join(root_path, "MSL_test_label.npy")
-
-        if all(os.path.exists(p) for p in [train_path, test_path, label_path]):
-            train_data = np.load(train_path)
-            test_data  = np.load(test_path)
-            test_label = np.load(label_path)
-        else:
-            train_path = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="MSL/MSL_train.npy",repo_type="dataset")
-            test_path  = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="MSL/MSL_test.npy",repo_type="dataset")
-            label_path = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="MSL/MSL_test_label.npy",repo_type="dataset")
-
-            train_data  = np.load(train_path)
-            test_data   = np.load(test_path)
-            test_label  = np.load(label_path)
+        names = ["MSL_train.npy", "MSL_test.npy", "MSL_test_label.npy"]
+        files = local_files(root_path, names) or [
+            hf_hub_download(repo_id=HUGGINGFACE_REPO, filename=f"MSL/{name}", repo_type="dataset") for name in names]
+        train_data, test_data, test_label = map(np.load, files)
 
         self.scaler.fit(train_data)
         train_data = self.scaler.transform(train_data)
@@ -551,22 +526,10 @@ class SMAPSegLoader(Dataset):
         self.win_size = win_size
         self.scaler = StandardScaler()
         
-        train_path = os.path.join(root_path, "SMAP_train.npy")
-        test_path  = os.path.join(root_path, "SMAP_test.npy")
-        label_path = os.path.join(root_path, "SMAP_test_label.npy")
-
-        if all(os.path.exists(p) for p in [train_path, test_path, label_path]):
-            train_data = np.load(train_path)
-            test_data  = np.load(test_path)
-            test_label = np.load(label_path)
-        else:
-            train_path = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="SMAP/SMAP_train.npy",repo_type="dataset")
-            test_path  = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="SMAP/SMAP_test.npy",repo_type="dataset")
-            label_path = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="SMAP/SMAP_test_label.npy",repo_type="dataset")
-
-            train_data  = np.load(train_path)
-            test_data   = np.load(test_path)
-            test_label = np.load(label_path)
+        names = ["SMAP_train.npy", "SMAP_test.npy", "SMAP_test_label.npy"]
+        files = local_files(root_path, names) or [
+            hf_hub_download(repo_id=HUGGINGFACE_REPO, filename=f"SMAP/{name}", repo_type="dataset") for name in names]
+        train_data, test_data, test_label = map(np.load, files)
 
         # 标准化
         self.scaler.fit(train_data)
@@ -616,22 +579,10 @@ class SMDSegLoader(Dataset):
         self.win_size = win_size
         self.scaler = StandardScaler()
         
-        train_path = os.path.join(root_path, "SMD_train.npy")
-        test_path  = os.path.join(root_path, "SMD_test.npy")
-        label_path = os.path.join(root_path, "SMD_test_label.npy")
-
-        if all(os.path.exists(p) for p in [train_path, test_path, label_path]):
-            train_data = np.load(train_path)
-            test_data  = np.load(test_path)
-            test_label = np.load(label_path)
-        else:
-            train_path = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="SMD/SMD_train.npy",repo_type="dataset")
-            test_path  = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="SMD/SMD_test.npy",repo_type="dataset")
-            label_path = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="SMD/SMD_test_label.npy",repo_type="dataset")
-
-            train_data  = np.load(train_path)
-            test_data   = np.load(test_path)
-            test_label = np.load(label_path)
+        names = ["SMD_train.npy", "SMD_test.npy", "SMD_test_label.npy"]
+        files = local_files(root_path, names) or [
+            hf_hub_download(repo_id=HUGGINGFACE_REPO, filename=f"SMD/{name}", repo_type="dataset") for name in names]
+        train_data, test_data, test_label = map(np.load, files)
             
         self.scaler.fit(train_data)
         train_data = self.scaler.transform(train_data)
@@ -676,11 +627,9 @@ class SWATSegLoader(Dataset):
         self.win_size = win_size
         self.scaler = StandardScaler()
 
-        train2_path = os.path.join(root_path, "swat_train2.csv")
-        test_path   = os.path.join(root_path, "swat2.csv")
-        if all(os.path.exists(p) for p in [train2_path, test_path]):
-            train_data = pd.read_csv(train2_path)
-            test_data   = pd.read_csv(test_path)
+        files = local_files(root_path, ["swat_train2.csv", "swat2.csv"])
+        if files:
+            train_data, test_data = map(pd.read_csv, files)
         else:
             ds = load_dataset(HUGGINGFACE_REPO, name="SWaT")
             train_data = ds["train"].to_pandas()
@@ -746,6 +695,8 @@ class UEAloader(Dataset):
             (Moreover, script argument overrides this attribute)
     """
 
+    epoch = 0
+
     def __init__(self, args, root_path, file_list=None, limit_size=None, flag=None,
                  normalizer=None, class_names=None):
         self.args = args
@@ -773,12 +724,24 @@ class UEAloader(Dataset):
         print(len(self.all_IDs))
 
     def _resolve_ts_path(self, root_path, dataset_name, flag):
+        """The split's file in root_path, whatever the run is called; the hub's file if the folder has no such files."""
         split = "TRAIN" if "train" in str(flag).lower() else "TEST"
-        fname = f"{dataset_name}_{split}.ts"
-        local = os.path.join(root_path, fname)
+        local = os.path.join(root_path, f"{dataset_name}_{split}.ts")
         if os.path.exists(local):
             return local
-        return hf_hub_download(HUGGINGFACE_REPO, filename=f"{dataset_name}/{fname}", repo_type="dataset")
+        listed = os.listdir(root_path) if os.path.isdir(root_path) else []
+        found = [re.fullmatch(r'(?!\._)(.+)_(train|test)\.ts', name, re.IGNORECASE) for name in listed]
+        files = {(match[1], match[2].upper()): match[0] for match in found if match}
+        names = {name for name, _ in files}
+        if not names:
+            return hf_hub_download(HUGGINGFACE_REPO, filename=f"{dataset_name}/{dataset_name}_{split}.ts", repo_type="dataset")
+        if dataset_name not in names:
+            if len(names) > 1:
+                raise ValueError(f'{root_path} holds several data sets, {", ".join(sorted(names))}: name one with --model_id')
+            dataset_name = names.pop()
+        if (dataset_name, split) not in files:
+            raise FileNotFoundError(f'{os.path.join(root_path, dataset_name)}_{split}.ts is missing next to the other split')
+        return os.path.join(root_path, files[dataset_name, split])
 
     def load_all(self, root_path, file_list=None, flag=None):
         """
@@ -846,17 +809,27 @@ class UEAloader(Dataset):
         else:
             return case
 
-    def __getitem__(self, ind):
-        batch_x = self.feature_df.loc[self.all_IDs[ind]].values
-        labels = self.labels_df.loc[self.all_IDs[ind]].values
-        if self.flag == "TRAIN" and self.args.augmentation_ratio > 0:
-            num_samples = len(self.all_IDs)
-            num_columns = self.feature_df.shape[1]
-            seq_len = int(self.feature_df.shape[0] / num_samples)
-            batch_x = batch_x.reshape((1, seq_len, num_columns))
-            batch_x, labels, augmentation_tags = run_augmentation_single(batch_x, labels, self.args)
+    def partners(self, sample, length, rng):
+        """Random samples for the guided augmentations, stretched to a length, and their labels: up to 5 of the sample's
+        class and 3 of the others."""
+        labels = self.labels_df.loc[self.all_IDs].values[:, 0]
+        same = labels == self.labels_df.loc[sample].values[0]
+        classmates, others = self.all_IDs[same & (self.all_IDs != sample)], self.all_IDs[~same]
+        chosen = [i for ids, most in ((classmates, 5), (others, 3)) for i in rng.choice(ids, min(len(ids), most), replace=False)]
+        series = [self.feature_df.loc[[i]].values for i in chosen]
+        steps = np.linspace(0, 1, length)
+        stretched = [np.stack([np.interp(steps, np.linspace(0, 1, len(x)), channel) for channel in x.T], axis=1) for x in series]
+        return np.array(stretched).reshape(-1, length, self.feature_df.shape[1]), self.labels_df.loc[chosen].values[:, 0]
 
-            batch_x = batch_x.reshape((1 * seq_len, num_columns))
+    def __getitem__(self, ind):
+        batch_x = self.feature_df.loc[[self.all_IDs[ind]]].values  # a list keeps the time axis of a single step
+        labels = self.labels_df.loc[self.all_IDs[ind]].values
+        if "train" in str(self.flag).lower() and self.args.augmentation_ratio > 0:
+            sample = self.all_IDs[ind]
+            rng = item_rng(self.args, self.epoch, sample)
+            guided = any(getattr(self.args, flag) for flag in GUIDED_FLAGS)
+            partners = self.partners(sample, len(batch_x), rng) if guided else None
+            batch_x = run_augmentation_single(batch_x[np.newaxis], labels, self.args, rng, partners)[0][0]
 
         return self.instance_norm(torch.from_numpy(batch_x)), \
                torch.from_numpy(labels)

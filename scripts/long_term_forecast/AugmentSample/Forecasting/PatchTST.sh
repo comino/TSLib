@@ -1,7 +1,7 @@
 export CUDA_VISIBLE_DEVICES=0
 
 model_name=PatchTST
-for aug in jitter scaling permutation magwarp timewarp windowslice windowwarp rotation spawner dtwwarp shapedtwwarp discdtw discsdtw
+for aug in jitter scaling permutation magwarp timewarp windowslice windowwarp rotation dtwwarp shapedtwwarp
 do
 for pred_len in 96 192 336 720
 do
@@ -25,7 +25,7 @@ python -u run.py \
   --enc_in 8 \
   --dec_in 8 \
   --c_out 8 \
-  --des 'Exp' \
+  --des Exp_${aug} \
   --itr 1 \
   --augmentation_ratio 1 \
   --${aug}

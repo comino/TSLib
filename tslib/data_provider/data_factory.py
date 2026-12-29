@@ -1,6 +1,7 @@
 from tslib.data_provider.data_loader import Dataset_ETT_hour, Dataset_ETT_minute, Dataset_Custom, Dataset_M4, PSMSegLoader, \
     MSLSegLoader, SMAPSegLoader, SMDSegLoader, SWATSegLoader, UEAloader
 from tslib.data_provider.uea import collate_fn
+from functools import partial
 from torch.utils.data import DataLoader
 
 data_dict = {
@@ -19,9 +20,18 @@ data_dict = {
 }
 
 
+class EpochDataLoader(DataLoader):
+    """Counts the epochs in its data set, before the loader processes copy it: each epoch augments anew."""
+
+    def __iter__(self):
+        if hasattr(self.dataset, 'epoch'):  # the data sets that augment
+            self.dataset.epoch += 1
+        return super().__iter__()
+
+
 def workers(args):
-    """Loader processes of a run: the given count, else none, because the data lies in memory. M4 and classification with
-    augmentation draw random numbers per sample inside them, so the count decides their results: they keep upstream's 10."""
+    """Loader processes of a run: the given count, else none, because the data lies in memory. M4 draws random numbers per
+    sample inside them, so the count decides its results: it keeps upstream's 10, as classification with augmentation does."""
     if args.num_workers is not None:
         return args.num_workers
     return 10 if args.data == 'm4' or (args.task_name == 'classification' and args.augmentation_ratio > 0) else 0
@@ -62,13 +72,13 @@ def data_provider(args, flag, normalizer=None, class_names=None):
             class_names=class_names,
         )
 
-        data_loader = DataLoader(
+        data_loader = EpochDataLoader(
             data_set,
             batch_size=batch_size,
             shuffle=shuffle_flag,
             num_workers=workers(args),
             drop_last=drop_last,
-            collate_fn=lambda x: collate_fn(x, max_len=args.seq_len)
+            collate_fn=partial(collate_fn, max_len=args.seq_len)
         )
         return data_set, data_loader
     else:
@@ -87,7 +97,7 @@ def data_provider(args, flag, normalizer=None, class_names=None):
             seasonal_patterns=args.seasonal_patterns
         )
         print(flag, len(data_set))
-        data_loader = DataLoader(
+        data_loader = EpochDataLoader(
             data_set,
             batch_size=batch_size,
             shuffle=shuffle_flag,

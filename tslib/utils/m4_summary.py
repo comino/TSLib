@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from tslib.data_provider.m4 import M4Dataset
-from tslib.data_provider.m4 import M4Meta
+from tslib.data_provider.m4 import M4Meta, ensure_m4_files
 import os
 
 
@@ -64,6 +64,7 @@ class M4Summary:
         self.file_path = file_path
         self.training_set = M4Dataset.load(training=True, dataset_file=root_path)
         self.test_set = M4Dataset.load(training=False, dataset_file=root_path)
+        ensure_m4_files(root_path, ['submission-Naive2.csv'])
         self.naive_path = os.path.join(root_path, 'submission-Naive2.csv')
 
     def evaluate(self):

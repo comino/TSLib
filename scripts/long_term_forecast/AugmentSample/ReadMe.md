@@ -21,9 +21,12 @@ The Implemented Augmentation Methods
 9. spawner 
 10. dtwwarp 
 11. shapedtwwarp 
-12. wdba (Specially Designed for Classification tasks)
-13. discdtw
+12. wdba (Classification only)
+13. discdtw (Classification only)
+14. discsdtw (Classification only)
 ```
+
+spawner is for Classification only, too: these four average the members of a class or compare two classes.
 
 ## Usage
 
@@ -31,7 +34,7 @@ In this folder, we present two sample of shell scripts
 doing augmentation in `Forecasting` and `Classification`
 tasks.
 
-Take `Forecasting` task for example, we test multiple
+Take `Classification` task for example, we test multiple
 augmentation algorithms on `EthanolConcentration` dataset
 (a subset of the popular classification benchmark `UEA`) 
 using `PatchTST` model.
@@ -57,7 +60,7 @@ python -u run.py \
   --d_model 128 \
   --d_ff 256 \
   --top_k 3 \
-  --des 'Exp' \
+  --des Exp_${aug} \
   --itr 1 \
   --learning_rate 0.001 \
   --train_epochs 100 \
@@ -70,7 +73,8 @@ python -u run.py \
 Here, parameter `augmentation_ratio` represents how many
 times do we want to perform our augmentation method.
 Parameter `${aug}` represents a string of augmentation
-type label. 
+type label. It is part of `--des` as well, so that every
+augmentation keeps its own checkpoint and results.
 
 The example here only perform augmentation once, so we
 can set `augmentation_ratio` to `1`, followed by one

@@ -36,7 +36,7 @@ def collate_fn(data, max_len=None):
 
     targets = torch.stack(labels, dim=0)  # (batch_size, num_labels)
 
-    padding_masks = padding_mask(torch.tensor(lengths, dtype=torch.int16),
+    padding_masks = padding_mask(torch.tensor(lengths),
                                  max_len=max_len)  # (batch_size, padded_length) boolean tensor, "1" means keep
 
     return X, targets, padding_masks
@@ -47,12 +47,9 @@ def padding_mask(lengths, max_len=None):
     Used to mask padded positions: creates a (batch_size, max_len) boolean mask from a tensor of sequence lengths,
     where 1 means keep element at this position (time step)
     """
-    batch_size = lengths.numel()
-    max_len = max_len or lengths.max_val()  # trick works because of overloading of 'or' operator for non-boolean types
-    return (torch.arange(0, max_len, device=lengths.device)
-            .type_as(lengths)
-            .repeat(batch_size, 1)
-            .lt(lengths.unsqueeze(1)))
+    if max_len is None:
+        max_len = int(lengths.max())
+    return torch.arange(max_len, device=lengths.device) < lengths.unsqueeze(1)
 
 
 class Normalizer(object):
