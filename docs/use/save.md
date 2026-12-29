@@ -52,7 +52,7 @@ marks = torch.tensor(time_features(stamps, freq=args.freq).T, dtype=torch.float3
 with torch.no_grad():
     future = tslib.forecast(model, x, marks[:, :args.seq_len], marks[:, args.seq_len - args.label_len:])[0]
 count = 1 if args.features == "MS" else len(series)          # MS: the target alone, the last series
-future = future.expand(-1, count) * std[-count:] + mean[-count:]    # [pred_len, count], in the units of the file
+future = future * std[-count:] + mean[-count:]               # [pred_len, count], in the units of the file
 ```
 
 - **Precision.** The mean and standard deviation are in double precision, as the run used them. `tslib.forecast` takes a window scaled with them; if you call the model itself, turn it into single precision first: `model(x.float(), ...)`.

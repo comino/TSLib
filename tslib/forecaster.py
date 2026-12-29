@@ -204,9 +204,6 @@ def calendar(index, step):
     """Calendar features [steps, features] of dates as the loaders build them; None for a count or a frequency without."""
     try:
         offset = to_offset(step) if isinstance(step, str) else None
-        if isinstance(offset, pd.offsets.Tick):
-            length = pd.Timedelta(offset)  # 24h: the features of days, 168h: of weeks
-            offset = to_offset(length if length % pd.Timedelta(days=7) else 'W')
         features = time_features_from_frequency_str(ENDS.get(type(offset), lambda: offset)().freqstr) if offset else []
     except RuntimeError:  # a frequency the library has no calendar features for, such as business hours
         features = []
@@ -262,7 +259,8 @@ class Forecaster:
         scaler = StandardScaler().fit(values[:cut])  # as the loaders scale: a constant series keeps its level
         self.columns, self.step, self.zone = list(frame.columns), step_of(frame.index), zone_of(frame.index)
         self.scaling = {'mean': scaler.mean_, 'std': scaler.scale_}
-        stamps = calendar(frame.index, self.step)
+        self.calendar = isinstance(self.step, str) and pd.infer_freq(frame.index) or self.step  # its features: 24h in winter reads as D
+        stamps = calendar(frame.index, self.calendar)
         training = dict(train_epochs=self.train_epochs, learning_rate=self.learning_rate, batch_size=self.batch_size,
                         patience=self.patience)  # for the record: a Forecaster trains itself
         self.model = build_model(self.name, seq_len=self.seq_len, pred_len=self.pred_len, features='M',
@@ -302,7 +300,7 @@ class Forecaster:
         index, own = following(frame.index, self.step, self.pred_len), getattr(frame.index, 'freq', None)
         if own is not None and counts_on(frame.index, own) and not following(frame.index, own, self.pred_len).equals(index):
             raise ValueError(f'the model was fitted on an index in steps of {self.step}, this frame goes on in steps of {own.freqstr}')
-        stamps = calendar(frame.index.append(index), self.step)
+        stamps = calendar(frame.index.append(index), self.calendar)
         self.model.eval()
         with torch.no_grad():
             scaled = self._forecast(self._scaled(numbers(frame))[None], stamps if stamps is None else stamps.to(self.device)[None])
@@ -317,7 +315,7 @@ class Forecaster:
         arguments = dict(pred_len=self.pred_len, seq_len=self.seq_len, train_epochs=self.train_epochs, patience=self.patience,
                          learning_rate=self.learning_rate, batch_size=self.batch_size, verbose=self.verbose, **self.settings)
         errors = [None if np.isnan(error) else error for error in self.validation_error]  # no NaN in a JSON file
-        kept = {'columns': columns, 'step': self.step, 'zone': self.zone, 'validation_error': errors, 'arguments': arguments}
+        kept = {'columns': columns, 'step': self.step, 'calendar': self.calendar, 'zone': self.zone, 'validation_error': errors, 'arguments': arguments}
         save_run(folder, self.model, self.model.args, scaling={key: value.tolist() for key, value in self.scaling.items()}, forecaster=kept)
 
     @classmethod
@@ -331,6 +329,7 @@ class Forecaster:
         kept = config['forecaster']
         self = cls(model.args.model, device=device, **kept['arguments'])
         self.model, self.step, self.zone = model, kept['step'], kept['zone']
+        self.calendar = kept.get('calendar', self.step)  # Forecasters saved before had one name for both
         self.columns = [unpacked(label) for label in kept['columns']]
         self.validation_error = pd.Series(kept['validation_error'], index=self.columns, dtype=float)
         self.scaling = {key: np.array(value) for key, value in config['scaling'].items()}
