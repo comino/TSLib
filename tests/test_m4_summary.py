@@ -95,6 +95,13 @@ def test_a_file_that_lacks_a_series_or_has_one_twice_is_refused(m4, name, change
         scores(folder)
 
 
+def test_data_with_one_id_twice_is_refused(m4):
+    folder, rewrite = m4
+    rewrite("M4-info.csv", lambda rows: rows.replace({"M4id": {"W2": "W1"}}))
+    with pytest.raises(ValueError, match="id"):
+        scores(folder)
+
+
 def test_files_without_ids_are_read_in_the_order_of_the_data(m4):
     folder, rewrite = m4
     for group in M4Meta.seasonal_patterns:
