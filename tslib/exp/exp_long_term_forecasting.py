@@ -1,5 +1,6 @@
 from tslib.data_provider.data_factory import data_provider
 from tslib.exp.exp_basic import Exp_Basic
+from tslib.utils.auxiliary import with_auxiliary
 from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, save_config
 from tslib.utils.metrics import metric
 from tslib.utils import recipe, report
@@ -149,14 +150,14 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                     time_now = time.time()
 
                 if self.args.use_amp:
-                    scaler.scale(loss).backward()
+                    scaler.scale(with_auxiliary(self.model, loss)).backward()
                     if self.args.clip_grad:
                         scaler.unscale_(model_optim)
                         nn.utils.clip_grad_norm_(self.model.parameters(), self.args.clip_grad)
                     scaler.step(model_optim)
                     scaler.update()
                 else:
-                    loss.backward()
+                    with_auxiliary(self.model, loss).backward()
                     if self.args.clip_grad:
                         nn.utils.clip_grad_norm_(self.model.parameters(), self.args.clip_grad)
                     model_optim.step()

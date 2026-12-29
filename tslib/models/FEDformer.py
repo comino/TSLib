@@ -121,8 +121,9 @@ class Model(nn.Module):
         mean = torch.mean(x_enc, dim=1).unsqueeze(1).repeat(1, self.pred_len, 1)
         seasonal_init, trend_init = self.decomp(x_enc)  # x - moving_avg, moving_avg
         # decoder input
-        trend_init = torch.cat([trend_init[:, -self.label_len:, :], mean], dim=1)
-        seasonal_init = F.pad(seasonal_init[:, -self.label_len:, :], (0, 0, 0, self.pred_len))
+        start = max(x_enc.shape[1] - self.label_len, 0)
+        trend_init = torch.cat([trend_init[:, start:, :], mean], dim=1)
+        seasonal_init = F.pad(seasonal_init[:, start:, :], (0, 0, 0, self.pred_len))
         # enc
         enc_out = self.enc_embedding(x_enc, x_mark_enc)
         dec_out = self.dec_embedding(seasonal_init, x_mark_dec)

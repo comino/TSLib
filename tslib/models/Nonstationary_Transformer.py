@@ -126,7 +126,8 @@ class Model(nn.Module):
         # B x S x E, B x 1 x E -> B x S
         delta = self.delta_learner(x_raw, mean_enc)
 
-        x_dec_new = torch.cat([x_enc[:, -self.label_len:, :], torch.zeros_like(x_dec[:, -self.pred_len:, :])],
+        start = max(x_enc.shape[1] - self.label_len, 0)
+        x_dec_new = torch.cat([x_enc[:, start:, :], torch.zeros_like(x_dec[:, -self.pred_len:, :])],
                               dim=1).to(x_enc.device).clone()
 
         enc_out = self.enc_embedding(x_enc, x_mark_enc)

@@ -6,6 +6,7 @@ import math
 from tslib.layers.Embed import PositionalEmbedding
 from tslib.layers.StandardNorm import Normalize, masked_standardize
 from tslib.layers.TimeFilter_layers import TimeFilter_Backbone
+from tslib.utils.auxiliary import Auxiliary
 
 
 class PatchEmbed(nn.Module):
@@ -55,6 +56,8 @@ class Model(nn.Module):
                                             configs.n_heads, configs.e_layers, self.top_p, configs.dropout,
                                             self.seq_len * self.n_vars // self.patch_len)
 
+        self.auxiliary = Auxiliary()  # the routing loss, which alone trains the router
+
         # head
         # self.head = nn.Linear(self.dim * self.num_patches, self.pred_len)
 
@@ -87,6 +90,12 @@ class Model(nn.Module):
         masks = torch.stack(masks, dim=0)
         return masks
 
+    def filter(self, x):
+        x, routing_loss = self.backbone(x, self._get_mask(x.device), self.alpha)
+        if self.training:
+            self.auxiliary[x.device] = 0.05 * routing_loss  # the authors' weight
+        return x
+
     def forecast(self, x, masks, x_dec, x_mark_dec):
         # x: [B, T, C]
         B, T, C = x.shape
@@ -96,7 +105,7 @@ class Model(nn.Module):
         x = x.permute(0, 2, 1).reshape(-1, C * T)  # [B, C*T]
         x = self.patch_embed(x)  # [B, N, D]  N = [C*T / P]
 
-        x, moe_loss = self.backbone(x, self._get_mask(x.device), self.alpha)
+        x = self.filter(x)
 
         # [B, C, T/P, D]
         x = self.head(x.reshape(-1, self.n_vars, self.num_patches, self.dim).flatten(start_dim=-2))  # [B, C, T]
@@ -115,7 +124,7 @@ class Model(nn.Module):
         x = x.permute(0, 2, 1).reshape(-1, C * T)  # [B, C*T]
         x = self.patch_embed(x)  # [B, N, D]  N = [C*T / P]
 
-        x, moe_loss = self.backbone(x, self._get_mask(x.device), self.alpha)
+        x = self.filter(x)
 
         # [B, C, T/P, D]
         x = self.head(x.reshape(-1, self.n_vars, self.num_patches, self.dim).flatten(start_dim=-2))  # [B, C, T]
@@ -133,7 +142,7 @@ class Model(nn.Module):
         # x: [B, C, T]
         x = x.permute(0, 2, 1).reshape(-1, C * T)  # [B, C*T]
         x = self.patch_embed(x)  # [B, N, D]  N = [C*T / P]
-        x, moe_loss = self.backbone(x, self._get_mask(x.device), self.alpha)
+        x = self.filter(x)
 
         # [B, C, T/P, D]
         output = self.dropout(x.flatten(start_dim=1))
@@ -149,7 +158,7 @@ class Model(nn.Module):
         x = x.permute(0, 2, 1).reshape(-1, C * T)  # [B, C*T]
         x = self.patch_embed(x)  # [B, N, D]  N = [C*T / P]
 
-        x, moe_loss = self.backbone(x, self._get_mask(x.device), self.alpha)
+        x = self.filter(x)
 
         # [B, C, T/P, D]
         x = self.head(x.reshape(-1, self.n_vars, self.num_patches, self.dim).flatten(start_dim=-2))  # [B, C, T]

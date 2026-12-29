@@ -1,6 +1,7 @@
 from tslib.data_provider.data_factory import data_provider
 from tslib.data_provider.m4 import M4Meta
 from tslib.exp.exp_basic import Exp_Basic
+from tslib.utils.auxiliary import with_auxiliary
 from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, save_config
 from tslib.utils.losses import mape_loss, mase_loss, smape_loss
 from tslib.utils.m4_summary import M4Summary
@@ -106,7 +107,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
                     iter_count = 0
                     time_now = time.time()
 
-                loss.backward()
+                with_auxiliary(self.model, loss).backward()
                 model_optim.step()
 
             print("Epoch: {} cost time: {}".format(epoch + 1, time.time() - epoch_time))

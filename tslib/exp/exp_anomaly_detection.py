@@ -1,5 +1,6 @@
 from tslib.data_provider.data_factory import data_provider
 from tslib.exp.exp_basic import Exp_Basic
+from tslib.utils.auxiliary import with_auxiliary
 from tslib.utils.tools import EarlyStopping, adjust_learning_rate, adjustment, save_config
 from sklearn.metrics import precision_recall_fscore_support
 from sklearn.metrics import accuracy_score
@@ -105,7 +106,7 @@ class Exp_Anomaly_Detection(Exp_Basic):
                     iter_count = 0
                     time_now = time.time()
 
-                loss.backward()
+                with_auxiliary(self.model, loss).backward()
                 model_optim.step()
 
             print("Epoch: {} cost time: {}".format(epoch + 1, time.time() - epoch_time))

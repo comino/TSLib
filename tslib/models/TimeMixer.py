@@ -21,7 +21,7 @@ class DFT_series_decomp(nn.Module):
         freq = abs(xf)
         kth = torch.topk(freq, min(self.top_k, freq.shape[1]), dim=1).values[:, -1:]  # per series
         xf[freq < kth] = 0
-        x_season = torch.fft.irfft(xf, dim=1)
+        x_season = torch.fft.irfft(xf, n=x.shape[1], dim=1)
         x_trend = x - x_season
         return x_season, x_trend
 
@@ -449,7 +449,8 @@ class Model(nn.Module):
             enc_out_list = self.pdm_blocks[i](enc_out_list)
 
         dec_out = self.projection_layer(enc_out_list[0])
-        dec_out = dec_out.reshape(B, self.configs.c_out, -1).permute(0, 2, 1).contiguous()
+        if self.channel_independence:  # else it is [B, T, C] already
+            dec_out = dec_out.reshape(B, self.configs.c_out, -1).permute(0, 2, 1).contiguous()
 
         dec_out = self.normalize_layers[0](dec_out, 'denorm')
         return dec_out
@@ -495,7 +496,8 @@ class Model(nn.Module):
             enc_out_list = self.pdm_blocks[i](enc_out_list)
 
         dec_out = self.projection_layer(enc_out_list[0])
-        dec_out = dec_out.reshape(B, self.configs.c_out, -1).permute(0, 2, 1).contiguous()
+        if self.channel_independence:  # else it is [B, T, C] already
+            dec_out = dec_out.reshape(B, self.configs.c_out, -1).permute(0, 2, 1).contiguous()
 
         dec_out = dec_out * \
                   (stdev[:, 0, :].unsqueeze(1).repeat(1, self.seq_len, 1))

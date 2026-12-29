@@ -1,5 +1,6 @@
 from tslib.data_provider.data_factory import data_provider
 from tslib.exp.exp_basic import Exp_Basic
+from tslib.utils.auxiliary import with_auxiliary
 from tslib.utils.tools import EarlyStopping, adjust_learning_rate, cal_accuracy, save_config
 import torch
 import torch.nn as nn
@@ -130,7 +131,7 @@ class Exp_Classification(Exp_Basic):
                     iter_count = 0
                     time_now = time.time()
 
-                loss.backward()
+                with_auxiliary(self.model, loss).backward()
                 nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=4.0)
                 model_optim.step()
 

@@ -10,6 +10,7 @@ import torch
 from sklearn.preprocessing import StandardScaler
 
 from tslib import build_model, default_args, forecast, load_model, registry
+from tslib.utils.auxiliary import with_auxiliary
 from tslib.utils.timefeatures import time_features_from_frequency_str
 from tslib.utils.tools import save_config
 
@@ -284,7 +285,7 @@ class Forecaster:
                 if len(starts) > 1 or self.batch_size == 1 or len(train) == 1:  # batch statistics need two windows
                     loss = torch.nn.functional.mse_loss(*self._windows(data, starts))
                     optimizer.zero_grad()
-                    loss.backward()
+                    with_auxiliary(self.model, loss).backward()
                     optimizer.step()
                     seen += len(starts)
                 if self.verbose and epoch == 0 and number == min(2, len(batches) - 1):

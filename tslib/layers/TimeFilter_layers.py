@@ -206,11 +206,12 @@ class GraphLearner(nn.Module):
     def forward(self, x, masks=None, alpha=0.5):
         # x: [B, H, L, D]
         adj = F.gelu(torch.einsum('bhid,bhjd->bhij', self.proj_1(x), self.proj_2(x)))
-        adj = adj * mask_topk(adj, alpha)  # KNN
-        mask, loss = self.mask_moe(adj, masks)
-        adj = adj * mask
+        knn = mask_topk(adj, alpha)
+        mask, loss = self.mask_moe(adj * knn, masks)
+        kept = knn * mask > 0
+        kept = kept | (torch.eye(adj.shape[-1], dtype=torch.bool, device=adj.device) & ~kept.any(-1, keepdim=True))  # a node left alone keeps itself
 
-        return adj, loss  # [B, H, L, L]
+        return adj.masked_fill(~kept, float('-inf')), loss  # [B, H, L, L], an excluded edge gets no weight in the softmax
 
 
 class GraphFilter(nn.Module):

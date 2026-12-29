@@ -2,22 +2,23 @@ import math
 import torch
 import torch.nn as nn
 from tslib.data_provider.data_factory import data_provider
+from tslib.layers.FourierCorrelation import SavedModes
 
 
 
-class FourierFilter(nn.Module):
+class FourierFilter(SavedModes):
     """
     Fourier Filter: to time-variant and time-invariant term
     """
     def __init__(self, mask_spectrum):
         super(FourierFilter, self).__init__()
-        self.mask_spectrum = mask_spectrum
+        self.register_buffer('mask_spectrum', mask_spectrum)
         
     def forward(self, x):
         xf = torch.fft.rfft(x, dim=1)
         mask = torch.ones_like(xf)
         mask[:, self.mask_spectrum, :] = 0
-        x_var = torch.fft.irfft(xf*mask, dim=1)
+        x_var = torch.fft.irfft(xf*mask, n=x.shape[1], dim=1)
         x_inv = x - x_var
         
         return x_var, x_inv
@@ -191,7 +192,7 @@ class TimeVarKP(nn.Module):
 
         x_rec = self.decoder(x_rec) # B F PC
         x_rec = x_rec.reshape(B, self.freq, self.seg_len, self.enc_in)
-        x_rec = x_rec.reshape(B, -1, self.enc_in)[:, :self.input_len, :]  # B L C
+        x_rec = x_rec.reshape(B, -1, self.enc_in)[:, self.padding_len:, :]  # B L C, without the padding in front
         
         x_pred = self.decoder(x_pred)     # B S PC
         x_pred = x_pred.reshape(B, self.step, self.seg_len, self.enc_in)
@@ -255,16 +256,15 @@ class Model(nn.Module):
         self.input_len = configs.seq_len
         self.pred_len = configs.pred_len
 
-        self.seg_len = self.pred_len
+        # the horizon, or half the window (the paper's choice) where the window would be a single segment
+        self.seg_len = self.pred_len if self.pred_len < self.input_len else math.ceil(self.input_len / 2)
         self.num_blocks = num_blocks
         self.dynamic_dim = dynamic_dim
         self.hidden_dim = hidden_dim
         self.hidden_layers = hidden_layers
         self.multistep = multistep
         self.alpha = 0.2
-        self.mask_spectrum = self._get_mask_spectrum(configs)
-
-        self.disentanglement = FourierFilter(self.mask_spectrum)
+        self.disentanglement = FourierFilter(self._get_mask_spectrum(configs))
 
         # shared encoder/decoder to make koopman embedding consistent
         self.time_inv_encoder = MLP(f_in=self.input_len, f_out=self.dynamic_dim, activation='relu',

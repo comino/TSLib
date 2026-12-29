@@ -204,3 +204,15 @@ def test_top_p_0_keeps_the_edges_of_one_filter(training):
     filters = torch.stack([same_series, same_time, ~same_series & ~same_time | itself])  # [filter, node, node]
     for mask in masks:
         assert (mask[:, :, None] == filters).all(-1).sum(2).eq(1).all()
+
+
+def test_the_routing_losses_of_several_gpus_are_averaged_and_used_once():
+    from tslib.utils.auxiliary import with_auxiliary
+    model, loss = timefilter(), torch.tensor(1.)
+    model.auxiliary.update({"cuda:0": torch.tensor(2.), "cuda:1": torch.tensor(4.)})
+    assert with_auxiliary(nn.DataParallel(model), loss) == 4
+    assert with_auxiliary(model, loss) is loss
+    assert with_auxiliary(nn.Linear(1, 1), loss) is loss  # a model without one
+    model.eval()
+    forecast(model, torch.randn(8, 16, 3))
+    assert with_auxiliary(model, loss) is loss  # an evaluation leaves none
