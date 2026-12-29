@@ -442,6 +442,14 @@ def small(index, seq_len=4, pred_len=1, name="DLinear", **settings):
     return Forecaster(name, seq_len=seq_len, pred_len=pred_len, train_epochs=1, verbose=False, **settings).fit(frame), frame
 
 
+@pytest.mark.parametrize("start, freq, rows", [("2024-03-01", "3B", 7), ("2024-01-01", "6B", 8), ("2024-01-01", "8B", 8)])
+def test_steps_of_several_business_days_are_not_read_as_calendar_days(start, freq, rows):
+    index = pd.date_range(start, periods=rows, freq=freq)
+    for length in range(3, rows):  # without the frequency they are too few to tell, or pandas names none
+        with pytest.raises(ValueError, match=f"steps of {freq}|asfreq|regular"):
+            small(pd.DatetimeIndex(list(index[:length])), seq_len=1)
+
+
 @pytest.mark.parametrize("zone", [None, "UTC", "Europe/Berlin"])
 def test_an_offset_of_one_hour_is_the_hourly_frequency(zone):
     index = pd.date_range("2024-01-01", periods=31, freq=pd.DateOffset(hours=1), tz=zone)
