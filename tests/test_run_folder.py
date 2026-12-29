@@ -20,7 +20,8 @@ from tslib.exp.exp_classification import Exp_Classification
 from tslib.exp.exp_imputation import Exp_Imputation
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
 from tslib.exp.exp_short_term_forecasting import Exp_Short_Term_Forecast
-from tslib.utils.tools import dotdict
+from tslib.utils import recipe
+from tslib.utils.tools import EarlyStopping, dotdict, load_weights, save_config
 
 EXPERIMENTS = {'long_term_forecast': Exp_Long_Term_Forecast, 'short_term_forecast': Exp_Short_Term_Forecast,
                'imputation': Exp_Imputation, 'anomaly_detection': Exp_Anomaly_Detection, 'classification': Exp_Classification}
@@ -126,17 +127,18 @@ def test_an_interrupted_run_writes_no_config_beside_a_checkpoint_without_one(wor
         tslib.load_model('checkpoints/run')
 
 
+def command(monkeypatch, data, more='', training=1):  # run.py on a series file of one of the two datasets
+    line = (f'run.py --task_name long_term_forecast --is_training {training} --model_id t --model iTransformer --data custom '
+            f'--target b --root_path {data} --data_path data.csv --seq_len 8 --label_len 4 --pred_len 4 --enc_in 2 --dec_in 2 '
+            f'--c_out 2 --d_model 8 --d_ff 8 --n_heads 2 --train_epochs 1 --num_workers 0 --no_use_gpu {more}')
+    monkeypatch.setattr(sys, 'argv', line.split())
+    cli.main()
+
+
 @pytest.mark.parametrize('error, flags', [
     (ValueError, '--lradj warmup_cosine --warmup_steps 5000'),  # more than the run has: refused
     (RuntimeError, '--init other.pth')])  # weights of a model for more series: size mismatch
 def test_a_refused_command_on_another_file_does_not_change_the_forecast_of_the_trained_model(work, monkeypatch, error, flags):
-    def command(data, more=''):
-        line = (f'run.py --task_name long_term_forecast --is_training 1 --model_id t --model iTransformer --data custom --target b '
-                f'--root_path {data} --data_path data.csv --seq_len 8 --label_len 4 --pred_len 4 --enc_in 2 --dec_in 2 --c_out 2 '
-                f'--d_model 8 --d_ff 8 --n_heads 2 --train_epochs 1 --num_workers 0 --no_use_gpu {more}')
-        monkeypatch.setattr(sys, 'argv', line.split())
-        cli.main()
-
     def prediction():  # as the documentation's page on saving does it
         model = tslib.load_model(next((work / 'checkpoints').iterdir()))
         mean, std = model.scaling['mean'], model.scaling['std']
@@ -144,11 +146,11 @@ def test_a_refused_command_on_another_file_does_not_change_the_forecast_of_the_t
             return tslib.forecast(model, ((window - mean) / std)[None])[0] * std + mean
     window = torch.tensor(pd.read_csv('ten/data.csv')[['a', 'b']].to_numpy()[-8:], dtype=torch.float32)
     torch.save({'enc_embedding.value_embedding.weight': torch.zeros(3, 5)}, 'other.pth')
-    command('ten')
+    command(monkeypatch, 'ten')
     before = prediction()
     assert ((before > 0) & (before < 20)).all(), 'precondition: the series stand around 10'
     with pytest.raises(error):
-        command('thousand', flags)
+        command(monkeypatch, 'thousand', flags)
     assert len(os.listdir('checkpoints')) == 1, 'precondition: both commands name the same folder'
     assert torch.equal(prediction(), before)
 
@@ -157,75 +159,191 @@ class Killed(BaseException):
     pass
 
 
-def kill(monkeypatch, at, halfway):
-    """The process dies at the `at`-th step that touches a file, before it or halfway through a write. Returns the steps so far."""
-    steps, save, dump, replace, unlink = [], torch.save, json.dump, os.replace, os.unlink
+def at_step(patch, at, act):
+    """act(half) runs right before the `at`-th step that touches a file; half() leaves half of what that step would write.
+    Returns the names of the steps so far."""
+    steps, save, dump, replace = [], torch.save, json.dump, os.replace
 
     def step(name, do, half=lambda *_: None):
-        def dies(*args, **kwargs):
+        def spied(*args, **kwargs):
             steps.append(name)
             if len(steps) - 1 == at:
-                halfway and half(*args)
-                raise Killed
+                act(lambda: half(*args))
             return do(*args, **kwargs)
-        return dies
-    monkeypatch.setattr(torch, 'save', step('save', save, lambda _, path: open(path, 'wb').write(b'half')))
-    monkeypatch.setattr(json, 'dump', step('dump', dump, lambda _, file: file.write('{"args": ')))
-    monkeypatch.setattr(os, 'replace', step('replace', replace))
-    monkeypatch.setattr(os, 'unlink', step('unlink', unlink))
+        return spied
+    patch.setattr(torch, 'save', step('save', save, lambda _, path: open(path, 'wb').write(b'half')))
+    patch.setattr(json, 'dump', step('dump', dump, lambda _, file: file.write('{"args": ')))
+    patch.setattr(os, 'replace', step('replace', replace))
     return steps
 
 
-def survives_a_kill_at_every_step(folder, monkeypatch, halfway, write):
-    """Whenever write() dies, load_model gives a model with its own scaling or says that config.json is missing."""
+def raises(error, halfway):
+    def act(half):
+        halfway and half()
+        raise error
+    return act
+
+
+def pair(folder):
+    """What load_model makes of a folder: the root_path and the scaling of its config, the weights; None if it refuses the pair."""
+    try:
+        model = tslib.load_model(folder)
+    except ValueError as error:
+        assert 'config.json' in str(error) and 'checkpoint.pth' in str(error)
+        return None
+    return scaling(model), model.state_dict()
+
+
+def equal(one, other):
+    return one is not None and one[0] == other[0] and same(one[1], other[1])
+
+
+def two_writers(kind):
+    """(folder, write the model of the series around 10, write the one of those around 1000)"""
+    if kind == 'run':  # one epoch: a run writes once
+        def write(data):
+            torch.manual_seed(0)  # the same weights each time
+            experiment('long_term_forecast', data, train_epochs=1).train('run')
+        return 'checkpoints/run', lambda: write('ten'), lambda: write('thousand')
+    fitted = [tslib.Forecaster('DLinear', pred_len=4, seq_len=8, train_epochs=1, verbose=False).fit(
+        pd.read_csv(f'{data}/data.csv', index_col='date', parse_dates=True)) for data in ('ten', 'thousand')]
+    return 'saved', lambda: fitted[0].save('saved'), lambda: fitted[1].save('saved')
+
+
+def forget_the_pairing(folder):  # as runs wrote config.json before it named its checkpoint
+    path = os.path.join(folder, 'config.json')
+    config = json.load(open(path))
+    config.pop('checkpoint_sha256', None)
+    open(path, 'w').write(json.dumps(config))
+
+
+writers = pytest.mark.parametrize('kind', ['run', 'forecaster'])
+
+
+@writers
+@pytest.mark.parametrize('older', [False, True], ids=['', 'older config'])
+@pytest.mark.parametrize('error, halfway', [(Killed(), False), (Killed(), True), (OSError('disk full'), True)],
+                         ids=['killed', 'killed halfway', 'disk full'])
+def test_a_save_that_fails_leaves_the_old_model_or_a_refusal(work, monkeypatch, kind, older, error, halfway):
+    folder, first, second = two_writers(kind)
+    first()
+    older and forget_the_pairing(folder)
+    old = pair(folder)
     shutil.copytree(folder, 'kept')
-    first = tslib.load_model(folder)
     for at in range(20):
         shutil.rmtree(folder)
         shutil.copytree('kept', folder)
         with monkeypatch.context() as patch:
-            steps = kill(patch, at, halfway)
+            steps = at_step(patch, at, raises(error, halfway))
             try:
-                write()
-            except Killed:
+                second()
+            except (Killed, OSError):
                 pass
-        try:
-            model = tslib.load_model(folder)
-            old = same(model.state_dict(), first.state_dict())
-            assert old == (scaling(model) == scaling(first)), f'killed at {steps}: weights and scaling of two trainings'
-        except FileNotFoundError as error:
-            assert 'config.json' in str(error), f'killed at {steps}: {error}'
-        if len(steps) <= at:  # it ran through
-            assert steps, 'precondition: the writes were seen'
-            assert not old, 'precondition: a write that is not killed replaces the model'
+        left = pair(folder)
+        if len(steps) <= at:
+            assert {'save', 'dump', 'replace'} <= set(steps), 'precondition: the writes were seen'
+            assert left and not same(left[1], old[1]) and left[0] != old[0], 'precondition: a complete save replaces the model'
+            return
+        if 'replace' not in steps[:at]:
+            assert equal(left, old), f'failed at {steps}, before anything was replaced: the old model is gone'
+        elif left:
+            assert same(left[1], old[1]) == (left[0] == old[0]), f'failed at {steps}: weights and scaling of two trainings'
+    pytest.fail('more steps than expected')
+
+
+@writers
+def test_two_overlapping_saves_never_pair_the_weights_of_one_with_the_scaling_of_the_other(work, monkeypatch, kind):
+    folder, first, second = two_writers(kind)
+    second()
+    thousand = pair(folder)
+    first()
+    ten = pair(folder)
+    assert ten[0] != thousand[0] and not same(ten[1], thousand[1]), 'precondition: two trainings'
+    for at in range(20):  # the first writer waits before its at-th step while the second one writes everything
+        with monkeypatch.context() as patch:
+            steps = at_step(patch, at, lambda half: second())
+            first()
+        left = pair(folder)
+        assert left is None or equal(left, ten) or equal(left, thousand), f'overlap at {steps[at:at + 1]}: a mixed pair'
+        if at >= len(steps):
+            assert equal(left, ten), 'precondition: without an overlap the pair loads'
             return
     pytest.fail('more steps than expected')
 
 
-at_a_write = pytest.mark.parametrize('halfway', [False, True], ids=['before', 'halfway'])
+@writers
+def test_a_model_read_while_another_is_saved_has_its_own_scaling(work, monkeypatch, kind):
+    folder, first, second = two_writers(kind)
+    second()
+    thousand = pair(folder)
+    first()
+    ten, loads = pair(folder), json.loads
+
+    def slow(text, *args, **kwargs):  # the reader has read config.json, then the other model is saved
+        told = loads(text, *args, **kwargs)
+        with monkeypatch.context() as patch:
+            patch.setattr(json, 'loads', loads)
+            second()
+        return told
+    with monkeypatch.context() as patch:
+        patch.setattr(json, 'loads', slow)
+        left = pair(folder)
+        assert left is None or equal(left, ten) or equal(left, thousand)
+    if kind == 'forecaster':
+        frame = pd.read_csv('ten/data.csv', index_col='date', parse_dates=True)
+        first()
+        with monkeypatch.context() as patch:
+            patch.setattr(json, 'loads', slow)
+            try:
+                loaded = tslib.Forecaster.load(folder)
+            except ValueError as error:
+                assert 'checkpoint.pth' in str(error)
+                return
+        assert loaded.predict(frame).equals(tslib.Forecaster.load(folder).predict(frame))
 
 
-@at_a_write
-def test_a_kill_between_the_writes_never_pairs_weights_with_the_scaling_of_another_run(work, monkeypatch, halfway):
-    experiment('long_term_forecast').train('run')
-    survives_a_kill_at_every_step('checkpoints/run', monkeypatch, halfway,
-                                  lambda: experiment('long_term_forecast', 'thousand').train('run'))
+@writers
+def test_weights_that_something_else_wrote_beside_a_config_are_refused(work, kind):  # upstream writes no config.json
+    folder, first, second = two_writers(kind)
+    second()
+    foreign = torch.load(f'{folder}/checkpoint.pth', weights_only=True)
+    first()
+    torch.save(foreign, f'{folder}/checkpoint.pth')
+    for load in (tslib.load_model, tslib.Forecaster.load) if kind == 'forecaster' else (tslib.load_model,):
+        with pytest.raises(ValueError, match='checkpoint.pth.*config.json'):
+            load(folder)
 
 
-@at_a_write
-def test_a_forecaster_killed_while_it_saves_never_pairs_weights_with_another_scaling(work, monkeypatch, halfway):
-    fitted = [tslib.Forecaster('DLinear', pred_len=4, seq_len=8, train_epochs=1, verbose=False).fit(
-        pd.read_csv(f'{data}/data.csv', index_col='date', parse_dates=True)) for data in ('ten', 'thousand')]
-    fitted[0].save('saved')
-    survives_a_kill_at_every_step('saved', monkeypatch, halfway, lambda: fitted[1].save('saved'))
+@writers
+def test_a_folder_from_before_the_pairing_loads(work, kind):
+    folder, first, _ = two_writers(kind)
+    first()
+    before = pair(folder)
+    forget_the_pairing(folder)
+    assert equal(pair(folder), before)
+
+
+def test_early_stopping_without_arguments_leaves_the_config_its_caller_wrote(work):  # a training loop of one's own
+    exp = experiment('long_term_forecast')
+    data, _ = exp._get_data('train')
+    os.makedirs('own')
+    save_config('own', exp.args, data)
+    EarlyStopping(patience=3)(0.5, exp.model, 'own')
+    loaded = tslib.load_model('own')
+    assert same(loaded.state_dict(), exp.model.state_dict())
+    np.testing.assert_allclose(scaling(loaded)['mean'], data.scaler.mean_, rtol=1e-6)
 
 
 # --- results and run.json --------------------------------------------------------------------------------------------
 
-def reported():  # the error in run.json and the error of the results beside it
+def reported():  # the error run.json tells, None without the file; and the error of the results beside it
     path = 'results/run/run.json'
-    told = json.load(open(path))['test']['mse'] if os.path.exists(path) else None
-    return told, ((np.load('results/run/pred.npy').astype(float) - np.load('results/run/true.npy')) ** 2).mean()
+    told = (json.load(open(path))['test']['mse'],) if os.path.exists(path) else None
+    return told and told[0], results_error('results/run')
+
+
+def results_error(folder):
+    return ((np.load(f'{folder}/pred.npy').astype(float) - np.load(f'{folder}/true.npy')) ** 2).mean()
 
 
 def complete(data='ten', **flags):
@@ -240,8 +358,8 @@ def test_a_rerun_without_report_leaves_no_report_of_the_earlier_run(work):
     assert told == pytest.approx(first, rel=1e-5), 'precondition: the first report is of the first results'
     complete('thousand')
     told, second = reported()
+    assert not os.path.exists('results/run/run.json'), f'run.json tells {told}, the results beside it have {second}'
     assert second != pytest.approx(first, rel=1e-3), 'precondition: the second run has other results'
-    assert told is None, f'run.json tells an error of {told}, the results beside it have {second}'
     complete(report=True)
     told, third = reported()
     assert told == pytest.approx(third, rel=1e-5)
@@ -263,46 +381,107 @@ def test_a_report_that_fails_leaves_none_of_the_earlier_run(work, monkeypatch):
     monkeypatch.setattr('tslib.utils.report.revision', lambda: 1 / 0)
     with pytest.raises(ZeroDivisionError):
         complete('thousand', report=True)
-    assert reported()[0] is None
+    assert not os.path.exists('results/run/run.json')
+
+
+@pytest.mark.parametrize('error', ['the run\'s', None])  # null: the report of a run that diverged
+def test_a_test_only_rerun_without_report_leaves_no_report(work, monkeypatch, error):
+    command(monkeypatch, 'ten', '--report')
+    folder = str(next((work / 'results').iterdir()))
+    told, scaled = json.load(open(folder + '/run.json')), results_error(folder)
+    assert told['test']['mse'] == pytest.approx(scaled, rel=1e-5), 'precondition: a report of these results'
+    if error is None:
+        told['test']['mse'] = None
+        json.dump(told, open(folder + '/run.json', 'w'))
+    command(monkeypatch, 'ten', '--inverse', training=0)
+    assert not os.path.exists(folder + '/run.json')
+    assert results_error(folder) != pytest.approx(scaled, rel=1e-2), 'precondition: the results are in other units now'
+    assert np.load(folder + '/metrics.npy')[1] == pytest.approx(results_error(folder), rel=1e-4)
 
 
 @pytest.mark.parametrize('made', [dotdict, lambda fields: default_args(**fields)], ids=['dotdict', 'namespace'])
 def test_arguments_in_a_dotdict_are_saved_as_those_in_a_namespace(work, made):
-    args = made(vars(arguments('long_term_forecast', report=True)))
-    exp = Exp_Long_Term_Forecast(args)
-    trained = exp.train('run').state_dict()
+    given = vars(arguments('long_term_forecast', report=True, features='MS', label_len=3, moving_avg=5, run_seed=7, p_hidden_dims=[4, 2]))
+    exp = Exp_Long_Term_Forecast(made(dict(given)))
+    trained = exp.train('run').eval()
     exp.test('run')
+    expected = {name: 'cpu' if name == 'device' else value for name, value in given.items()}
     for path in ('checkpoints/run/config.json', 'results/run/run.json'):
-        told = json.load(open(path))['args']
-        assert told.get('model') == 'DLinear' and told['seq_len'] == 8 and told['learning_rate'] == 0.01, path
-        assert set(vars(default_args())) <= set(told)
-    assert same(tslib.load_model('checkpoints/run').state_dict(), trained)
+        assert json.load(open(path))['args'] == expected, path
+    loaded, x = tslib.load_model('checkpoints/run'), torch.randn(2, 8, 2)
+    trained.args = default_args(**{name: value for name, value in given.items() if name != 'device'})
+    assert tslib.forecast(loaded, x).shape == (2, 4, 1)
+    assert torch.equal(tslib.forecast(loaded, x), tslib.forecast(trained, x))
 
 
 # --- reading the weights back ----------------------------------------------------------------------------------------
 
-SEVERAL = dict(use_gpu=True, use_multi_gpu=True, gpu_type='cpu')  # without a GPU nn.DataParallel is a wrapper with its names
+class Several(nn.DataParallel):
+    """nn.DataParallel's names without its devices: the real one looks for GPUs and behaves differently where there are some."""
+
+    def __init__(self, module, device_ids=None):
+        nn.Module.__init__(self)
+        self.module = module
+
+    def forward(self, *inputs):
+        return self.module(*inputs)
 
 
-def on_several(task):
-    args = arguments(task, **SEVERAL)
-    args.device_ids = [0, 1]
-    exp = EXPERIMENTS[task](args)
-    assert isinstance(exp.model, nn.DataParallel) and all(name.startswith('module.') for name in exp.model.state_dict())
-    return exp
+@pytest.fixture
+def on(monkeypatch):  # makes an experiment on one device or on several GPUs
+    monkeypatch.setattr(nn, 'DataParallel', Several)
+
+    def make(devices, task):
+        args = arguments(task, **(dict(use_gpu=True, use_multi_gpu=True, gpu_type='cpu') if devices == 'several' else {}))
+        args.device_ids = [0, 1]
+        exp = EXPERIMENTS[task](args)
+        assert isinstance(exp.model, Several) == (devices == 'several')
+        return exp
+    return make
+
+
+def known(model):  # other weights than any initialisation or training gives
+    return {name: torch.full_like(weights, 0.25 + number) for number, (name, weights) in enumerate(model.state_dict().items())}
 
 
 @every_task
-@pytest.mark.parametrize('wrote, reads', [('several', 'one'), ('one', 'several'), ('several', 'several'), ('one', 'one')])
-def test_a_test_only_run_reads_the_checkpoint_of_one_device_and_of_several(work, task, wrote, reads):
-    make = {'one': experiment, 'several': on_several}
-    plain = lambda model: {name.removeprefix('module.'): weights.clone() for name, weights in model.state_dict().items()}
-    trained = plain(make[wrote](task).train('run'))
-    exp = make[reads](task)
-    assert not same(plain(exp.model), trained), 'precondition: a new model starts from other weights'
+@pytest.mark.parametrize('wrote', ['one', 'several'])
+@pytest.mark.parametrize('reads', ['one', 'several'])
+def test_a_test_only_run_reads_the_checkpoint_of_one_device_and_of_several(work, on, task, wrote, reads):
+    weights = known(on('one', task).model)
+    os.makedirs('checkpoints/run')
+    torch.save({'module.' * (wrote == 'several') + name: value for name, value in weights.items()}, 'checkpoints/run/checkpoint.pth')
+    exp = on(reads, task)
     exp.test('run', test=1)
-    assert same(plain(exp.model), trained)
+    assert same(exp.model.module.state_dict() if reads == 'several' else exp.model.state_dict(), weights)
+
+
+@every_task
+def test_a_training_on_several_devices_writes_their_names_and_load_model_reads_them(work, on, task):
+    trained = on('several', task).train('run').module.state_dict()
+    assert all(name.startswith('module.') for name in torch.load('checkpoints/run/checkpoint.pth', weights_only=True))
     assert same(tslib.load_model('checkpoints/run').state_dict(), trained)
+
+
+class Head(nn.Module):  # a child of the name that nn.DataParallel puts in front
+    def __init__(self, bias=False):
+        super().__init__()
+        self.module = nn.Linear(3, 3)
+        if bias:
+            self.bias = nn.Parameter(torch.zeros(3))
+
+
+@pytest.mark.parametrize('bias', [False, True], ids=['only child', 'beside a weight of the same last name'])
+@pytest.mark.parametrize('wrote', [lambda model: model, Several], ids=['one', 'several'])
+@pytest.mark.parametrize('reads', [lambda model: model, Several], ids=['one', 'several'])
+def test_a_model_with_a_child_called_module_keeps_its_names(work, monkeypatch, bias, wrote, reads):
+    monkeypatch.setattr(nn, 'DataParallel', Several)
+    model, fresh, started = Head(bias), Head(bias), Head(bias)
+    model.load_state_dict(known(model))
+    torch.save(wrote(model).state_dict(), 'checkpoint.pth')
+    load_weights(reads(fresh), 'checkpoint.pth')  # what the experiments and load_model call
+    recipe.start(reads(started), 'checkpoint.pth')  # --init
+    assert same(fresh.state_dict(), model.state_dict()) and same(started.state_dict(), model.state_dict())
 
 
 @every_task
@@ -347,3 +526,51 @@ def test_a_run_without_a_finite_validation_loss_stops_and_still_tests(work, bad)
     assert exp.best_epoch == 1, 'the weights in the checkpoint are those of the first epoch'
     exp.test('run')
     assert not np.isfinite(np.load('results/run/metrics.npy')[1])
+
+
+# --- an imputation batch without a masked value ----------------------------------------------------------------------
+
+class Masks:  # stands in for the random masks: per batch, whether the last step of the window is masked
+    def __init__(self, monkeypatch, masked):
+        self.masked, rand = iter(masked), torch.rand
+
+        def draw(shape, *args, **kwargs):
+            if not isinstance(shape, tuple):
+                return rand(shape, *args, **kwargs)
+            values = torch.ones(shape)
+            values[:, -1] = 0.0 if next(self.masked) else 1.0
+            return values
+        monkeypatch.setattr(torch, 'rand', draw)
+
+
+class Shift(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.by = nn.Parameter(torch.tensor(2.0))
+        self.target = None
+
+    def forward(self, x, *_):
+        return self.target + self.by
+
+
+def imputation(monkeypatch, masked, batches, **more):
+    exp = bare(Exp_Imputation, Shift(), task_name='imputation', learning_rate=0.0, **more)
+    truth = torch.randn(1, 4, 2)
+    exp.model.target = truth
+    Masks(monkeypatch, masked)
+    return exp, [(truth, truth, torch.zeros(1, 4, 1), torch.zeros(1, 4, 1))] * batches
+
+
+def test_a_validation_batch_without_a_masked_value_does_not_count(work, monkeypatch):
+    exp, batches = imputation(monkeypatch, [True, False, True], 3)
+    assert exp.vali(None, batches, nn.MSELoss()) == pytest.approx(4)  # 2 squared; the empty batch had no error to tell
+
+
+def test_a_training_batch_without_a_masked_value_does_not_count(work, monkeypatch, capsys):
+    exp, batches = imputation(monkeypatch, [True, False] + [True] * 2, 2, train_epochs=1)
+    steps, step = [], torch.optim.Adam.step
+    monkeypatch.setattr(torch.optim.Adam, 'step', lambda self, *args, **kwargs: (steps.append(1), step(self, *args, **kwargs))[1])
+    exp._get_data = lambda flag: (None, batches if flag == 'train' else batches[:1])
+    exp.train('run')
+    assert 'Train Loss: 4.0000000 Vali Loss: 4.0000000 Test Loss: 4.0000000' in capsys.readouterr().out
+    assert len(steps) == 1, 'a batch without an error moved the optimizer'

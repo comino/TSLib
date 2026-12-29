@@ -25,7 +25,7 @@ def test_evaluate_with_the_naive_forecast_as_model(tmp_path, monkeypatch, with_i
     forecast = [2 * t for t in test]  # model and Naive2 alike: twice the truth
 
     def load(training=True, dataset_file=None):
-        return SimpleNamespace(groups=groups, values=padded(train if training else test),
+        return SimpleNamespace(ids=np.array([f"{g[0]}{i % 2 + 1}" for i, g in enumerate(groups)]), groups=groups, values=padded(train if training else test),
                                frequencies=np.array([M4Meta.frequency_map[g] for g in groups]))
 
     monkeypatch.setattr(m4_summary.M4Dataset, "load", staticmethod(load))
@@ -40,3 +40,27 @@ def test_evaluate_with_the_naive_forecast_as_model(tmp_path, monkeypatch, with_i
     smape, owa, mape, _ = m4_summary.M4Summary(f"{tmp_path}/", str(tmp_path)).evaluate()
     assert set(owa.values()) == {1.0}  # as good as Naive2
     assert set(smape.values()) == {66.667} and set(mape.values()) == {100.0}  # 200 * t / 3t, 100 * t / t
+
+
+@pytest.mark.parametrize('order, wrong', [([1, 0], None), ([0, 0], KeyError)])
+def test_a_forecast_is_scored_against_the_series_of_its_id(tmp_path, monkeypatch, order, wrong):
+    groups = np.repeat(M4Meta.seasonal_patterns, 2)
+    ids = np.array([f"{group[0]}{'95'[i % 2]}" for i, group in enumerate(groups)])
+    horizons = [M4Meta.horizons_map[group] for group in groups]
+    test = [np.full(steps, 1.0 + 9 * (i % 2)) for i, steps in enumerate(horizons)]
+    train = [np.random.default_rng(i).random(60) for i in range(len(groups))]
+    monkeypatch.setattr(m4_summary.M4Dataset, "load", staticmethod(lambda training=True, dataset_file=None: SimpleNamespace(
+        ids=ids, groups=groups, values=padded(train if training else test), frequencies=np.array([M4Meta.frequency_map[g] for g in groups]))))
+    naive = pd.DataFrame(padded([2 * row for row in test]))
+    naive.insert(0, "id", ids)
+    naive.to_csv(tmp_path / "submission-Naive2.csv", index=False)
+    for i, group in enumerate(M4Meta.seasonal_patterns):  # exact forecasts, the rows in another order; or one series twice
+        rows = pd.DataFrame([test[2 * i], test[2 * i + 1]])
+        rows.insert(0, "id", ids[2 * i:2 * i + 2])
+        rows.iloc[order].to_csv(tmp_path / f"{group}_forecast.csv", index=False)
+    summary = m4_summary.M4Summary(f"{tmp_path}/", str(tmp_path))
+    if wrong:
+        with pytest.raises(wrong):
+            summary.evaluate()
+    else:
+        assert set(summary.evaluate()[0].values()) == {0.0}

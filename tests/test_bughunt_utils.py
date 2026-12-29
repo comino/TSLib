@@ -103,6 +103,16 @@ def test_early_stopping_stops_when_no_loss_is_finite(tmp_path, losses):  # --pat
     assert torch.load(tmp_path / 'checkpoint.pth')['weight'].item() == 0.0, 'a loss that is no better was saved'
 
 
+def test_early_stopping_takes_no_loss_of_minus_infinity_as_the_best(tmp_path):
+    stopper = EarlyStopping(patience=2)
+    model = torch.nn.Linear(1, 1)
+    for epoch, loss in enumerate([0.5, float('-inf'), 0.6]):
+        assert not stopper.early_stop
+        torch.nn.init.constant_(model.weight, epoch)
+        stopper(loss, model, str(tmp_path))
+    assert stopper.early_stop and torch.load(tmp_path / 'checkpoint.pth')['weight'].item() == 0.0
+
+
 def test_early_stopping_counts_anew_from_the_first_finite_loss(tmp_path):
     stopper = EarlyStopping(patience=2)
     model = torch.nn.Linear(1, 1)

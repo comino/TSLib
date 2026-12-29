@@ -1,5 +1,6 @@
 """The arithmetic of the experiments: anomaly detection with --features MS, --inverse, and the M4 files."""
 import re
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -42,7 +43,7 @@ def machine(work):  # the PSM files, three sensors on different levels; returns 
         frame = pd.DataFrame(values.astype(float))
         frame.insert(0, 'time', range(len(frame)))
         frame.to_csv(work / f'{name}.csv', index=False)
-    return [(values - train.mean(0)) / train.std(0) for values in (train, test)]
+    return [(values - train.mean(0)) / train.std(0) for values in (train, test)] + [work]
 
 
 def anomaly_args(**more):
@@ -51,8 +52,11 @@ def anomaly_args(**more):
 
 
 @pytest.mark.parametrize('features', ['M', 'MS'])
-def test_an_exact_reconstruction_has_no_loss(machine, features):
-    exp = bare(Exp_Anomaly_Detection, Output(lambda x: x), **anomaly_args(features=features))
+@pytest.mark.parametrize('channel', [0, 1, 2])
+def test_the_validation_loss_is_the_error_over_every_channel(machine, features, channel):
+    exp = bare(Exp_Anomaly_Detection, Output(lambda x: x + 3 * torch.eye(3)[channel]), **anomaly_args(features=features))
+    assert exp.vali(*exp._get_data('val'), exp._select_criterion()) == pytest.approx(3, rel=1e-5)  # 3 squared on one of three
+    exp.model = Output(lambda x: x)
     assert exp.vali(*exp._get_data('val'), exp._select_criterion()) == 0
 
 
@@ -70,23 +74,37 @@ def test_features_ms_trains_the_reconstruction_of_every_channel(machine):
     assert torch.equal(errors['MS'], errors['M'])
 
 
-@pytest.mark.parametrize('step', ['train', 'test'])
+@pytest.mark.parametrize('step', ['train', 'vali', 'test'])
 def test_a_reconstruction_of_fewer_channels_is_refused(machine, step):  # it would be compared with every channel
     weight = nn.Parameter(torch.ones(1))
     model = Output(lambda x: x[:, :, -1:] * weight)
     model.weight = weight
     exp = bare(Exp_Anomaly_Detection, model, **anomaly_args(features='MS', c_out=1))
     with pytest.raises(ValueError, match='c_out.*enc_in'):
-        getattr(exp, step)('run')
+        getattr(exp, step)(*([*exp._get_data('val'), nn.MSELoss()] if step == 'vali' else ['run']))
 
 
 def test_the_threshold_is_a_percentile_of_training_and_test_errors_together(machine, capsys):
     # the protocol page names this choice; it is the one of the Anomaly Transformer's solver.py (combined_energy)
     bare(Exp_Anomaly_Detection, Output(torch.zeros_like), **anomaly_args(anomaly_ratio=5)).test('run')
-    train, test = [np.concatenate([(rows[i:i + 8] ** 2).mean(1) for i in range(len(rows) - 7)]) for rows in machine]
+    train, test = [np.concatenate([(rows[i:i + 8] ** 2).mean(1) for i in range(len(rows) - 7)]) for rows in machine[:2]]
     expected = np.percentile(np.concatenate([train, test]), 95)
     assert abs(expected - np.percentile(train, 95)) > 0.01, 'precondition: the training errors alone give another one'
     assert float(re.search(r'Threshold : ([\d.]+)', capsys.readouterr().out).group(1)) == pytest.approx(expected, rel=1e-4)
+
+
+def test_a_step_at_the_threshold_is_no_anomaly(machine):  # solver.py: test_energy > thresh. An exact model has only ties
+    bare(Exp_Anomaly_Detection, Output(lambda x: x), **anomaly_args(anomaly_ratio=5)).test('run')
+    labels = np.concatenate([np.arange(40)[i:i + 8] >= 30 for i in range(33)])
+    told = re.search(r'Accuracy : ([\d.]+)', (machine[2] / 'result_anomaly_detection.txt').read_text()).group(1)
+    assert float(told) == pytest.approx(1 - labels.mean(), abs=1e-4), 'all steps would be anomalies, or some'
+
+
+def test_the_protocol_page_names_the_threshold():
+    page = (Path(__file__).parent.parent / 'docs' / 'research' / 'protocol.md').read_text()
+    line = next(line for line in page.splitlines() if 'threshold' in line)
+    for part in ('percentile', 'training', 'test', '`--anomaly_ratio`', 'above', 'validation', 'solver.py'):
+        assert part in line, part
 
 
 # --- --inverse --------------------------------------------------------------------------------------------------------
@@ -101,34 +119,81 @@ def series(work):
 
 
 FORECASTS = [(Exp_Long_Term_Forecast, 'long_term_forecast'), (Exp_Zero_Shot_Forecast, 'zero_shot_forecast')]
-SCALED = [0.25, 0.5, -1.0, 2.0]  # what the stub forecasts on its channels, in units of the scaled data
+on_forecasts = pytest.mark.parametrize('Exp, task', FORECASTS)
+SCALED = np.array([0.25, 0.5, -1.0, 2.0])
 
 
-@pytest.mark.parametrize('Exp, task', FORECASTS)
-@pytest.mark.parametrize('features, c_out, forecast_of', [  # per output channel of the test: (channel of the model, series)
-    ('MS', 1, [(0, 2)]), ('MS', 2, [(1, 2)]), ('MS', 3, [(2, 2)]), ('MS', 4, [(3, 2)]),  # MS: the last one is the target
-    ('M', 3, [(0, 0), (1, 1), (2, 2)]), ('S', 1, [(0, 2)]),
-    ('S', 3, [(0, 2), (1, 2), (2, 2)])])  # every output is a forecast of the one series, as without --inverse
-def test_inverse_gives_the_forecast_in_the_units_of_its_series(series, Exp, task, features, c_out, forecast_of):
-    model = Output(lambda x: torch.tensor(SCALED[:c_out]).expand(len(x), 4, c_out))
-    exp = bare(Exp, model, task_name=task, data='custom', root_path='.', data_path='data.csv', target='c', features=features,
-               seq_len=8, label_len=4, pred_len=4, enc_in=3, c_out=c_out, batch_size=8, inverse=True)
-    exp.test('run')
-    train = series[:70]  # --data custom: the scaler is fitted on the first 70 %
-    expected = [SCALED[channel] * train[:, column].std() + train[:, column].mean() for channel, column in forecast_of]
+def outputs(first, width):  # what the stub forecasts from the first series of the window: [.., 4 steps, width], scaled
+    return first[..., -4:, None] * SCALED[:width] + np.arange(4)[:, None] + np.arange(width)
+
+
+def stub(Exp, task, width, **more):
+    model = Output(lambda x: torch.tensor(outputs(x[:, :, 0].numpy(), width), dtype=torch.float32))
+    return bare(Exp, model, **{**dict(task_name=task, data='custom', root_path='.', data_path='data.csv', target='c', seq_len=8,
+                                      label_len=4, pred_len=4, enc_in=3, c_out=width, batch_size=8), **more})
+
+
+@on_forecasts
+@pytest.mark.parametrize('features, c_out, width, forecast_of', [  # per channel of the result: (output of the model, series)
+    ('MS', 1, 1, [(0, 2)]), ('MS', 2, 2, [(1, 2)]), ('MS', 3, 3, [(2, 2)]), ('MS', 4, 4, [(3, 2)]),  # MS: the last is the target
+    ('MS', 1, 3, [(2, 2)]),  # DLinear and others return every series whatever --c_out says
+    ('M', 3, 3, [(0, 0), (1, 1), (2, 2)]), ('S', 1, 1, [(0, 2)]),
+    ('S', 3, 3, [(0, 2), (1, 2), (2, 2)])])  # every output is a forecast of the one series, as without --inverse
+def test_inverse_gives_the_forecast_in_the_units_of_its_series(series, Exp, task, features, c_out, width, forecast_of):
+    stub(Exp, task, width, c_out=c_out, features=features, inverse=True).test('run')
+    mean, std = series[:70].mean(0), series[:70].std(0)  # --data custom: the scaler is fitted on the first 70 %
+    first = ((series - mean) / std)[:, 2 if features == 'S' else 0]
+    scaled = np.stack([outputs(first[start - 8:start], width) for start in range(80, 97)])  # the windows of the last 20 %
+    expected = np.stack([scaled[:, :, output] * std[column] + mean[column] for output, column in forecast_of], axis=-1)
     pred, true = np.load('results/run/pred.npy'), np.load('results/run/true.npy')
-    assert pred.shape == (17, 4, len(forecast_of)) and np.allclose(pred, expected, rtol=1e-5)
-    assert np.allclose(true[0], series[80:84] if features == 'M' else series[80:84, 2:], rtol=1e-4)
+    assert pred.shape == expected.shape
+    np.testing.assert_allclose(pred, expected, rtol=1e-4)
+    truth = np.stack([series[start:start + 4] for start in range(80, 97)])
+    np.testing.assert_allclose(true, truth if features == 'M' else truth[:, :, 2:], rtol=1e-4, atol=1e-4)
 
 
-def test_a_run_with_inverse_and_two_outputs_for_three_series_finishes(series):
+@on_forecasts
+@pytest.mark.parametrize('inverse', [False, True])
+@pytest.mark.parametrize('width', [2, 4])
+def test_a_forecast_of_another_number_of_series_is_refused(series, Exp, task, inverse, width):  # csv.md: --c_out is the count
+    with pytest.raises(ValueError, match=f'{width} .*3 series.*--c_out'):
+        stub(Exp, task, width, features='M', inverse=inverse).test('run')
+
+
+def test_a_training_for_another_number_of_series_is_refused(series):
+    exp = stub(Exp_Long_Term_Forecast, 'long_term_forecast', 2, features='M', train_epochs=1)
+    exp.model.weight = nn.Parameter(torch.ones(1))
+    with pytest.raises(ValueError, match='2 .*3 series.*--c_out'):
+        exp.train('run')
+
+
+@on_forecasts
+@pytest.mark.parametrize('features, width', [('M', 3), ('MS', 2)])
+def test_inverse_of_a_half_precision_forecast_does_not_overflow(work, series, Exp, task, features, width):
+    # float16 ends at 65504; mixed precision returns it. Series around 100000, and the forecast 0: their mean
+    frame = pd.read_csv('data.csv')
+    frame[['a', 'b', 'c']] = 100000 + np.random.default_rng(1).normal(size=(100, 3))
+    frame.to_csv('data.csv', index=False)
+    exp = stub(Exp, task, width, features=features, inverse=True)
+    exp.model = Output(lambda x: torch.zeros(len(x), 4, width, dtype=torch.float16))
+    exp.test('run')
+    mean = frame[['a', 'b', 'c']][:70].mean().to_numpy()
+    np.testing.assert_allclose(np.load('results/run/pred.npy')[0, 0], mean if features == 'M' else mean[2:], atol=0.02)
+    assert np.isfinite(np.load('results/run/metrics.npy')).all()
+
+
+def test_a_run_with_two_outputs_for_three_series_forecasts_the_same_with_inverse(series):
     args = default_args(task_name='long_term_forecast', model='Transformer', data='custom', root_path='.', data_path='data.csv',
                         target='c', features='MS', seq_len=8, label_len=4, pred_len=4, enc_in=3, dec_in=3, c_out=2, d_model=8,
-                        d_ff=8, n_heads=2, batch_size=8, train_epochs=1, num_workers=0, inverse=True)
+                        d_ff=8, n_heads=2, batch_size=8, train_epochs=1, num_workers=0)
     exp = Exp_Long_Term_Forecast(args)
     exp.train('run')
     exp.test('run')
-    assert np.load('results/run/pred.npy').shape == (17, 4, 1)
+    scaled = np.load('results/run/pred.npy')
+    args.inverse = True
+    exp.test('run')
+    assert scaled.shape == (17, 4, 1) and scaled.std() > 0
+    np.testing.assert_allclose(np.load('results/run/pred.npy'), scaled * series[:70, 2].std() + series[:70, 2].mean(), rtol=1e-4)
 
 
 # --- M4 ---------------------------------------------------------------------------------------------------------------
@@ -136,7 +201,7 @@ def test_a_run_with_inverse_and_two_outputs_for_three_series_finishes(series):
 def write_m4(patterns, count):
     """`count` series per pattern: 130 random values to train on, then the constant `last` of each; returns (ids, last)."""
     groups = np.repeat(patterns, count)
-    ids = [f'{group[0]}{i + 1}' for i, group in enumerate(groups)]
+    ids = [f'{group[0]}{(37 * i + 91) % 101}' for i, group in enumerate(groups)]  # M4 has them in no order a row number gives
     train = np.random.default_rng(0).random((len(ids), 130)) + 1
     test = np.full((len(ids), 48), np.nan)
     for row, group in enumerate(groups):
@@ -181,18 +246,31 @@ def test_m4_scores_the_files_the_experiment_wrote(capsys):
     assert scores == {'smape': {66.667}, 'mape': {100.0}, 'owa': {1.0}}  # 200 * t / 3t, 100 * t / t, as good as Naive2
 
 
+@pytest.mark.parametrize('pattern, horizon', [('Hourly', 48), ('Weekly', 13), ('Yearly', 6)])
+@pytest.mark.parametrize('steps_before', [0, 1, 2])  # in units of the input: SCINet returns zeros or its input in front
+def test_the_m4_validation_scores_the_horizon(pattern, horizon, steps_before):
+    write_m4([pattern], 3)
+    exp = Exp_Short_Term_Forecast(m4_args(pattern))  # the series go on with their last value
+    exp.model = Output(lambda x: torch.cat([torch.zeros(len(x), steps_before * x.shape[1], 1), x[:, -1:].expand(-1, horizon, 1)], 1))
+    loss = exp.vali(exp._get_data('train')[1], exp._get_data('val')[1], exp._select_criterion())
+    assert float(loss) == pytest.approx(0, abs=1e-10)
+    exp.model = Output(lambda x: torch.cat([x[:, -1:].expand(-1, horizon, 1)] * (1 + steps_before) + [x[:, -1:].expand(-1, horizon, 1) + 3], 1))
+    assert float(exp.vali(exp._get_data('train')[1], exp._get_data('val')[1], exp._select_criterion())) == pytest.approx(9, rel=1e-5)
+
+
+@pytest.mark.parametrize('pattern, horizon', [('Hourly', 48), ('Weekly', 13)])
 @pytest.mark.parametrize('model, more', [('SCINet', dict(d_layers=1)), ('SCINet', dict(d_layers=2)), ('DLinear', {})])
-def test_a_model_that_returns_its_input_steps_too_runs_the_m4_experiment(model, more):
+def test_a_model_that_returns_its_input_steps_too_runs_the_m4_experiment(pattern, horizon, model, more):
     # SCINet returns input and horizon; the horizon is the end of it, as the training and tslib.forecast cut it
-    ids, _ = write_m4(['Hourly'], 3)
-    exp = Exp_Short_Term_Forecast(m4_args('Hourly', model, **more))
+    ids, _ = write_m4([pattern], 3)
+    exp = Exp_Short_Term_Forecast(m4_args(pattern, model, **more))
     trained = exp.train('run')
     exp.test('run')
     trained.args = exp.args
     with open('training.npz', 'rb') as file:
-        past = torch.tensor(np.load(file)[:, -96:, None], dtype=torch.float32)
+        past = torch.tensor(np.load(file)[:, -2 * horizon:, None], dtype=torch.float32)
     with torch.no_grad():
         expected = torch.cat([forecast(trained.eval(), one[None]) for one in past])[:, :, 0]
-    written = pd.read_csv('m4_results/' + model + '/Hourly_forecast.csv')
-    np.testing.assert_allclose(written[[f'V{i + 1}' for i in range(48)]], expected, rtol=1e-4)
+    written = pd.read_csv('m4_results/' + model + f'/{pattern}_forecast.csv')
+    np.testing.assert_allclose(written[[f'V{i + 1}' for i in range(horizon)]], expected, rtol=1e-4)
     assert expected.std() > 0, 'precondition: a forecast, not the zeros SCINet puts in place of its input'
