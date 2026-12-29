@@ -80,13 +80,19 @@ def test_model_id_picks_among_several_local_sets(tmp_path, hub):
     assert [len(uea(tmp_path, 'TRAIN', name)) for name in ('One', 'Two')] == [2, 4]
     with pytest.raises(ValueError, match="One.*Two.*--model_id"):
         uea(tmp_path, 'TRAIN', 'experiment1')
+    with pytest.raises(FileNotFoundError, match='One_TEST.ts'):
+        uea(tmp_path, 'TEST', 'One')
+    (tmp_path / 'One_TRAIN.ts').rename(tmp_path / 'One_train.ts')
+    assert len(uea(tmp_path, 'TRAIN', 'One')) == 2
     assert hub.asked == []
 
 
-@pytest.mark.parametrize('model_id, file', [('.Heartbeat', '.Heartbeat_TRAIN.ts'), ('Heartbeat', 'Heartbeat_train.ts'), ('run7', 'Heartbeat_train.ts')])
+@pytest.mark.parametrize('model_id, file', [('.Heartbeat', '.Heartbeat_TRAIN.ts'), ('Heartbeat', 'Heartbeat_train.ts'), ('run7', 'Heartbeat_train.ts'),
+                                            ('sets/Heartbeat', 'sets/Heartbeat_TRAIN.ts')])
 def test_a_readable_local_file_is_found_however_it_is_spelt(tmp_path, hub, model_id, file):
-    # the file named by --model_id is read whatever a search lists (a search skips a leading dot, and on macOS
-    # Heartbeat_TRAIN.ts opens Heartbeat_train.ts); macOS' own ._ companions are no data set
+    # the file --model_id names is read before any search of the folder, which would miss the one in a subfolder (and on
+    # macOS other spellings of the same file); macOS' own ._ companions are no data set
+    (tmp_path / 'sets').mkdir()
     write_ts(tmp_path, 'Heartbeat', 'TRAIN', [[1, 2, 3], [2, 3, 5]])
     (tmp_path / 'Heartbeat_TRAIN.ts').rename(tmp_path / file)
     (tmp_path / '._Heartbeat_TRAIN.ts').write_text('')
