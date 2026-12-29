@@ -125,6 +125,26 @@ def test_a_refusal_names_every_choice():
     assert all(task in str(refused.value) for task in MODELS["TiDE"].tasks)
 
 
+@pytest.mark.parametrize("name", ["missing.Model", "DLinear.Model", "", "a b", "../DLinear"])
+def test_a_name_that_cannot_be_a_file_gets_the_names_too(name):
+    for call in (lambda: build_model(name), lambda: Exp_Long_Term_Forecast(default_args(model=name))):
+        with pytest.raises(ValueError, match="no model .*DLinear.*iTransformer"):
+            call()
+
+
+def test_a_note_speaks_only_of_tasks_the_model_offers():
+    words = {"imputation": "imputation", "anomaly detection": "anomaly_detection", "classification": "classification"}
+    assert not [(name, task) for name, entry in MODELS.items() for word, task in words.items()
+                if word in entry.note and task not in entry.tasks]
+    assert "anomaly detection: pred_len = seq_len" in MODELS["PAttn"].note  # what it does need stays said
+
+
+@pytest.mark.parametrize("name", [name for name in list_models("classification") if name not in OPTIONAL])
+def test_classification_asks_for_the_number_of_classes(name):  # run.py has no default for it: it comes from the data
+    with pytest.raises(ValueError, match="num_class"):
+        build_model(name, task_name="classification", seq_len=96, pred_len=0, enc_in=7)
+
+
 @pytest.mark.parametrize("task", [None, "", "forecast"])
 def test_a_task_name_that_is_no_task_is_refused(task):
     with pytest.raises(ValueError, match="iTransformer does not offer"):  # None used to pass as "do not check"

@@ -70,10 +70,15 @@ def resblock_parameters(n_in, hidden, n_out):
 @pytest.mark.parametrize("stack, layers", [("encoders", "e_layers"), ("decoders", "d_layers")])
 def test_tide_layers_have_their_own_weights(stack, layers, task, horizon):
     # --e_layers, --d_layers "num of encoder / decoder layers": the paper stacks residual blocks, each with its weights.
-    model = build("TiDE", task_name=task, **{layers: 4})
-    n_in, n_out = (96 + (96 + 24) * 2, 32) if stack == "encoders" else (32, 3 * horizon)  # the stack's first or last block
+    future = 0 if task == "imputation" else horizon  # imputation has no steps after the window
+    model = build("TiDE", task_name=task, pred_len=future, **{layers: 4})
+    n_in, n_out = (96 + (96 + future) * 2, 32) if stack == "encoders" else (32, 3 * horizon)  # the stack's first or last block
     expected = resblock_parameters(n_in, 32, n_out) + 3 * resblock_parameters(32, 32, 32)
     assert sum(p.numel() for p in getattr(model, stack).parameters()) == expected
+    x, x_mark, y_mark = windows(model)  # and the widths are those of the task's input
+    with torch.no_grad():
+        out = model(x, x_mark, None, None, torch.ones_like(x)) if task == "imputation" else forecast(model, x, x_mark, y_mark)
+    assert out.shape == (2, horizon, 3)
 
 
 def test_scinet_applies_the_dropout_argument():

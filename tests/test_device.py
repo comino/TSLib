@@ -10,12 +10,13 @@ from tslib import build_model, forecast
 
 TSLIB = Path(__file__).resolve().parent.parent / "tslib"
 # known and open: Times2D (its fix changes results on a GPU) and four pretrained models (need a GPU and weights to
-# prove); the wavelet layer follows the device of the arguments
-ASKS = {"Times2D", "Chronos", "Chronos2", "Moirai", "TimesFM", "DWT_Decomposition"}
+# prove)
+ASKS = {"Times2D", "Chronos", "Chronos2", "Moirai", "TimesFM"}
 
 
 def test_no_other_model_or_layer_chooses_a_device():
-    code = {path.stem: re.sub(r"#.*", "", path.read_text()) for folder in ("models", "layers")
+    code = {path.stem: re.sub(r"#.*|torch\.cuda\.amp\.autocast", "", path.read_text())  # mixed precision chooses no device
+            for folder in ("models", "layers")
             for path in (TSLIB / folder).glob("*.py")}
     assert {name for name, text in code.items() if re.search(r"cuda|[\'\"]mps|is_available|torch\.accelerator", text)} == ASKS
 
