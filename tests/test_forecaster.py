@@ -437,9 +437,9 @@ def test_a_step_that_only_the_index_can_name_is_continued():
         assert list(model.predict().index) == list(index[-3:])
 
 
-def small(index, seq_len=4, pred_len=1):
+def small(index, seq_len=4, pred_len=1, name="DLinear", **settings):
     frame = pd.DataFrame({"a": np.sin(np.arange(len(index)))}, index=index)
-    return Forecaster("DLinear", seq_len=seq_len, pred_len=pred_len, train_epochs=1, verbose=False).fit(frame), frame
+    return Forecaster(name, seq_len=seq_len, pred_len=pred_len, train_epochs=1, verbose=False, **settings).fit(frame), frame
 
 
 @pytest.mark.parametrize("freq, hour", [("D", 12), ("24h", 13)])  # the clocks go forward in the night to March 31
@@ -462,7 +462,7 @@ def test_dates_of_any_century_continue(tmp_path, start, carries):
 
 
 @pytest.mark.parametrize("freq", ["D", "24h"])
-@pytest.mark.parametrize("start", ["2024-01-01 02:30", "2024-07-01 02:30"])  # 02:30 is missing on March 31 and there twice on October 27
+@pytest.mark.parametrize("start", ["2024-01-01 02:30", "2024-02-25 02:30", "2024-07-01 02:30"])  # 02:30 is missing on March 31 and there twice on October 27
 def test_a_clock_change_after_the_forecast_does_not_matter(start, freq):
     index = pd.date_range(start, periods=11, freq=freq, tz="Europe/Berlin")
     model, frame = small(index[:10])
@@ -616,10 +616,21 @@ def test_an_index_whose_frequency_has_another_name_keeps_its_calendar_features(m
     index = pd.date_range("2024-01-01", periods=200, freq="60min")  # one step, two names: hourly features either way
     model, spy, _ = spied(monkeypatch, pd.DataFrame({"a": np.arange(200.0)}, index=index))
     assert model.step == "h" and spy.args.freq == "h" and spy.calls[0][2].shape[-1] == WIDTH["h"]
-    for freq, letter in (("24h", "d"), ("168h", "w")):  # days and weeks, whatever the clocks do in spring
-        index = pd.date_range("2024-01-01 12:00", periods=200, freq=freq, tz="Europe/Berlin")
-        model, spy, _ = spied(monkeypatch, pd.DataFrame({"a": np.arange(200.0)}, index=index))
-        assert model.step == freq and spy.args.freq == letter and spy.calls[0][2].shape[-1] == WIDTH[letter]
+
+
+@pytest.mark.parametrize("start, rows, freq, letter", [
+    ("2023-11-01", 40, "24h", "d"), ("2023-11-01", 16, "168h", "w"),  # winter: pandas reads days and weeks from the dates
+    ("2024-09-20", 60, "24h", "h")])  # over the clock change it reads 24h: hours
+def test_steps_of_24_hours_keep_the_calendar_features_their_dates_were_read_with(tmp_path, start, rows, freq, letter):
+    model, frame = small(pd.date_range(start, periods=rows, freq=freq, tz="Europe/Berlin"), name="iTransformer", **SMALL)
+    assert model.step == freq and model.model.args.freq == letter
+    model.save(tmp_path)
+    pd.testing.assert_frame_equal(Forecaster.load(tmp_path).predict(frame), model.predict())
+    config = json.loads((tmp_path / "config.json").read_text())
+    config["forecaster"]["step"] = {"d": "D", "w": "W-WED", "h": "24h"}[letter]  # as it was saved before: one name for both
+    del config["forecaster"]["calendar"]
+    (tmp_path / "config.json").write_text(json.dumps(config))
+    np.testing.assert_array_equal(Forecaster.load(tmp_path).predict(frame), model.predict())
 
 
 def test_days_counted_in_another_time_zone_continue():
