@@ -39,12 +39,15 @@ def build_model(name, **overrides):
     not offer run.py's default task is built for its own first task; dec_in and c_out follow enc_in when the
     caller names neither (not in classification, which does not use them); a label_len longer than the window
     is half the window; a model that cannot run on a default gets the value its registry entry names.
+    Classification needs num_class from the caller.
     """
     entry = registry.entry(name)
     task = overrides.get('task_name', default_args().task_name)
     if 'task_name' not in overrides and task not in entry.tasks:
         task = entry.tasks[0]
     registry.check(name, task)
+    if task == 'classification' and 'num_class' not in overrides:
+        raise ValueError(f'classification needs num_class, the number of classes: build_model({name!r}, ..., num_class=4)')
     follow = 'enc_in' in overrides and task != 'classification' and not {'dec_in', 'c_out'} & set(overrides)
     channels = dict.fromkeys(('dec_in', 'c_out'), overrides['enc_in']) if follow else {}
     args = default_args(**{**channels, **overrides, 'model': name, 'task_name': task})

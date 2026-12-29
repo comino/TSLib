@@ -183,7 +183,7 @@ class WPMixerCore(nn.Module):
                  embedding_dropout=[],
                  tfactor=[],
                  dfactor=[],
-                 device=[],
+                 *,  # a device came here: an old positional call must fail
                  patch_len=[],
                  patch_stride=[],
                  no_decomposition=[],
@@ -198,7 +198,6 @@ class WPMixerCore(nn.Module):
         self.d_model = d_model
         self.dropout = dropout
         self.embedding_dropout = embedding_dropout
-        self.device = device
         self.no_decomposition = no_decomposition
         self.tfactor = tfactor
         self.dfactor = dfactor
@@ -213,7 +212,6 @@ class WPMixerCore(nn.Module):
                                                  d_model=self.d_model,
                                                  tfactor=self.tfactor,
                                                  dfactor=self.dfactor,
-                                                 device=self.device,
                                                  no_decomposition=self.no_decomposition,
                                                  use_amp=self.use_amp)
 
@@ -285,7 +283,6 @@ class Model(nn.Module):
                                        embedding_dropout=self.args.dropout,
                                        tfactor=tfactor,
                                        dfactor=dfactor,
-                                       device=self.args.device,
                                        patch_len=self.args.patch_len,
                                        patch_stride=stride,
                                        no_decomposition=no_decomposition,

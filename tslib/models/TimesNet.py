@@ -4,6 +4,7 @@ import torch.nn.functional as F
 import torch.fft
 from tslib.layers.Embed import DataEmbedding
 from tslib.layers.Conv_Blocks import Inception_Block_V1
+from tslib.layers.StandardNorm import masked_standardize
 
 
 def FFT_for_Period(x, k=2):
@@ -129,14 +130,7 @@ class Model(nn.Module):
 
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
         # Normalization from Non-stationary Transformer
-        means = torch.sum(x_enc, dim=1) / torch.sum(mask == 1, dim=1)
-        means = means.unsqueeze(1).detach()
-        x_enc = x_enc.sub(means)
-        x_enc = x_enc.masked_fill(mask == 0, 0)
-        stdev = torch.sqrt(torch.sum(x_enc * x_enc, dim=1) /
-                           torch.sum(mask == 1, dim=1) + 1e-5)
-        stdev = stdev.unsqueeze(1).detach()
-        x_enc = x_enc.div(stdev)
+        x_enc, means, stdev = masked_standardize(x_enc, mask)
 
         # embedding
         enc_out = self.enc_embedding(x_enc, x_mark_enc)  # [B,T,C]

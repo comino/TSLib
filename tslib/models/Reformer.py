@@ -4,6 +4,7 @@ import torch.nn.functional as F
 from tslib.layers.Transformer_EncDec import Encoder, EncoderLayer
 from tslib.layers.SelfAttention_Family import ReformerLayer
 from tslib.layers.Embed import DataEmbedding
+from tslib.layers.StandardNorm import observed
 
 
 class Model(nn.Module):
@@ -121,7 +122,7 @@ class Model(nn.Module):
             dec_out = self.short_forecast(x_enc, x_mark_enc, x_dec, x_mark_dec)
             return dec_out[:, -self.pred_len:, :]  # [B, L, D]
         if self.task_name == 'imputation':
-            dec_out = self.imputation(x_enc, x_mark_enc)
+            dec_out = self.imputation(observed(x_enc, mask), x_mark_enc)
             return dec_out  # [B, L, D]
         if self.task_name == 'anomaly_detection':
             dec_out = self.anomaly_detection(x_enc)

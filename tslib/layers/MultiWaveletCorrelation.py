@@ -385,7 +385,7 @@ class MultiWaveletCross(nn.Module):
         x_o = torch.matmul(x, self.rc_o)
 
         x = torch.zeros(B, N * 2, c, self.k,
-                        device=x.device)
+                        device=x_e.device, dtype=torch.promote_types(x_e.dtype, torch.float))
         x[..., ::2, :, :] = x_e
         x[..., 1::2, :, :] = x_o
         return x
@@ -426,13 +426,13 @@ class FourierCrossAttentionW(nn.Module):
         self.index_k_v = list(range(0, min(int(xv.shape[3] // 2), self.modes1)))
 
         # Compute Fourier coefficients
-        xq_ft_ = torch.zeros(B, H, E, len(self.index_q), device=xq.device, dtype=torch.cfloat)
         xq_ft = torch.fft.rfft(xq, dim=-1)
+        xq_ft_ = torch.zeros(B, H, E, len(self.index_q), device=xq.device, dtype=torch.promote_types(xq_ft.dtype, torch.cfloat))
         for i, j in enumerate(self.index_q):
             xq_ft_[:, :, :, i] = xq_ft[:, :, :, j]
 
-        xk_ft_ = torch.zeros(B, H, E, len(self.index_k_v), device=xq.device, dtype=torch.cfloat)
         xk_ft = torch.fft.rfft(xk, dim=-1)
+        xk_ft_ = torch.zeros(B, H, E, len(self.index_k_v), device=xq.device, dtype=torch.promote_types(xk_ft.dtype, torch.cfloat))
         for i, j in enumerate(self.index_k_v):
             xk_ft_[:, :, :, i] = xk_ft[:, :, :, j]
         xqk_ft = (self.compl_mul1d("bhex,bhey->bhxy", xq_ft_, xk_ft_))
@@ -446,7 +446,7 @@ class FourierCrossAttentionW(nn.Module):
         xqkv_ft = self.compl_mul1d("bhxy,bhey->bhex", xqk_ft, xk_ft_)
 
         xqkvw = xqkv_ft
-        out_ft = torch.zeros(B, H, E, L // 2 + 1, device=xq.device, dtype=torch.cfloat)
+        out_ft = torch.zeros(B, H, E, L // 2 + 1, device=xq.device, dtype=torch.promote_types(xqkvw.dtype, torch.cfloat))
         for i, j in enumerate(self.index_q):
             out_ft[:, :, :, j] = xqkvw[:, :, :, i]
 
@@ -494,7 +494,7 @@ class sparseKernelFT1d(nn.Module):
         x_fft = torch.fft.rfft(x)
         # Multiply relevant Fourier modes
         l = min(self.modes1, N // 2 + 1)
-        out_ft = torch.zeros(B, c * k, N // 2 + 1, device=x.device, dtype=torch.cfloat)
+        out_ft = torch.zeros(B, c * k, N // 2 + 1, device=x.device, dtype=torch.promote_types(x_fft.dtype, torch.cfloat))
         out_ft[:, :, :l] = self.compl_mul1d("bix,iox->box", x_fft[:, :, :l],
                                             torch.complex(self.weights1, self.weights2)[:, :, :l])
         x = torch.fft.irfft(out_ft, n=N)
@@ -581,7 +581,7 @@ class MWT_CZ1d(nn.Module):
         x_o = torch.matmul(x, self.rc_o)
 
         x = torch.zeros(B, N * 2, c, self.k,
-                        device=x.device)
+                        device=x_e.device, dtype=torch.promote_types(x_e.dtype, torch.float))
         x[..., ::2, :, :] = x_e
         x[..., 1::2, :, :] = x_o
         return x

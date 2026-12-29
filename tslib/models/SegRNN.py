@@ -2,6 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from tslib.layers.Autoformer_EncDec import series_decomp
+from tslib.layers.StandardNorm import observed
 
 
 class Model(nn.Module):
@@ -108,7 +109,7 @@ class Model(nn.Module):
             dec_out = self.forecast(x_enc)
             return dec_out[:, -self.pred_len:, :]  # [B, L, D]
         if self.task_name == 'imputation':
-            dec_out = self.imputation(x_enc)
+            dec_out = self.imputation(observed(x_enc, mask))
             return dec_out  # [B, L, D]
         if self.task_name == 'anomaly_detection':
             dec_out = self.anomaly_detection(x_enc)

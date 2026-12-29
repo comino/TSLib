@@ -271,6 +271,9 @@ class Model(nn.Module):
         self.temporal_fusion_decoder = TemporalFusionDecoder(configs)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
+        if x_mark_enc is None or x_mark_dec is None:  # all this model knows of the future
+            raise ValueError('TemporalFusionTransformer needs the time features of the window and of the horizon: '
+                             'tslib.forecast(model, x, x_mark, y_mark)')
         # Normalization from Non-stationary Transformer
         means = x_enc.mean(1, keepdim=True).detach()
         x_enc = x_enc - means

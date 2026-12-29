@@ -14,6 +14,7 @@ PRETRAINED = {"Chronos", "Chronos2", "Moirai", "Sundial", "TimeMoE", "TimesFM", 
 READS_DATA = {"Koopa"}  # its constructor loads the training split
 OPTIONAL = {"Mamba": "mamba_ssm", "MambaSingleLayer": "mamba_ssm"}  # needs CUDA to install: neither is built or run here
 NEEDS = {"ETSformer": dict(d_layers=2),  # as many decoder as encoder layers
+         "MambaSingleLayer": dict(num_class=4),  # it only classifies, and the classes come from the data
          "Times2D": dict(patch_length=[48, 32, 16, 6, 3])}  # five patch lengths
 
 
@@ -35,7 +36,7 @@ def test_overrides_replace_fields_and_a_typo_is_refused():
 def test_model_builds_with_the_defaults(name):
     if name in OPTIONAL and importlib.util.find_spec(OPTIONAL[name]) is None:
         with pytest.raises(ModuleNotFoundError, match=OPTIONAL[name]):
-            build_model(name)
+            build_model(name, **NEEDS.get(name, {}))
         return
     model = build_model(name, **NEEDS.get(name, {}))
     assert sum(p.numel() for p in model.parameters()) > 0

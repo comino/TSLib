@@ -1,7 +1,7 @@
 import torch.nn as nn
 
 from tslib.layers.Embed import PositionalEmbedding
-from tslib.layers.MambaBlock import Mamba_TimeVariant
+from tslib.layers.MambaBlock import Mamba_TimeVariant, state_size
 
 
 class TokenEmbedding_cls(nn.Module):
@@ -57,7 +57,7 @@ class Model(nn.Module):
         self.mamba = nn.Sequential(
             Mamba_TimeVariant(
                 d_model = configs.d_model,
-                d_state = configs.d_ff,
+                d_state = state_size(configs.d_ff),
                 d_conv = configs.d_conv,
                 expand = configs.expand,
                 timevariant_dt = bool(configs.tv_dt),    # only available in Mamba_TimeVariant

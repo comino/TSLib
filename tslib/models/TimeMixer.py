@@ -3,7 +3,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from tslib.layers.Autoformer_EncDec import series_decomp
 from tslib.layers.Embed import DataEmbedding_wo_pos
-from tslib.layers.StandardNorm import Normalize
+from tslib.layers.StandardNorm import Normalize, masked_standardize
 
 
 class DFT_series_decomp(nn.Module):
@@ -457,14 +457,7 @@ class Model(nn.Module):
         return dec_out
 
     def imputation(self, x_enc, x_mark_enc, mask):
-        means = torch.sum(x_enc, dim=1) / torch.sum(mask == 1, dim=1)
-        means = means.unsqueeze(1).detach()
-        x_enc = x_enc - means
-        x_enc = x_enc.masked_fill(mask == 0, 0)
-        stdev = torch.sqrt(torch.sum(x_enc * x_enc, dim=1) /
-                           torch.sum(mask == 1, dim=1) + 1e-5)
-        stdev = stdev.unsqueeze(1).detach()
-        x_enc /= stdev
+        x_enc, means, stdev = masked_standardize(x_enc, mask)
 
         B, T, N = x_enc.size()
         x_enc, x_mark_enc = self.__multi_scale_process_inputs(x_enc, x_mark_enc)

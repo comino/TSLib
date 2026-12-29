@@ -20,9 +20,7 @@ python -u run.py \
   --d_model 32 \
   --d_ff 512 \
   --dropout 0.5 \
-  --fc_dropout 0.25 \
   --patch_length 48 32 16 6 3 \
-  --top_k 5 \
   --loss 'SMAPE' \
   --train_epochs 100 \
   --patience 10 \
@@ -49,9 +47,7 @@ python -u run.py \
   --d_model 256 \
   --d_ff 256 \
   --dropout 0.5 \
-  --fc_dropout 0.25 \
   --patch_length 48 32 16 6 3 \
-  --top_k 5 \
   --loss 'SMAPE' \
   --train_epochs 100 \
   --patience 1 \
@@ -78,9 +74,7 @@ python -u run.py \
   --d_model 512 \
   --d_ff 256 \
   --dropout 0.5 \
-  --fc_dropout 0.25 \
   --patch_length 48 32 16 6 3 \
-  --top_k 5 \
   --loss 'SMAPE' \
   --train_epochs 100 \
   --patience 10 \
@@ -108,9 +102,7 @@ python -u run.py \
   --d_model 32 \
   --d_ff 32 \
   --dropout 0.5 \
-  --fc_dropout 0.25 \
   --patch_length 48 32 16 6 3 \
-  --top_k 5 \
   --loss 'SMAPE' \
   --train_epochs 100 \
   --patience 10 \
@@ -137,9 +129,7 @@ python -u run.py \
   --d_model 16 \
   --d_ff 16 \
   --dropout 0.5 \
-  --fc_dropout 0.25 \
   --patch_length 48 32 16 6 3 \
-  --top_k 5 \
   --loss 'SMAPE' \
   --train_epochs 100 \
   --patience 10 \
@@ -166,9 +156,7 @@ python -u run.py \
   --d_model 32 \
   --d_ff 32 \
   --dropout 0.5 \
-  --fc_dropout 0.25 \
   --patch_length 48 32 16 6 3 \
-  --top_k 5 \
   --loss 'SMAPE' \
   --train_epochs 100 \
   --patience 10 \

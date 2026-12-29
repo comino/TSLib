@@ -129,6 +129,14 @@ def test_the_csv_page_says_how_the_data_is_scaled_and_ordered(tmp_path):
     np.testing.assert_allclose(true[0, :, -1], (test[:24] - train.mean()) / train.std(), atol=1e-4)
 
 
+def test_the_imputation_of_the_tasks_page_fills_every_gap():
+    first, names = blocks(DOCS / "use" / "tasks.md", "python")[0], {}  # a later block uses the name rebuilt again
+    exec(first, names)
+    x, filled, known = names["x"], names["filled"], names["mask"] == 1
+    assert torch.equal(filled[~known], names["rebuilt"][~known]) and filled[~known].count_nonzero()
+    assert names["gaps"].isnan().any() and filled.isfinite().all() and torch.equal(filled[known], x[known])
+
+
 CALLS = {  # the calls of the pages "Your first forecast" and "Other tasks"
     "long_term_forecast": (dict(pred_len=24), lambda model, x: forecast(model, x), (2, 24, 3)),
     "imputation": (dict(pred_len=0, label_len=0), lambda model, x: model(x, None, None, None, torch.ones_like(x)), (2, 96, 3)),

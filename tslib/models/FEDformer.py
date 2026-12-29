@@ -6,6 +6,7 @@ from tslib.layers.AutoCorrelation import AutoCorrelationLayer
 from tslib.layers.FourierCorrelation import FourierBlock, FourierCrossAttention
 from tslib.layers.MultiWaveletCorrelation import MultiWaveletCross, MultiWaveletTransform
 from tslib.layers.Autoformer_EncDec import Encoder, Decoder, EncoderLayer, DecoderLayer, my_Layernorm, series_decomp
+from tslib.layers.StandardNorm import observed
 
 
 class Model(nn.Module):
@@ -140,6 +141,7 @@ class Model(nn.Module):
         return dec_out
 
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
+        x_enc = observed(x_enc, mask)
         # enc
         enc_out = self.enc_embedding(x_enc, x_mark_enc)
         enc_out, attns = self.encoder(enc_out, attn_mask=None)

@@ -33,7 +33,7 @@ with torch.no_grad():
 
 `config.json` records the hash of its `checkpoint.pth`. If the two do not belong together, because a save was interrupted or something else wrote into the folder, `load_model` refuses them instead of scaling with the numbers of another model. Runs from before this check load as they did.
 
-The series are in the order of the file, with the `--target` column last. A run with `--features MS` forecasts the target only: turn its forecast back with `mean[-1:]` and `std[-1:]`. DLinear and PatchTST read the values only. Most other models also read calendar features, as the run gave them. Without them the call still runs, and gives a different forecast than the run would:
+The series are in the order of the file, with the `--target` column last. A run with `--features MS` forecasts the target only: turn its forecast back with `mean[-1:]` and `std[-1:]`. DLinear and PatchTST read the values only. Most other models also read calendar features, as the run gave them. Without them the call still runs, and gives a different forecast than the run would (TemporalFusionTransformer cannot do without them and says so):
 
 ```text
 from tslib.utils.timefeatures import time_features

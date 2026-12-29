@@ -1,10 +1,18 @@
 """tslib.registry says what each model file offers; build_model and the experiments keep to it."""
 import importlib
 import importlib.util
+import inspect
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 import torch
 
+import tslib
 from tests.test_build_model import MODELS as FILES, OPTIONAL, PRETRAINED, READS_DATA
 from tslib import build_model, default_args, forecast, list_models
 from tslib.exp.exp_anomaly_detection import Exp_Anomaly_Detection
@@ -125,6 +133,26 @@ def test_a_refusal_names_every_choice():
     assert all(task in str(refused.value) for task in MODELS["TiDE"].tasks)
 
 
+@pytest.mark.parametrize("name", ["missing.Model", "DLinear.Model", "", "a b", "../DLinear", "__init__", "my-model"])
+def test_a_name_that_cannot_be_a_file_gets_the_names_too(name):
+    for call in (lambda: build_model(name), lambda: Exp_Long_Term_Forecast(default_args(model=name))):
+        with pytest.raises(ValueError, match="no model .*DLinear.*iTransformer"):
+            call()
+
+
+def test_a_note_speaks_only_of_tasks_the_model_offers():
+    words = {"imputation": "imputation", "anomaly detection": "anomaly_detection", "classification": "classification"}
+    assert not [(name, task) for name, entry in MODELS.items() for word, task in words.items()
+                if word in entry.note and task not in entry.tasks]
+    assert "anomaly detection: pred_len = seq_len" in MODELS["PAttn"].note  # what it does need stays said
+
+
+@pytest.mark.parametrize("name", [name for name in list_models("classification") if name not in OPTIONAL])
+def test_classification_asks_for_the_number_of_classes(name):  # run.py has no default for it: it comes from the data
+    with pytest.raises(ValueError, match="num_class"):
+        build_model(name, task_name="classification", seq_len=96, pred_len=0, enc_in=7)
+
+
 @pytest.mark.parametrize("task", [None, "", "forecast"])
 def test_a_task_name_that_is_no_task_is_refused(task):
     with pytest.raises(ValueError, match="iTransformer does not offer"):  # None used to pass as "do not check"
@@ -153,6 +181,60 @@ def test_a_model_file_without_an_entry_runs_as_before(monkeypatch):
     monkeypatch.delitem(MODELS, "DLinear")
     assert forecast(build_model("DLinear", seq_len=96, pred_len=24, enc_in=7), torch.randn(B, 96, 7)).shape == (B, 24, 7)
     Exp_Long_Term_Forecast(default_args(model="DLinear", task_name="long_term_forecast"))
+
+
+def test_a_model_file_with_a_hyphen_in_its_name_runs(tmp_path):
+    # docs/research/own-model.md: "The experiments find the file by its name." In a copy, to leave the package alone
+    shutil.copytree(Path(tslib.__file__).parent, tmp_path / "tslib", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy(tmp_path / "tslib" / "models" / "DLinear.py", tmp_path / "tslib" / "models" / "my-model.py")
+    code = """if True:
+        import tslib
+        from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
+        print(tslib.__file__)
+        for model in (tslib.build_model("my-model"), Exp_Long_Term_Forecast(tslib.default_args(model="my-model")).model):
+            print(type(model).__module__)"""
+    done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True,
+                          env={**os.environ, "PYTHONPATH": str(tmp_path), "PYTHONIOENCODING": "utf-8"})
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert str(tmp_path) in done.stdout and done.stdout.count("tslib.models.my-model\n") == 2
+
+
+FORECASTERS = [name for name in RUNNABLE if "long_term_forecast" in offered(name)]
+MASKED = [name for name in FORECASTERS
+          if "mask" in inspect.signature(importlib.import_module(f"tslib.models.{name}").Model.forward).parameters]
+
+
+@pytest.mark.parametrize("name", MASKED)
+def test_a_fifth_argument_does_not_change_a_forecast(name):
+    # it is the mask of imputation; in Times2D it was batch_y, and the future must not reach a forecast
+    torch.manual_seed(0)
+    model = build_model(name, **{**SMALL, "pred_len": 96}).eval()
+    x, marks, dec = torch.randn(B, 96, 7), torch.zeros(B, 96, 4), torch.zeros(B, model.args.label_len + 96, 7)
+    calls = [lambda *y: model(x, marks, dec, torch.zeros(*dec.shape[:2], 4), *y)]
+    if name == "Times2D":
+        calls.append(lambda *y: model(x, marks, dec, None, **dict(zip(["batch_y"], y))))
+
+    def run(call, *y):
+        torch.manual_seed(1)  # Informer and Reformer sample
+        with torch.no_grad():
+            return call(*y)
+
+    for call in calls:
+        for y in (torch.zeros(B, 96, 7), torch.randn(B, 24, 7)):
+            assert torch.equal(run(call, y), run(call))
+
+
+def test_the_forecast_page_names_the_models_that_need_time_features():
+    page = (Path(__file__).resolve().parent.parent / "docs" / "use" / "forecast.md").read_text()
+    [line] = [line for line in page.splitlines() if "x_mark, y_mark" in line]
+    needs = set()
+    for name in FORECASTERS:
+        try:
+            forecast(build_model(name, **SMALL, pred_len=24).eval(), torch.randn(B, 96, 7))
+        except ValueError as error:
+            assert "time features" in str(error)
+            needs.add(name)
+    assert needs == set(MODELS) & set(re.findall(r"\w+", line)) != set()
 
 
 def test_the_experiments_answer_a_name_without_a_file_with_the_names():

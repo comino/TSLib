@@ -7,6 +7,7 @@ import torch.nn.functional as F
 from mamba_ssm import Mamba
 
 from tslib.layers.Embed import DataEmbedding
+from tslib.layers.MambaBlock import state_size
 
 class Model(nn.Module):
     
@@ -22,7 +23,7 @@ class Model(nn.Module):
 
         self.mamba = Mamba(
             d_model = configs.d_model,
-            d_state = configs.d_ff,
+            d_state = state_size(configs.d_ff),
             d_conv = configs.d_conv,
             expand = configs.expand,
         )

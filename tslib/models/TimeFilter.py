@@ -37,7 +37,7 @@ class Model(nn.Module):
         self.task_name = configs.task_name
         self.seq_len = configs.seq_len
         self.pred_len = configs.pred_len
-        self.n_vars = configs.c_out
+        self.n_vars = configs.enc_in if self.task_name == 'classification' else configs.c_out
         self.dim = configs.d_model
         self.d_ff = configs.d_ff
         self.patch_len = configs.patch_len
@@ -77,7 +77,7 @@ class Model(nn.Module):
 
     def _get_mask(self, device):
         dtype = torch.float32
-        L = self.args.seq_len * self.args.c_out // self.args.patch_len
+        L = self.args.seq_len * self.n_vars // self.args.patch_len
         N = self.args.seq_len // self.args.patch_len
         masks = []
         for k in range(L):
