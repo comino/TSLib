@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import torch
+from pandas.tseries.holiday import USFederalHolidayCalendar
 
 import tslib
 from tslib import Forecaster, build_model, default_args, forecast, list_models, registry
@@ -450,17 +451,38 @@ def test_days_and_24_hours_part_at_a_clock_change_after_the_fit(tmp_path, freq, 
         assert list(future.index) == [index[9]] and index[9] == pd.Timestamp(f"2024-03-31 {hour}:00", tz="Europe/Berlin")
 
 
-@pytest.mark.parametrize("holiday", ["2024-01-08", "2024-01-15", "2025-03-03", "2029-06-01"])  # in the frame, next, in a year, in years
-@pytest.mark.parametrize("rows", [5, 10, 30])
-def test_holidays_are_refused_instead_of_forecast(rows, holiday):
-    index = pd.date_range("2024-01-01", periods=rows, freq=pd.offsets.CustomBusinessDay(holidays=[holiday]))  # its name is "C", with or without
+@pytest.mark.parametrize("carries", [True, False])
+@pytest.mark.parametrize("start", ["1700-01-01", "1900-01-01", "1950-01-01", "1965-01-01"])
+def test_dates_of_any_century_continue(tmp_path, start, carries):
+    index = pd.date_range(start, periods=31, freq="D")
+    model, frame = small(index[:30] if carries else pd.DatetimeIndex(list(index[:30])))
+    model.save(tmp_path)
+    for future in (model.predict(), Forecaster.load(tmp_path).predict(frame)):
+        assert list(future.index) == [index[30]]
+
+
+@pytest.mark.parametrize("freq", ["D", "24h"])
+@pytest.mark.parametrize("start", ["2024-01-01 02:30", "2024-07-01 02:30"])  # 02:30 is missing on March 31 and there twice on October 27
+def test_a_clock_change_after_the_forecast_does_not_matter(start, freq):
+    index = pd.date_range(start, periods=11, freq=freq, tz="Europe/Berlin")
+    model, frame = small(index[:10])
+    assert list(model.predict().index) == list(model.predict(frame).index) == [index[10]]
+
+
+@pytest.mark.parametrize("freq", [
+    *[pd.offsets.CustomBusinessDay(holidays=[day]) for day in ("2023-12-25", "2024-01-08", "2025-03-03", "2050-01-03")],  # past, in the frame, later
+    pd.offsets.CustomBusinessHour(holidays=["2027-01-04"]), pd.offsets.CustomBusinessMonthBegin(holidays=["2050-01-03"]),
+    pd.offsets.CustomBusinessDay(calendar=USFederalHolidayCalendar()), pd.offsets.CustomBusinessDay(weekmask="Sun Mon Tue Wed Thu"),
+    pd.offsets.CustomBusinessDay(calendar=np.busdaycalendar(weekmask="1111001"))], ids=lambda freq: f"{freq.freqstr}")
+@pytest.mark.parametrize("rows", [5, 30])
+def test_a_calendar_of_its_own_is_refused_instead_of_replaced(rows, freq):  # its name is the plain calendar's
     with pytest.raises(ValueError, match="holidays.*reset_index"):
-        small(index, seq_len=2)
+        small(pd.date_range("2024-01-01 09:00", periods=rows, freq=freq), seq_len=2)
 
 
 def test_a_frequency_whose_name_says_too_little_continues_as_its_dates_do_or_is_refused():
-    past = pd.date_range("2024-01-01", periods=30, freq=pd.offsets.CustomBusinessDay(holidays=["2023-12-25"]))
-    assert small(past)[0].predict().index[0] == pd.Timestamp("2024-02-12")  # business days from here on
+    for plain, after in (("C", "2024-02-12"), ("cbh", "2024-01-04 15:00")):  # the calendar without holidays is that of business days
+        assert small(pd.date_range("2024-01-01", periods=30, freq=plain))[0].predict().index[0] == pd.Timestamp(after)
     months = pd.date_range("2024-01-01", periods=30, freq=pd.DateOffset(months=1))  # pandas writes its name but does not read it
     assert small(months)[0].predict().index[0] == pd.Timestamp("2026-07-01")
     shift = pd.offsets.BusinessHour(start="08:00", end="16:00")  # named "bh": 9 to 17
@@ -471,6 +493,10 @@ def test_a_frequency_whose_name_says_too_little_continues_as_its_dates_do_or_is_
     assert berlin.freq == "D"  # pandas keeps the name, but in summer these are no days of Berlin
     with pytest.raises(ValueError, match="tz_convert"):
         small(berlin)
+    with pytest.raises(ValueError, match="tz_convert"):  # one of the days it names has no such time
+        small(pd.date_range("2025-01-01 01:30", periods=200, freq="D", tz="UTC").tz_convert("Europe/Berlin"))
+    decades = pd.date_range("1800-01-01", periods=12, freq="10YS")  # names itself; 40 steps on there are no dates any more
+    assert small(decades)[0].predict().index[0] == pd.Timestamp("1920-01-01")
 
 
 def test_a_count_is_checked_at_predict_too():

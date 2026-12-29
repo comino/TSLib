@@ -17,6 +17,7 @@ from tslib.cli import build_parser
 from tslib.data_provider import data_factory
 from tslib.exp import exp_long_term_forecasting as packaged
 from tslib.models import TimesNet
+from tslib.utils.tools import EarlyStopping
 
 NOTEBOOK = Path(__file__).resolve().parent.parent / "tutorial" / "TimesNet_tutorial.ipynb"
 CELLS = [(cell["cell_type"], "".join(cell["source"])) for cell in json.loads(NOTEBOOK.read_text())["cells"]]
@@ -102,8 +103,9 @@ TINY = dict(d_model=4, d_ff=4, top_k=1, n_heads=1, num_kernels=1, e_layers=1, fa
 @pytest.mark.parametrize("given, outputs", [
     (dict(model="DLinear"), 7), (dict(model="DLinear", features="MS", c_out=1, inverse=True), 7),
     (dict(model="Informer", features="MS", c_out=1, inverse=True, **TINY), 1),  # its raw output is the target alone
+    (dict(model="Informer", features="MS", c_out=2, inverse=True, **TINY), 2),  # the target is the last of them
     (dict(model="TimesNet", **TINY), 7),
-    (dict(model="DLinear", use_amp=True), 7)], ids=["M", "MS inverse", "one output", "TimesNet", "AMP"])  # no GPU: AMP's calls without its rounding
+    (dict(model="DLinear", use_amp=True), 7)], ids=["M", "MS inverse", "one output", "two outputs", "TimesNet", "AMP"])  # no GPU: AMP's calls without its rounding
 def test_an_experiment_of_the_tutorial_gives_the_packages_forecasts(tutorial, ett, tmp_path, monkeypatch, given, outputs):
     args = arguments(ett, batch_size=512, train_epochs=1 if given["model"] == "TimesNet" else 2, **given)
     forecasts = []
@@ -121,6 +123,19 @@ def test_an_experiment_of_the_tutorial_gives_the_packages_forecasts(tutorial, et
     assert forecasts[0][0].shape == (2785, 96, 1 if args.features == "MS" else 7)
     for got, expected in zip(*forecasts):
         np.testing.assert_allclose(got, expected, rtol=1e-6)
+
+
+@pytest.mark.parametrize("own", [True, False], ids=["tutorial", "package"])
+@pytest.mark.parametrize("losses, saved, end", [
+    ([np.nan] * 4, [0], 2), ([np.inf] * 4, [0], 2), ([np.nan, 1, 2, 3], [0, 1], 3), ([1, np.nan, np.inf, 0], [0], 2), ([3, 2, 2, 4, 5], [0, 1, 2], 4)])
+def test_early_stopping_saves_the_first_epoch_and_better_ones_and_ends_after_patience(tutorial, own, losses, saved, end):
+    stopping, kept = (tutorial["EarlyStopping"] if own else EarlyStopping)(patience=2), []
+    stopping.save_checkpoint = lambda loss, model, path: kept.append(epoch)
+    for epoch, loss in enumerate(losses):
+        stopping(loss, None, None)
+        if stopping.early_stop:
+            break
+    assert (kept, epoch) == (saved, end)
 
 
 @pytest.mark.parametrize("features", ["M", "MS"])
