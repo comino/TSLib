@@ -88,3 +88,20 @@ def test_the_python_the_pages_name_can_install_the_pinned_requirements():
     assert not {(page, python, name) for page, named in pages.items() for python in named for name in asked
                 if python not in SpecifierSet(asked[name] or "")}
     assert all(len(named) == 1 for named in pages.values()), pages
+
+
+def test_the_package_asks_for_versions_it_works_with_and_says_so():
+    """The oldest versions are run by CI (job install); below them, with the newest NumPy pip installs beside them:
+    PyTorch 1.12 cannot read a checkpoint with weights_only, 2.2 and older are built for NumPy 1, einops 0.4 has no einsum."""
+    import tomllib
+
+    from packaging.requirements import Requirement
+    needed = {rule.name: rule.specifier for rule in map(Requirement, tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"])}
+    assert not {("torch", version) for version in ("1.12.1", "1.13.1", "2.2.2") if version in needed["torch"]}
+    assert "0.4.1" not in needed["einops"]
+    oldest = {name: next(rule.version for rule in needed[name] if rule.operator == ">=") for name in ("torch", "einops")}
+    assert all(version in needed[name] for name, version in pins("requirements-test.txt").items() if name == "einops")
+    workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text()
+    assert f'torch: {oldest["torch"]}.0, einops: "=={oldest["einops"]}.0"' in workflow
+    for page, words in {"README.md": "PyTorch {} or newer", "docs/use/index.md": "PyTorch {} or newer", "README_zh.md": "PyTorch {} 或更高版本"}.items():
+        assert words.format(oldest["torch"]) in (ROOT / page).read_text(), page
