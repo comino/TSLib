@@ -29,12 +29,12 @@ ROUTER = [f"backbone.blocks.{block}.gnn.graph_learner.mask_moe.{layer}.weight" f
 
 def write_data(folder):
     """One small table for each kind of experiment."""
-    values = np.random.default_rng(0).normal(size=(100, 3)).cumsum(0)
+    values = np.random.default_rng(0).normal(size=(200, 3)).cumsum(0)
     frame = pd.DataFrame(values, columns=list("abc"))
-    frame.insert(0, "date", pd.date_range("2024-01-01", periods=100, freq="h"))
+    frame.insert(0, "date", pd.date_range("2024-01-01", periods=200, freq="h"))
     for name in ("table", "train", "test"):
         frame.to_csv(folder / f"{name}.csv", index=False)
-    pd.DataFrame({"t": range(100), "label": np.arange(100) % 7 == 0}).astype(int).to_csv(folder / "test_label.csv", index=False)
+    pd.DataFrame({"t": range(200), "label": np.arange(200) % 7 == 0}).astype(int).to_csv(folder / "test_label.csv", index=False)
     rng = np.random.default_rng(0)
     for split in ("TRAIN", "TEST"):
         write_ts(folder, "Tiny", split, [(rng.normal(size=(3, 16)) + i % 2, "ab"[i % 2]) for i in range(16)])
