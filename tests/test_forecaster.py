@@ -129,9 +129,9 @@ def test_one_training_window_and_one_held_back_are_enough(monkeypatch):
         Forecaster("DLinear", pred_len=PRED, seq_len=48, verbose=False).fit(frame.iloc[:95], validation=0.25)
 
 
-@pytest.mark.parametrize("rows, validation, held", [(90, 0.3, 27), (110, 0.3, 33), (100, 0.1, 10), (100, 0.42, 42), (95, 0.3, 29)])
+@pytest.mark.parametrize("rows, validation, held", [(90, 0.3, 27), (110, 0.3, 33), (100, 0.1, 10), (100, 0.42, 42), (97, 0.3, 30)])
 def test_the_split_is_that_of_the_share_not_of_its_rounding(monkeypatch, rows, validation, held):
-    frame = pd.DataFrame({"step": np.arange(float(rows))})  # 90 * (1 - 0.3) is 62.99999999999999 in floating point; 95: 66.5 is cut
+    frame = pd.DataFrame({"step": np.arange(float(rows))})  # 90 * (1 - 0.3) is 62.99999999999999 in floating point; 97: 67.9 is cut
     spies = []
     monkeypatch.setattr("tslib.forecaster.build_model", lambda name, **given: spies.append(Spy(**given)) or spies[-1])
     model = Forecaster("DLinear", seq_len=rows - held - 10, pred_len=10, train_epochs=1, verbose=False).fit(frame, validation)
@@ -412,6 +412,20 @@ def test_a_step_that_only_the_index_can_name_is_continued():
         assert list(model.predict().index) == list(index[-3:])
 
 
+def test_a_frequency_no_name_says_in_full_is_not_taken_for_its_name():
+    fit = lambda index: Forecaster("DLinear", seq_len=2, pred_len=1, train_epochs=1, verbose=False).fit(
+        pd.DataFrame({"a": np.sin(np.arange(len(index)))}, index=index))
+    holidays = pd.offsets.CustomBusinessDay(holidays=["2024-01-08"])  # pandas calls it "C", with or without holidays
+    with pytest.raises(ValueError, match="asfreq"):
+        fit(pd.date_range("2024-01-01", periods=5, freq=holidays))
+    months = pd.date_range("2024-01-01", periods=30, freq=pd.DateOffset(months=1))  # pandas writes its name but does not read it
+    assert fit(months).predict().index[0] == pd.Timestamp("2026-07-01")
+    berlin = pd.date_range("2025-01-01", periods=200, freq="D", tz="UTC").tz_convert("Europe/Berlin")
+    assert berlin.freq == "D"  # pandas keeps the name, but in summer these are no days of Berlin
+    with pytest.raises(ValueError, match="tz_convert"):
+        fit(berlin)
+
+
 def test_a_count_is_checked_at_predict_too():
     frame, _ = signal(300, dates=False)
     model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame)
@@ -446,7 +460,7 @@ def test_short_windows_of_dates_continue_from_every_end(freq, seq_len):
 
 
 FREQUENCIES = ["D", "B", "h", "bh", "2D", "2B", "3h", "15min", "W", "4W-FRI", "WOM-3FRI", "MS", "BMS", "ME", "BME", "QS", "BQS", "QE", "BQE",
-               "YS", "BYS", "YE", "BYE"]
+               "YS", "BYS", "YE", "BYE", "BQE-NOV", "BYE-JUN"]
 
 
 def stretches(freq):

@@ -109,8 +109,7 @@ def test_the_flags_named_in_the_text_of_the_pages_exist():
     flags = {(page.name, flag) for page in PAGES_WITH_COMMANDS for flag in re.findall(r"`(--\w+)", page.read_text())}
     speed = re.findall(r"add_argument\('(--\w+)'", (ROOT / "benchmarks" / "speed.py").read_text())
     assert len(flags) > 30
-    assert not {(page, flag) for page, flag in flags if problem([flag]) and "unrecognized" in problem([flag])
-                and flag not in OPTIONS and not (page == "speed.md" and flag in speed)}
+    assert not {(page, flag) for page, flag in flags if flag not in OPTIONS and not (page == "speed.md" and flag in speed)}
 
 
 def test_the_walkthrough_of_every_task_runs_the_five_experiments():

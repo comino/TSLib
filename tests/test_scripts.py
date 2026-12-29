@@ -90,8 +90,7 @@ def test_the_wpmixer_scripts_forecast_every_series_of_their_dataset(commands):
         window = torch.randn(1, args.seq_len, SERIES[args.data_path])
         with torch.no_grad():
             assert forecast(build_model("WPMixer", **given).eval(), window).shape == (1, args.pred_len, window.shape[-1])
-    folders = {(args.model_id, args.data, args.seq_len, args.pred_len, args.d_model) for args in runs}  # in a run's folder name
-    assert len(folders) == 12  # with --data custom the name of the dataset has to be in --model_id
+    assert len({args.model_id for args in runs}) == 3  # a run's folder names the dataset only here: --data is custom for all
 
 
 def test_scripts_that_call_other_scripts_find_them():
