@@ -129,9 +129,11 @@ def test_the_csv_page_says_how_the_data_is_scaled_and_ordered(tmp_path):
     np.testing.assert_allclose(true[0, :, -1], (test[:24] - train.mean()) / train.std(), atol=1e-4)
 
 
-def test_the_imputation_of_the_tasks_page_fills_every_gap(tmp_path, monkeypatch):
-    names = run(DOCS / "use" / "tasks.md", tmp_path, monkeypatch)
+def test_the_imputation_of_the_tasks_page_fills_every_gap():
+    first, names = blocks(DOCS / "use" / "tasks.md", "python")[0], {}  # a later block uses the name rebuilt again
+    exec(first, names)
     x, filled, known = names["x"], names["filled"], names["mask"] == 1
+    assert torch.equal(filled[~known], names["rebuilt"][~known]) and filled[~known].count_nonzero()
     assert names["gaps"].isnan().any() and filled.isfinite().all() and torch.equal(filled[known], x[known])
 
 

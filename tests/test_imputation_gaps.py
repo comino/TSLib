@@ -9,9 +9,9 @@ from tslib.layers.StandardNorm import masked_standardize
 IMPUTERS = [name for name in RUNNABLE if "imputation" in offered(name)]
 
 
-def imputer(name):
+def imputer(name, channels=3):
     torch.manual_seed(0)
-    return build_model(name, task_name="imputation", **{**SMALL, "enc_in": 3, "dec_in": 3, "c_out": 3},
+    return build_model(name, task_name="imputation", **{**SMALL, **dict.fromkeys(("enc_in", "dec_in", "c_out"), channels)},
                        **sizes("imputation", name)).eval()
 
 
@@ -37,14 +37,31 @@ def test_what_a_masked_step_holds_does_not_reach_the_output(name):
     assert torch.equal(got[0], expected) and torch.equal(got[1], expected)
 
 
+@pytest.mark.parametrize("hidden", [0.0, float("nan")])
+@pytest.mark.parametrize("channels", [3, 1])  # one series of three hidden in one window; the only series hidden in both
 @pytest.mark.parametrize("name", IMPUTERS)
-def test_a_series_without_an_observed_step_leaves_loss_and_gradients_finite(name):
-    model, (x, marks, mask) = imputer(name), windows()
-    mask[0, :, 1] = 0
-    out = impute(model, x.masked_fill(mask == 0, 0), marks, mask)
-    assert out.isfinite().all()
-    (out - x)[mask == 0].pow(2).mean().backward()
-    assert all(p.grad.isfinite().all() for p in model.parameters() if p.grad is not None)
+def test_a_model_trains_on_a_series_without_an_observed_step(name, channels, hidden):
+    model, (x, marks, mask) = imputer(name, channels).train(), windows()
+    x, mask = x[..., :channels], mask[..., :channels]
+    mask[0, :, 1 % channels] = 0
+    if channels == 1:
+        mask[:] = 0
+    out = impute(model, x.masked_fill(mask == 0, hidden), marks, mask)
+    loss = (out - x)[mask == 0].pow(2).mean()
+    assert out.isfinite().all() and loss.isfinite()
+    loss.backward()
+    gradients = [p.grad for p in model.parameters() if p.grad is not None]
+    assert all(gradient.isfinite().all() for gradient in gradients)
+    assert any(gradient.count_nonzero() for gradient in gradients)
+
+
+def test_dlinear_rebuilds_from_the_observed_steps():
+    # by hand: its first weights are 1 / 4 each and trend + season is the window, so every step is the mean of 1, 0, 3, 0
+    model = build_model("DLinear", task_name="imputation", seq_len=4, pred_len=0, label_len=0, enc_in=1)
+    for layer in (model.Linear_Seasonal, model.Linear_Trend):
+        layer.bias.data.zero_()
+    x, mask = torch.tensor([1.0, float("nan"), 3.0, 0.0])[None, :, None], torch.tensor([1.0, 0.0, 1.0, 1.0])[None, :, None]
+    torch.testing.assert_close(model(x, None, None, None, mask), torch.ones(1, 4, 1))
 
 
 @pytest.mark.parametrize("name", IMPUTERS)

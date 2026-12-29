@@ -1,4 +1,6 @@
 """Sizes and types at the edge of what a model takes: each test states a requirement from outside the code."""
+import numpy as np
+import pandas as pd
 import pytest
 import torch
 
@@ -10,6 +12,8 @@ from tslib.cli import build_parser
 from tslib.exp.exp_classification import Exp_Classification
 from tslib.layers.MultiWaveletCorrelation import MultiWaveletCross, MultiWaveletTransform
 from tslib.layers.SelfAttention_Family import ProbAttention
+from tslib.models import FiLM
+from tslib.utils.timefeatures import time_features
 
 SMALL = dict(enc_in=3, dec_in=3, c_out=3, d_model=16, d_ff=16, n_heads=2)
 
@@ -41,12 +45,29 @@ def test_prob_attention_returns_the_weights_of_its_output(queries, keys):
 
 # --- MultiPatchFormer: --pred_len is any number of steps
 
-@pytest.mark.parametrize("pred_len", [1, 2, 7, 8, 9, 10, 12, 15, 20, 24, 30, 36, 49, 96, 100])
+@pytest.mark.parametrize("pred_len", [*range(1, 34), 49, 96, 100])
 def test_multipatchformer_forecasts_any_horizon(pred_len):
     model = build_model("MultiPatchFormer", seq_len=96, pred_len=pred_len, **SMALL).eval()
     with torch.no_grad():
         out = forecast(model, torch.randn(2, 96, 3))
     assert out.shape == (2, pred_len, 3) and out.isfinite().all()
+
+
+def test_each_segment_of_multipatchformer_reads_the_one_before():
+    # the paper's decoder: a segment is predicted from the encoding and all earlier segments. Here each head but the first
+    # doubles the first step of the segment before it; the window has mean 0 and deviation 1, so nothing else scales
+    model = build_model("MultiPatchFormer", seq_len=96, pred_len=11, **SMALL).eval()  # seven segments of 1 step, one of 4
+    heads = [getattr(model, f"out_linear_{i}") for i in range(1, 9)]
+    x = torch.tensor([1.0, -1.0]).repeat(48)[None, :, None].repeat(2, 1, 3)
+    with torch.no_grad():
+        for i, head in enumerate(heads):
+            head.weight.zero_(), head.bias.zero_()
+            if i:
+                head.weight[0, 16 + i - 1] = 2  # after the 16 values of the encoding
+        for first in (1.0, 3.0):
+            heads[0].bias.fill_(first)
+            expected = torch.tensor([first * 2 ** i for i in range(8)] + [0.0] * 3)[None, :, None].expand(2, 11, 3)
+            torch.testing.assert_close(forecast(model, x), expected, rtol=1e-4, atol=1e-4)
 
 
 # --- double precision: model.double() is any PyTorch module's
@@ -61,6 +82,7 @@ def computes_in_double(function, x):
 @pytest.mark.parametrize("name", [name for name in RUNNABLE if "long_term_forecast" in offered(name)])
 def test_a_model_forecasts_in_double_precision(name):
     torch.manual_seed(0)
+    np.random.seed(0)  # FEDformer draws its modes there
     data = dict(enc_in=7, dec_in=7, c_out=7) if name == "TemporalFusionTransformer" else {}  # wired to ETTh1
     model = build_model(name, seq_len=96, pred_len=24, **{**SMALL, **data}).eval()
     args = model.args
@@ -82,6 +104,7 @@ def test_a_model_forecasts_in_double_precision(name):
 
 def test_the_wavelet_layers_of_fedformer_run_in_double_precision():  # its version "Wavelets", chosen in the constructor only
     torch.manual_seed(0)
+    np.random.seed(0)
     x = torch.randn(2, 32, 2, 4)
     for layer in (MultiWaveletTransform(ich=8, k=2, c=4, L=1), MultiWaveletCross(8, 8, 32, 32, modes=8, c=4, k=2, ich=8)):
         with torch.no_grad():
@@ -90,6 +113,25 @@ def test_the_wavelet_layers_of_fedformer_run_in_double_precision():  # its versi
             computes_in_double(lambda y: layer(y, y, y, None)[0], x.double())
         assert double.dtype == torch.float64
         torch.testing.assert_close(double.float(), single, atol=1e-4, rtol=1e-3)
+
+
+def test_the_memory_of_film_keeps_a_double():
+    # by hand: c1 = x1 = 1, c2 = c1 / 2 + x2; single precision has no 1 + 2^-30
+    legt = FiLM.HiPPO_LegT(N=1).double()
+    legt.A.fill_(0.5), legt.B.fill_(1.0)
+    states = legt(torch.tensor([[[1.0, 1 + 2 ** -30]]], dtype=torch.float64))
+    torch.testing.assert_close(states.flatten(), torch.tensor([1.0, 1.5 + 2 ** -30], dtype=torch.float64), atol=1e-13, rtol=0)
+
+
+@pytest.mark.parametrize("length", [7, 8])
+def test_the_spectral_layer_of_film_keeps_length_and_low_frequencies_in_double(length):
+    # with weight 1 it is a low pass: numpy's transform without the frequencies from length // 2 on
+    layer, x = FiLM.SpectralConv1d(1, 1, seq_len=length).double(), np.random.default_rng(0).normal(size=length)
+    layer.weights_real.data.fill_(1.0), layer.weights_imag.data.zero_()
+    spectrum = np.fft.rfft(x)
+    spectrum[length // 2:] = 0
+    out = layer(torch.tensor(x)[None, None, None]).flatten()
+    torch.testing.assert_close(out, torch.tensor(np.fft.irfft(spectrum, n=length)), atol=1e-13, rtol=0)
 
 
 # --- TemporalFusionTransformer
@@ -104,6 +146,20 @@ def test_temporal_fusion_transformer_says_that_it_needs_time_features():
     assert forecast(model, x, x_mark, y_mark).shape == (2, 24, 7)
 
 
+def test_temporal_fusion_transformer_reads_the_calendar_of_window_and_horizon():
+    model, seen = build_model("TemporalFusionTransformer", seq_len=96, pred_len=24, d_model=16, n_heads=2).eval(), []
+    model.embedding.known_embedding.register_forward_pre_hook(lambda _, inputs: seen.append(inputs[0]))
+    hours = pd.date_range("2024-01-01", periods=120, freq="h")
+    marks = torch.tensor(time_features(hours, freq="h").T, dtype=torch.float32)[None].repeat(2, 1, 1)
+    x, y_mark = torch.randn(2, 96, 7), marks[:, 48:]  # the decoder's calendar: 48 known steps, then the horizon
+    with torch.no_grad():
+        out = forecast(model, x, marks[:, :96], y_mark)
+        assert torch.equal(seen[0], marks) and marks[..., 0].std() > 0
+        later = y_mark.clone()
+        later[:, -24:, 0] += 0.25
+        assert not torch.allclose(forecast(model, x, marks[:, :96], later), out)
+
+
 # --- classification: the experiment takes the number of channels from the data
 
 CHANNELS = {"EthanolConcentration": 3, "FaceDetection": 144, "Handwriting": 3, "Heartbeat": 61, "JapaneseVowels": 12,
@@ -111,13 +167,19 @@ CHANNELS = {"EthanolConcentration": 3, "FaceDetection": 144, "Handwriting": 3, "
             "UWaveGestureLibrary": 3}  # the UEA archive
 
 
-def classify(tmp_path, name, words, channels):
-    """The logits of the model the experiment builds for these arguments, on random series of so many channels."""
+def classifier(tmp_path, name, words, channels):
+    """The experiment these arguments build, on random series of so many channels."""
     rows = [(torch.randn(channels, 48).numpy(), "ab"[i % 2]) for i in range(4)]
     for split in ("TRAIN", "TEST"):
         write_ts(tmp_path, name, split, rows)  # the loader reads <--model_id>_TRAIN.ts
     args = build_parser().parse_args([*words, "--root_path", str(tmp_path), "--no_use_gpu"])
-    experiment = Exp_Classification(args)
+    args.device = torch.device("cpu")  # run.py sets it
+    return Exp_Classification(args)
+
+
+def classify(*what):
+    """The logits of that experiment's model for its test set."""
+    experiment = classifier(*what)
     x, _, padding = next(iter(experiment._get_data("TEST")[1]))
     with torch.no_grad():
         return experiment.model.eval()(x.float(), padding.float(), None, None), len(x)
@@ -140,5 +202,15 @@ def test_a_classifier_follows_the_channels_of_the_data(name, channels, tmp_path)
 
 def test_a_micn_checkpoint_on_one_channel_keeps_its_width():
     # the one mismatch that ran: a single channel spreads over --c_out, 7 by default. Such checkpoints must load
-    model = build_model("MICN", task_name="classification", seq_len=48, pred_len=0, enc_in=1, c_out=7, d_model=16, num_class=2)
-    assert model.projection.in_features == 7 * 48
+    model = build_model("MICN", task_name="classification", seq_len=48, pred_len=0, enc_in=1, c_out=7, d_model=16, num_class=2).eval()
+    saved = {name: torch.linspace(-0.1, 0.1, tensor.numel()).reshape(tensor.shape)
+             for name, tensor in model.named_parameters()}
+    shapes = {name: tuple(tensor.shape) for name, tensor in saved.items() if "projection" in name}
+    assert shapes == {"conv_trans.projection.weight": (7, 16), "conv_trans.projection.bias": (7,),
+                      "projection.weight": (2, 7 * 48), "projection.bias": (2,)}
+    model.load_state_dict({**model.state_dict(), **saved})
+    x = torch.sin(torch.arange(96.0) / 5).reshape(2, 48, 1)
+    with torch.no_grad():
+        logits = model(x, torch.ones(2, 48), None, None)
+    # what the release before gave for these weights and this input
+    torch.testing.assert_close(logits, torch.tensor([[-3.286002, 3.344882], [-0.294446, 0.268060]]), atol=1e-4, rtol=0)

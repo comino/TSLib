@@ -9,6 +9,8 @@ import torch
 from tslib import build_model, cli, forecast
 from tslib.exp import exp_long_term_forecasting
 from tslib.exp.exp_basic import Exp_Basic
+from tslib.layers.DWT_Decomposition import Decomposition, DWT1DForward
+from tslib.models.WPMixer import WPMixerCore
 
 SMALL = dict(seq_len=96, pred_len=24, enc_in=3, d_model=16, d_ff=32)
 
@@ -23,6 +25,39 @@ def test_wpmixer_builds_on_the_cpu_whatever_device_it_will_move_to(device):
     x = torch.randn(2, 96, 3)
     with torch.no_grad():
         assert torch.equal(forecast(model, x), forecast(expected, x))
+
+
+@pytest.mark.parametrize("device", ["cpu", "meta"])
+def test_the_constructor_probes_the_filters_where_they_are_and_moves_nothing(device, monkeypatch):
+    # with cuda:1 as the default device, filters on one GPU met a probe on another; the meta device stands in for it
+    seen, forward = [], DWT1DForward.forward
+
+    def staying(move):
+        def call(self, *args, **kwargs):  # torch itself calls .to(memory_format=...)
+            assert move.__name__ != "cuda" and not any(isinstance(a, (str, torch.device)) for a in (*args, *kwargs.values()))
+            return move(self, *args, **kwargs)
+        return call
+
+    monkeypatch.setattr(DWT1DForward, "forward", lambda self, x: seen.append(
+        {x.device.type, *(buffer.device.type for buffer in self.buffers())}) or forward(self, x))
+    for owner in (torch.Tensor, torch.nn.Module):
+        for move in ("to", "cuda"):
+            monkeypatch.setattr(owner, move, staying(getattr(owner, move)))
+    with torch.device(device):
+        layer = Decomposition(96, 24, "db2", 1, 2, 3, 16, 5, 5, no_decomposition=False, use_amp=False)
+    assert seen == [{device}] * 2  # the window and the horizon
+    assert {buffer.device.type for buffer in layer.idwt.buffers()} == {device}
+    assert (layer.input_w_dim, layer.pred_w_dim) == ([49, 49], [13, 13])  # db2 has 4 taps: (n + 3) // 2
+
+
+@pytest.mark.parametrize("build, before, after", [
+    (Decomposition, (96, 24, "db2", 1, 2, 3, 16, 5, 5), (False, False)),
+    (WPMixerCore, (96, 24, "db2", 1, 2, 3, 16, 0.0, 0.0, 5, 5), (16, 8, False, False))])
+def test_a_call_with_the_former_device_argument_fails(build, before, after):
+    # both took a device in this place; what followed must not slip into it: a device as no_decomposition is true
+    for call in (after, after[:1], ()):
+        with pytest.raises(TypeError, match="positional"):
+            build(*before, torch.device("cpu"), *call)
 
 
 def test_the_filters_move_with_the_model():  # the meta device stands in for a GPU: a filter left behind raises
