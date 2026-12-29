@@ -20,17 +20,18 @@ def padded(rows):
 def test_evaluate_with_the_naive_forecast_as_model(tmp_path, monkeypatch, with_ids):
     rng = np.random.default_rng(0)
     groups = np.repeat(M4Meta.seasonal_patterns, 2)
+    ids = np.array([f"{g[0]}{i % 2 + 1}" for i, g in enumerate(groups)])
     train = [rng.random(50 + i) + 1 for i in range(len(groups))]
     test = [rng.random(M4Meta.horizons_map[g]) + 1 for g in groups]
     forecast = [2 * t for t in test]  # model and Naive2 alike: twice the truth
 
     def load(training=True, dataset_file=None):
-        return SimpleNamespace(ids=np.array([f"{g[0]}{i % 2 + 1}" for i, g in enumerate(groups)]), groups=groups, values=padded(train if training else test),
+        return SimpleNamespace(ids=ids, groups=groups, values=padded(train if training else test),
                                frequencies=np.array([M4Meta.frequency_map[g] for g in groups]))
 
     monkeypatch.setattr(m4_summary.M4Dataset, "load", staticmethod(load))
     naive = pd.DataFrame(padded(forecast))
-    naive.insert(0, "id", range(len(groups)))
+    naive.insert(0, "id", ids)
     naive.to_csv(tmp_path / "submission-Naive2.csv", index=False)
     for g in M4Meta.seasonal_patterns:
         rows = pd.DataFrame([f for f, group in zip(forecast, groups) if group == g])
@@ -42,25 +43,62 @@ def test_evaluate_with_the_naive_forecast_as_model(tmp_path, monkeypatch, with_i
     assert set(smape.values()) == {66.667} and set(mape.values()) == {100.0}  # 200 * t / 3t, 100 * t / t
 
 
-@pytest.mark.parametrize('order, wrong', [([1, 0], None), ([0, 0], KeyError)])
-def test_a_forecast_is_scored_against_the_series_of_its_id(tmp_path, monkeypatch, order, wrong):
+@pytest.fixture
+def m4(tmp_path):
+    """The files of M4 with two series per pattern, the second id first; a forecast of twice the truth from the model and
+    from Naive2, both in the order of the ids. Returns (folder, rewrite), which changes the rows of one of the files."""
     groups = np.repeat(M4Meta.seasonal_patterns, 2)
-    ids = np.array([f"{group[0]}{'95'[i % 2]}" for i, group in enumerate(groups)])
-    horizons = [M4Meta.horizons_map[group] for group in groups]
-    test = [np.full(steps, 1.0 + 9 * (i % 2)) for i, steps in enumerate(horizons)]
-    train = [np.random.default_rng(i).random(60) for i in range(len(groups))]
-    monkeypatch.setattr(m4_summary.M4Dataset, "load", staticmethod(lambda training=True, dataset_file=None: SimpleNamespace(
-        ids=ids, groups=groups, values=padded(train if training else test), frequencies=np.array([M4Meta.frequency_map[g] for g in groups]))))
-    naive = pd.DataFrame(padded([2 * row for row in test]))
+    ids = np.array([f"{group[0]}{2 - i % 2}" for i, group in enumerate(groups)])  # Y2, Y1, Q2, Q1, ...
+    test = [np.full(M4Meta.horizons_map[group], 1.0 + 9 * (i % 2)) for i, group in enumerate(groups)]
+    train = [np.random.default_rng(i).random(60) * (1 + 9 * (i % 2)) for i in range(len(groups))]
+    pd.DataFrame({"M4id": ids, "SP": groups, "Frequency": [M4Meta.frequency_map[g] for g in groups],
+                  "Horizon": [M4Meta.horizons_map[g] for g in groups]}).to_csv(tmp_path / "M4-info.csv")
+    for name, rows in (("training.npz", train), ("test.npz", test)):
+        with open(tmp_path / name, "wb") as file:
+            np.save(file, padded(rows))
+    naive = pd.DataFrame(padded([2 * row for row in test]), columns=[f"F{i + 1}" for i in range(48)])
     naive.insert(0, "id", ids)
-    naive.to_csv(tmp_path / "submission-Naive2.csv", index=False)
-    for i, group in enumerate(M4Meta.seasonal_patterns):  # exact forecasts, the rows in another order; or one series twice
-        rows = pd.DataFrame([test[2 * i], test[2 * i + 1]])
-        rows.insert(0, "id", ids[2 * i:2 * i + 2])
-        rows.iloc[order].to_csv(tmp_path / f"{group}_forecast.csv", index=False)
-    summary = m4_summary.M4Summary(f"{tmp_path}/", str(tmp_path))
-    if wrong:
-        with pytest.raises(wrong):
-            summary.evaluate()
-    else:
-        assert set(summary.evaluate()[0].values()) == {0.0}
+    naive.iloc[[i ^ 1 for i in range(len(ids))]].to_csv(tmp_path / "submission-Naive2.csv", index=False)  # Y1, Y2, Q1, Q2, ...
+    for group in M4Meta.seasonal_patterns:
+        rows = naive[groups == group].sort_values("id").dropna(axis=1)
+        rows.to_csv(tmp_path / f"{group}_forecast.csv", index=False)
+
+    def rewrite(name, change):
+        change(pd.read_csv(tmp_path / name)).to_csv(tmp_path / name, index=False)
+    return tmp_path, rewrite
+
+
+def scores(folder):
+    smape, owa, mape, _ = m4_summary.M4Summary(f"{folder}/", str(folder)).evaluate()
+    return set(smape.values()), set(owa.values()), set(mape.values())
+
+
+def test_forecasts_and_naive2_are_scored_against_the_series_of_their_ids(m4):
+    # twice the truth: 200 * t / 3t and 100 * t / t; the model forecasts what Naive2 does, so its OWA is 1
+    assert scores(m4[0]) == ({66.667}, {1.0}, {100.0})
+
+
+@pytest.mark.parametrize("name", ["submission-Naive2.csv", "Weekly_forecast.csv"])
+def test_a_file_in_the_order_of_the_data_is_scored_the_same(m4, name):
+    folder, rewrite = m4
+    rewrite(name, lambda rows: rows.iloc[[i ^ 1 for i in range(len(rows))]])
+    assert scores(folder) == ({66.667}, {1.0}, {100.0})
+
+
+@pytest.mark.parametrize("name", ["submission-Naive2.csv", "Weekly_forecast.csv"])
+@pytest.mark.parametrize("change", [lambda rows: rows[rows.id != "W2"], lambda rows: pd.concat([rows, rows[rows.id == "W2"]]),
+                                    lambda rows: rows.replace({"id": {"W1": "W2"}})], ids=["missing", "twice", "one for another"])
+def test_a_file_that_lacks_a_series_or_has_one_twice_is_refused(m4, name, change):
+    folder, rewrite = m4
+    rewrite(name, change)
+    with pytest.raises(ValueError, match=f"{name}.*id"):
+        scores(folder)
+
+
+def test_files_without_ids_are_read_in_the_order_of_the_data(m4):
+    folder, rewrite = m4
+    for group in M4Meta.seasonal_patterns:
+        rewrite(f"{group}_forecast.csv", lambda rows: rows.iloc[::-1].drop(columns="id"))
+    rewrite("submission-Naive2.csv", lambda rows: rows.set_index("id").loc[pd.read_csv(folder / "M4-info.csv").M4id]
+            .reset_index().rename(columns={"id": "series"}))
+    assert scores(folder) == ({66.667}, {1.0}, {100.0})
