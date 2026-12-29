@@ -18,9 +18,9 @@ python -u run.py \
   --e_layers 2 \
   --d_layers 1 \
   --factor 3 \
-  --enc_in 7 \
-  --dec_in 7 \
-  --c_out 7 \
+  --enc_in 321 \
+  --dec_in 321 \
+  --c_out 321 \
   --batch_size 16 \
   --d_model 128 \
   --d_ff 128 \
@@ -45,9 +45,9 @@ python -u run.py \
   --e_layers 2 \
   --d_layers 1 \
   --factor 3 \
-  --enc_in 7 \
-  --dec_in 7 \
-  --c_out 7 \
+  --enc_in 321 \
+  --dec_in 321 \
+  --c_out 321 \
   --batch_size 16 \
   --d_model 128 \
   --d_ff 128 \
@@ -72,9 +72,9 @@ python -u run.py \
   --e_layers 2 \
   --d_layers 1 \
   --factor 3 \
-  --enc_in 7 \
-  --dec_in 7 \
-  --c_out 7 \
+  --enc_in 321 \
+  --dec_in 321 \
+  --c_out 321 \
   --batch_size 16 \
   --d_model 128 \
   --d_ff 128 \
@@ -99,9 +99,9 @@ python -u run.py \
   --e_layers 2 \
   --d_layers 1 \
   --factor 3 \
-  --enc_in 7 \
-  --dec_in 7 \
-  --c_out 7 \
+  --enc_in 321 \
+  --dec_in 321 \
+  --c_out 321 \
   --batch_size 16 \
   --d_model 128 \
   --d_ff 128 \
