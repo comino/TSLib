@@ -20,6 +20,16 @@ warnings.filterwarnings('ignore')
 
 HUGGINGFACE_REPO = "thuml/Time-Series-Library"
 
+def local_files(root_path, names):
+    """The paths of a data set's files, None if the folder has none of them (then the hub has); a part of them is an error."""
+    paths = [os.path.join(root_path, name) for name in names]
+    missing = [path for path in paths if not os.path.exists(path)]
+    if missing and len(missing) < len(paths):
+        raise FileNotFoundError(f'{", ".join(missing)} is missing next to the other files of the data set: add it, or '
+                                'pass a --root_path without any of them to download the whole set')
+    return None if missing else paths
+
+
 class Dataset_ETT_hour(Dataset):
     def __init__(self, args, root_path, flag='train', size=None,
                  features='S', data_path='ETTh1.csv',
@@ -425,14 +435,10 @@ class PSMSegLoader(Dataset):
         self.step = step
         self.win_size = win_size
         self.scaler = StandardScaler()
-        train_path = os.path.join(root_path, "train.csv")
-        test_path = os.path.join(root_path, "test.csv")
-        label_path = os.path.join(root_path, "test_label.csv")
+        files = local_files(root_path, ["train.csv", "test.csv", "test_label.csv"])
 
-        if all(os.path.exists(p) for p in [train_path, test_path, label_path]):
-            train_df      = pd.read_csv(train_path)
-            test_df       = pd.read_csv(test_path)
-            test_label_df = pd.read_csv(label_path)
+        if files:
+            train_df, test_df, test_label_df = map(pd.read_csv, files)
         else:
             ds_data  = load_dataset(HUGGINGFACE_REPO, name="PSM-data")
             ds_label = load_dataset(HUGGINGFACE_REPO, name="PSM-label")
@@ -488,22 +494,10 @@ class MSLSegLoader(Dataset):
         self.win_size = win_size
         self.scaler = StandardScaler()
         
-        train_path = os.path.join(root_path, "MSL_train.npy")
-        test_path  = os.path.join(root_path, "MSL_test.npy")
-        label_path = os.path.join(root_path, "MSL_test_label.npy")
-
-        if all(os.path.exists(p) for p in [train_path, test_path, label_path]):
-            train_data = np.load(train_path)
-            test_data  = np.load(test_path)
-            test_label = np.load(label_path)
-        else:
-            train_path = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="MSL/MSL_train.npy",repo_type="dataset")
-            test_path  = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="MSL/MSL_test.npy",repo_type="dataset")
-            label_path = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="MSL/MSL_test_label.npy",repo_type="dataset")
-
-            train_data  = np.load(train_path)
-            test_data   = np.load(test_path)
-            test_label  = np.load(label_path)
+        names = ["MSL_train.npy", "MSL_test.npy", "MSL_test_label.npy"]
+        files = local_files(root_path, names) or [
+            hf_hub_download(repo_id=HUGGINGFACE_REPO, filename=f"MSL/{name}", repo_type="dataset") for name in names]
+        train_data, test_data, test_label = map(np.load, files)
 
         self.scaler.fit(train_data)
         train_data = self.scaler.transform(train_data)
@@ -551,22 +545,10 @@ class SMAPSegLoader(Dataset):
         self.win_size = win_size
         self.scaler = StandardScaler()
         
-        train_path = os.path.join(root_path, "SMAP_train.npy")
-        test_path  = os.path.join(root_path, "SMAP_test.npy")
-        label_path = os.path.join(root_path, "SMAP_test_label.npy")
-
-        if all(os.path.exists(p) for p in [train_path, test_path, label_path]):
-            train_data = np.load(train_path)
-            test_data  = np.load(test_path)
-            test_label = np.load(label_path)
-        else:
-            train_path = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="SMAP/SMAP_train.npy",repo_type="dataset")
-            test_path  = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="SMAP/SMAP_test.npy",repo_type="dataset")
-            label_path = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="SMAP/SMAP_test_label.npy",repo_type="dataset")
-
-            train_data  = np.load(train_path)
-            test_data   = np.load(test_path)
-            test_label = np.load(label_path)
+        names = ["SMAP_train.npy", "SMAP_test.npy", "SMAP_test_label.npy"]
+        files = local_files(root_path, names) or [
+            hf_hub_download(repo_id=HUGGINGFACE_REPO, filename=f"SMAP/{name}", repo_type="dataset") for name in names]
+        train_data, test_data, test_label = map(np.load, files)
 
         # 标准化
         self.scaler.fit(train_data)
@@ -616,22 +598,10 @@ class SMDSegLoader(Dataset):
         self.win_size = win_size
         self.scaler = StandardScaler()
         
-        train_path = os.path.join(root_path, "SMD_train.npy")
-        test_path  = os.path.join(root_path, "SMD_test.npy")
-        label_path = os.path.join(root_path, "SMD_test_label.npy")
-
-        if all(os.path.exists(p) for p in [train_path, test_path, label_path]):
-            train_data = np.load(train_path)
-            test_data  = np.load(test_path)
-            test_label = np.load(label_path)
-        else:
-            train_path = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="SMD/SMD_train.npy",repo_type="dataset")
-            test_path  = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="SMD/SMD_test.npy",repo_type="dataset")
-            label_path = hf_hub_download(repo_id=HUGGINGFACE_REPO, filename="SMD/SMD_test_label.npy",repo_type="dataset")
-
-            train_data  = np.load(train_path)
-            test_data   = np.load(test_path)
-            test_label = np.load(label_path)
+        names = ["SMD_train.npy", "SMD_test.npy", "SMD_test_label.npy"]
+        files = local_files(root_path, names) or [
+            hf_hub_download(repo_id=HUGGINGFACE_REPO, filename=f"SMD/{name}", repo_type="dataset") for name in names]
+        train_data, test_data, test_label = map(np.load, files)
             
         self.scaler.fit(train_data)
         train_data = self.scaler.transform(train_data)
@@ -676,11 +646,9 @@ class SWATSegLoader(Dataset):
         self.win_size = win_size
         self.scaler = StandardScaler()
 
-        train2_path = os.path.join(root_path, "swat_train2.csv")
-        test_path   = os.path.join(root_path, "swat2.csv")
-        if all(os.path.exists(p) for p in [train2_path, test_path]):
-            train_data = pd.read_csv(train2_path)
-            test_data   = pd.read_csv(test_path)
+        files = local_files(root_path, ["swat_train2.csv", "swat2.csv"])
+        if files:
+            train_data, test_data = map(pd.read_csv, files)
         else:
             ds = load_dataset(HUGGINGFACE_REPO, name="SWaT")
             train_data = ds["train"].to_pandas()
@@ -773,12 +741,20 @@ class UEAloader(Dataset):
         print(len(self.all_IDs))
 
     def _resolve_ts_path(self, root_path, dataset_name, flag):
+        """The split's file in root_path, whatever the run is called; the hub's file if the folder has no such files."""
         split = "TRAIN" if "train" in str(flag).lower() else "TEST"
-        fname = f"{dataset_name}_{split}.ts"
-        local = os.path.join(root_path, fname)
-        if os.path.exists(local):
-            return local
-        return hf_hub_download(HUGGINGFACE_REPO, filename=f"{dataset_name}/{fname}", repo_type="dataset")
+        names = {os.path.basename(path).rsplit('_', 1)[0] for end in ('TRAIN', 'TEST')
+                 for path in glob.glob(os.path.join(glob.escape(root_path), f'*_{end}.ts'))}
+        if not names:
+            return hf_hub_download(HUGGINGFACE_REPO, filename=f"{dataset_name}/{dataset_name}_{split}.ts", repo_type="dataset")
+        if dataset_name not in names:
+            if len(names) > 1:
+                raise ValueError(f'{root_path} holds several data sets, {", ".join(sorted(names))}: name one with --model_id')
+            dataset_name = names.pop()
+        local = os.path.join(root_path, f"{dataset_name}_{split}.ts")
+        if not os.path.exists(local):
+            raise FileNotFoundError(f'{local} is missing next to the other split')
+        return local
 
     def load_all(self, root_path, file_list=None, flag=None):
         """
