@@ -32,7 +32,7 @@ def local_files(root_path, names):
 
 def ts_files(folder):
     """The classification files of a folder, whatever their case: {data set: {'TRAIN': [names], 'TEST': [names]}}."""
-    sets = {}
+    sets, folder = {}, folder or '.'
     for file in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         match = re.fullmatch(r'(?!\._)(.+)_(train|test)\.ts', file, re.IGNORECASE)  # macOS writes ._ companions
         if match:

@@ -48,11 +48,11 @@ def mape(forecast, target):
 
 
 def by_id(path, ids, skip=0):
-    """The forecasts of a file in the order of the data's ids, which its first column holds under any header. The rows of a
-    file without them count as in that order, and its first `skip` columns are no forecasts."""
+    """The forecasts of a file in the order of the data's ids: its first column holds them if it is called id or is text. The
+    rows of a file without them count as in that order, and its first `skip` columns are no forecasts."""
     rows = pd.read_csv(path)
     first = rows.columns[0]
-    if first != 'id' and not set(ids) & set(rows[first]):
+    if first != 'id' and pd.api.types.is_numeric_dtype(rows[first]):
         if len(rows) != len(ids):
             raise ValueError(f'{path}: {len(rows)} rows without ids for {len(ids)} series')
         return rows.values[:, skip:]

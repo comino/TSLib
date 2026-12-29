@@ -117,7 +117,8 @@ def name_of(index, own):
     """The name of the frequency an index carries: the usual one that pandas reads from the dates (h for 60min) if it means the
     same steps, else its own; a ValueError for a frequency that no name says in full."""
     name, usual = said(own), pd.infer_freq(index)
-    hours = lambda offset: isinstance(offset, pd.offsets.Tick) and not isinstance(offset, pd.offsets.Day)
+    hours = lambda offset: (isinstance(offset, pd.offsets.Tick) and not isinstance(offset, pd.offsets.Day)
+                            or type(offset) is pd.DateOffset and 'hours' in offset.kwds)
     clock = index.tz_localize(None)[-1:]
     try:
         if (usual and (name or type(own) is pd.DateOffset) and counts_on(index, usual)

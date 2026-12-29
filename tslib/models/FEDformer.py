@@ -126,7 +126,7 @@ class Model(nn.Module):
         # with start steps the authors' decoder skips the frequencies it lacks, in training as in the forecast
         if 'forecast' in self.task_name and self.label_len == 0:
             for name, modes in state_dict.items():
-                if name.startswith(prefix + 'decoder.') and name.endswith(('.modes', '.modes_q')) and modes.max() > self.pred_len // 2:
+                if name.startswith(prefix + 'decoder.') and name.endswith(('.modes', '.modes_q')) and (modes > self.pred_len // 2).any():
                     error_msgs.append(f'{name} holds frequencies up to {modes.max()}, but with label_len 0 the decoder has '
                                       f'{self.pred_len} steps, so none above {self.pred_len // 2}: train the model again')
         super()._load_from_state_dict(state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs)

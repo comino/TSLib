@@ -40,14 +40,16 @@ def workers(args):
 
 def refuse_class_flags(args):
     """The augmentations that average or compare classes have none outside classification."""
+    if args.task_name == 'classification' or not (getattr(args, 'augmentation_ratio', 0) or 0) > 0:
+        return
     for flag in CLASS_FLAGS:
-        if args.task_name != 'classification' and args.augmentation_ratio > 0 and getattr(args, flag):
+        if getattr(args, flag):
             raise ValueError(f'--{flag} needs the classes of --task_name classification; the warps that work without, '
                              'in forecasting and imputation on a table, are --dtwwarp and --shapedtwwarp')
 
 
 def data_provider(args, flag, normalizer=None, class_names=None):
-    if str(flag).lower() == 'train':
+    if str(flag).lower() == 'train' and getattr(args, 'is_training', 1):  # a test alone may read the training data
         refuse_class_flags(args)
     Data = data_dict[args.data]
     timeenc = 0 if args.embed != 'timeF' else 1
