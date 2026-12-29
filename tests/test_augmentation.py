@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 import torch
 
-from tests.test_data_files import write_ts
+from tests.test_data_files import ANOMALY, write_anomaly, write_m4, write_ts
 from tslib import default_args
 from tslib import cli
 from tslib.data_provider.data_factory import data_provider
@@ -121,6 +121,21 @@ def test_switches_that_need_classes_are_refused_without_them(tmp_path, table, ta
     with pytest.raises(ValueError, match=f'--{flag} .*classification.*--dtwwarp'):
         forecasting(tmp_path, table['custom'], flag, task_name=task_name)
     forecasting(tmp_path, table['custom'], flag, task_name=task_name, augmentation_ratio=0)  # not asked to augment
+
+
+@pytest.mark.parametrize('data', ['m4', 'PSM'])
+@pytest.mark.parametrize('flag', CLASSES)
+def test_switches_that_need_classes_are_refused_on_m4_and_anomaly_detection(tmp_path, data, flag):
+    if data == 'm4':
+        write_m4(tmp_path, level=1)
+        args = dict(task_name='short_term_forecast', seasonal_patterns='Yearly', seq_len=12, label_len=6, pred_len=6)
+    else:
+        write_anomaly(tmp_path, ANOMALY[data], rows=30)
+        args = dict(task_name='anomaly_detection', seq_len=5)
+    load = lambda ratio, split='train': data_provider(default_args(data=data, root_path=str(tmp_path), num_workers=0, augmentation_ratio=ratio, **{flag: True}, **args), split)
+    with pytest.raises(ValueError, match=f'--{flag} .*classification'):
+        load(1)
+    assert len(load(0)[0]) and len(load(1, 'test')[0])  # not asked to augment; the test split never is
 
 
 def test_dtwwarp_follows_the_earlier_window(tmp_path):
