@@ -10,6 +10,8 @@ from time import perf_counter
 import numpy as np
 import pandas as pd
 import torch
+from pandas.tseries.frequencies import to_offset
+from pytz.exceptions import InvalidTimeError
 from sklearn.preprocessing import StandardScaler
 
 from tslib import build_model, default_args, forecast, load_run, registry
@@ -101,17 +103,31 @@ def unpacked(label):
     return label
 
 
+def said(own):
+    """The name of a frequency, or None if it says less than the frequency: "C" is every calendar, with or without holidays."""
+    try:
+        named = to_offset(own.freqstr)
+    except ValueError:  # DateOffset(months=1): pandas writes its name but does not read it
+        return None
+    week = lambda offset: getattr(getattr(offset, 'calendar', None), 'weekmask', None)
+    return own.freqstr if named == own and np.array_equal(week(named), week(own)) else None
+
+
 def name_of(index, own):
-    """The name of the frequency an index carries: the one pandas reads from the dates if it goes on alike for decades (h for
-    60min), else its own; a ValueError if neither does, for example for a calendar of holidays."""
-    room = pd.Timestamp.max - index[-1].tz_localize(None)  # pandas' dates end in 2262
-    steps = min(5000, room / 2 // (index[-1] - index[-2]))
-    for name in (pd.infer_freq(index), own.freqstr):
-        try:
-            if name and counts_on(index, name) and following(index, name, steps).equals(following(index, own, steps)):
-                return name
-        except ValueError:  # a name pandas writes but does not read
-            pass
+    """The name of the frequency an index carries: the usual one that pandas reads from the dates (h for 60min) if it means the
+    same steps, else its own; a ValueError for a frequency that no name says in full."""
+    name, usual = said(own), pd.infer_freq(index)
+    hours = lambda offset: isinstance(offset, pd.offsets.Tick) and not isinstance(offset, pd.offsets.Day)
+    clock = index.tz_localize(None)[-1:]
+    try:
+        if (usual and (name or type(own) is pd.DateOffset) and counts_on(index, usual)
+                and (index.tz is None or hours(own) == hours(to_offset(usual)))  # 24 hours are no day where the clocks change
+                and following(clock, usual, 40).equals(following(clock, own, 40))):  # two weeks tell days from business days, 40 years 1 January
+            return usual
+    except ValueError:  # pandas' dates end in 2262
+        pass
+    if name:
+        return name
     raise ValueError(f'the dates count in steps of {own!r}, and no name of a frequency says all of that (holidays, for example): {DROP[3:]}')
 
 
@@ -167,7 +183,10 @@ def zone_of(dates):
 def counts_on(index, step):
     """Whether an index counts on in this step: the name of a frequency or a frequency of dates, a number of a count."""
     if isinstance(step, (str, pd.DateOffset)):
-        expected = pd.date_range(index[0], periods=len(index), freq=step) if isinstance(index, pd.DatetimeIndex) else []
+        try:
+            expected = pd.date_range(index[0], periods=len(index), freq=step) if isinstance(index, pd.DatetimeIndex) else []
+        except InvalidTimeError:  # a step onto a time that a clock change skips
+            return False
         return len(expected) == len(index) and bool((index == expected).all())
     if isinstance(index, (pd.DatetimeIndex, pd.MultiIndex)) or not pd.api.types.is_numeric_dtype(index):
         return False
@@ -184,9 +203,7 @@ def following(index, step, steps):
 def calendar(index, step):
     """Calendar features [steps, features] of dates as the loaders build them; None for a count or a frequency without."""
     try:
-        offset = pd.tseries.frequencies.to_offset(step) if isinstance(step, str) else None
-        if isinstance(offset, pd.offsets.Tick):
-            offset = pd.tseries.frequencies.to_offset(pd.Timedelta(offset))  # 24h: the features of days
+        offset = to_offset(step) if isinstance(step, str) else None
         features = time_features_from_frequency_str(ENDS.get(type(offset), lambda: offset)().freqstr) if offset else []
     except RuntimeError:  # a frequency the library has no calendar features for, such as business hours
         features = []
@@ -242,7 +259,8 @@ class Forecaster:
         scaler = StandardScaler().fit(values[:cut])  # as the loaders scale: a constant series keeps its level
         self.columns, self.step, self.zone = list(frame.columns), step_of(frame.index), zone_of(frame.index)
         self.scaling = {'mean': scaler.mean_, 'std': scaler.scale_}
-        stamps = calendar(frame.index, self.step)
+        self.calendar = isinstance(self.step, str) and pd.infer_freq(frame.index) or self.step  # its features: 24h in winter reads as D
+        stamps = calendar(frame.index, self.calendar)
         training = dict(train_epochs=self.train_epochs, learning_rate=self.learning_rate, batch_size=self.batch_size,
                         patience=self.patience)  # for the record: a Forecaster trains itself
         self.model = build_model(self.name, seq_len=self.seq_len, pred_len=self.pred_len, features='M',
@@ -282,7 +300,7 @@ class Forecaster:
         index, own = following(frame.index, self.step, self.pred_len), getattr(frame.index, 'freq', None)
         if own is not None and counts_on(frame.index, own) and not following(frame.index, own, self.pred_len).equals(index):
             raise ValueError(f'the model was fitted on an index in steps of {self.step}, this frame goes on in steps of {own.freqstr}')
-        stamps = calendar(frame.index.append(index), self.step)
+        stamps = calendar(frame.index.append(index), self.calendar)
         self.model.eval()
         with torch.no_grad():
             scaled = self._forecast(self._scaled(numbers(frame))[None], stamps if stamps is None else stamps.to(self.device)[None])
@@ -297,7 +315,7 @@ class Forecaster:
         arguments = dict(pred_len=self.pred_len, seq_len=self.seq_len, train_epochs=self.train_epochs, patience=self.patience,
                          learning_rate=self.learning_rate, batch_size=self.batch_size, verbose=self.verbose, **self.settings)
         errors = [None if np.isnan(error) else error for error in self.validation_error]  # no NaN in a JSON file
-        kept = {'columns': columns, 'step': self.step, 'zone': self.zone, 'validation_error': errors, 'arguments': arguments}
+        kept = {'columns': columns, 'step': self.step, 'calendar': self.calendar, 'zone': self.zone, 'validation_error': errors, 'arguments': arguments}
         save_run(folder, self.model, self.model.args, scaling={key: value.tolist() for key, value in self.scaling.items()}, forecaster=kept)
 
     @classmethod
@@ -311,6 +329,7 @@ class Forecaster:
         kept = config['forecaster']
         self = cls(model.args.model, device=device, **kept['arguments'])
         self.model, self.step, self.zone = model, kept['step'], kept['zone']
+        self.calendar = kept.get('calendar', self.step)  # Forecasters saved before had one name for both
         self.columns = [unpacked(label) for label in kept['columns']]
         self.validation_error = pd.Series(kept['validation_error'], index=self.columns, dtype=float)
         self.scaling = {key: np.array(value) for key, value in config['scaling'].items()}

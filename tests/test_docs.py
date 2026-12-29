@@ -203,6 +203,36 @@ FILES = {"ETTh1": ("ETTh1.csv", "h", 14400, 11520), "ETTm1": ("ETTm1.csv", "15mi
 #        rows of the file, and the first the run's test forecast: ETT is cut after 12 and 4 months, any other file before its newest fifth
 
 
+def save_recipe(frame):
+    """The names after the recipe of the save page, for the run in this folder and this data."""
+    frame.to_csv("newest.csv", index=False)
+    names = {}
+    exec("\n".join(blocks(DOCS / "use" / "save.md", "text")).replace("<run name>", "run").replace("my_data.csv", "newest.csv"), names)
+    return names
+
+
+@pytest.mark.parametrize("features, outputs", [("M", 2), ("M", 1), ("MS", 2), ("MS", 1)])  # one output stands for every series
+@pytest.mark.parametrize("dates", ["B", "h", "zone"])
+def test_the_recipe_of_the_save_page_reads_the_dates_and_gives_the_series_of_the_run(tmp_path, monkeypatch, dates, features, outputs):
+    monkeypatch.chdir(tmp_path)
+    index = pd.date_range("2024-01-01", periods=400, freq="B" if dates == "B" else "h")
+    frame = pd.DataFrame({"date": [f"{date}+02:00" for date in index] if dates == "zone" else index.astype(str),
+                          "a": np.random.default_rng(0).normal(10, 1, 400), "OT": np.random.default_rng(1).normal(100, 5, 400)})
+    frame.to_csv("my.csv", index=False)
+    args = default_args(model="Transformer", data="custom", root_path="./", data_path="my.csv", features=features, seq_len=5, label_len=3, pred_len=4,
+                        enc_in=2, dec_in=2, c_out=outputs, train_epochs=1, d_model=8, d_ff=8, n_heads=1, e_layers=1, inverse=True)
+    run = Exp_Long_Term_Forecast(args)
+    run.train("run")
+    run.test("run")
+    names = save_recipe(frame.iloc[:320])
+    _, _, encoder, decoder = run._get_data("test")[0][0]
+    np.testing.assert_allclose(names["marks"][0, :5], encoder, atol=1e-6)
+    np.testing.assert_allclose(names["marks"][0, 2:], decoder, atol=1e-6)
+    saved = np.load("results/run/pred.npy")[0]  # in the units of the file
+    assert names["future"].shape == saved.shape == (4, 2 if features == "M" else 1)
+    np.testing.assert_allclose(names["future"], saved, rtol=0, atol=1e-4)
+
+
 @pytest.mark.parametrize("data", FILES)
 @pytest.mark.parametrize("features", ["M", "MS", "S"])
 def test_the_recipe_of_the_save_page_repeats_the_forecast_of_the_run(tmp_path, monkeypatch, data, features):
@@ -221,10 +251,7 @@ def test_the_recipe_of_the_save_page_repeats_the_forecast_of_the_run(tmp_path, m
     run.train("run")
     run.test("run")
     saved = np.load("results/run/pred.npy")[0]  # of the first window, in scaled units
-    frame.iloc[:first].to_csv("newest.csv", index=False)  # the data until the first forecast of the test
-    recipe = "\n".join(blocks(DOCS / "use" / "save.md", "text"))
-    names = {}
-    exec(recipe.replace("<run name>", "run").replace("my_data.csv", "newest.csv"), names)
+    names = save_recipe(frame.iloc[:first])  # the data until the first forecast of the test
     shown = columns if features == "M" else ["MUFL"]  # custom data moves the target to the end
     if data == "custom" and features == "M":
         shown = [column for column in columns if column != "MUFL"] + ["MUFL"]

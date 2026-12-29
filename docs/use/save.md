@@ -42,13 +42,16 @@ mean, std = model.scaling["mean"], model.scaling["std"]      # per series, as th
 window = torch.tensor(frame[series].to_numpy()[-args.seq_len:])
 x = ((window - mean) / std)[None]                            # [1, seq_len, series]
 
-dates = pd.DatetimeIndex(frame["date"][-args.seq_len:])
-stamps = pd.date_range(dates[0], periods=args.seq_len + args.pred_len, freq=pd.infer_freq(dates))
+dates = pd.DatetimeIndex(pd.to_datetime(frame["date"]).values)
+step = pd.infer_freq(dates)                                  # from the whole file, so that it can tell business days
+assert step, "irregular dates: write the future ones down yourself"
+ahead = pd.date_range(dates[-1], periods=args.pred_len + 1, freq=step)[1:]
+stamps = dates[-args.seq_len:].append(ahead)
 marks = torch.tensor(time_features(stamps, freq=args.freq).T, dtype=torch.float32)[None]
 
 with torch.no_grad():
     future = tslib.forecast(model, x, marks[:, :args.seq_len], marks[:, args.seq_len - args.label_len:])[0]
-count = future.shape[1]                                      # with --features MS the target alone, the last series
+count = 1 if args.features == "MS" else len(series)          # MS: the target alone, the last series
 future = future * std[-count:] + mean[-count:]               # [pred_len, count], in the units of the file
 ```
 
