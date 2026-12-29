@@ -71,6 +71,15 @@ No window is left out of the test: the loaders keep an incomplete last batch.
 `run.py` seeds Python, NumPy and PyTorch with 2021 before every call, as upstream does; `--seed` is the seed of the
 data augmentation only. `--run_seed 7` seeds the run with another number, for every task. A call with `--itr 3`
 seeds once and trains three runs one after the other, so the second run of a call is not the first run of another.
+All three see the same augmentation, which starts again from `--seed`.
+
+`--jitter`, `--scaling`, `--rotation` and `--magwarp` draw once for the whole training table of a forecast or an
+imputation. The switches that move values in time work on each input window alone, as every switch does on each sample in
+classification: a window never sees its own targets, and every epoch draws anew. `--dtwwarp` and `--shapedtwwarp` warp
+a window towards a random earlier one, or a sample towards one of its class. `--spawner`, `--wdba`, `--discdtw` and
+`--discsdtw` need classes and are refused outside classification. Warps along a DTW
+path are slow on long series: for one sample of 1751 steps (EthanolConcentration), `--dtwwarp` takes 0.4 s and
+`--wdba` 15 s on one core, in every epoch.
 
 With the same seed, on the same machine and with the same number of threads, two runs end with the same weights;
 the tests check that for DLinear, iTransformer, PatchTST, TSMixer and Informer on the CPU. What still changes a result:
@@ -79,8 +88,7 @@ the tests check that for DLinear, iTransformer, PatchTST, TSMixer and Informer o
   different ones for iTransformer, TSMixer and PatchTST (after two epochs at most 4e-4 apart, PatchTST). `run.json`
   records the number; set `OMP_NUM_THREADS` and `MKL_NUM_THREADS` to fix it (where both are set, PyTorch
   follows `MKL_NUM_THREADS`).
-- **Loader processes** for M4 and for classification with augmentation, which draw their samples inside them
-  (`--num_workers`).
+- **Loader processes** for M4, which draws its samples inside them (`--num_workers`).
 - **Another machine or PyTorch version.** Not compared.
 
 `--deterministic` turns on `torch.use_deterministic_algorithms`: an operation that has no deterministic form

@@ -11,7 +11,7 @@ from tslib.data_provider.m4 import M4Dataset, M4Meta
 from tslib.data_provider.uea import subsample, interpolate_missing, Normalizer
 from tslib.utils.lazy import lazy
 import warnings
-from tslib.utils.augmentation import run_augmentation_single
+from tslib.utils.augmentation import CLASS_FLAGS, GUIDED_FLAGS, TIME_FLAGS, item_rng, run_augmentation_single
 
 load_from_tsfile_to_dataframe = lazy('sktime.datasets', 'load_from_tsfile_to_dataframe')
 load_dataset = lazy('datasets', 'load_dataset')
@@ -30,7 +30,62 @@ def local_files(root_path, names):
     return None if missing else paths
 
 
-class Dataset_ETT_hour(Dataset):
+class WindowDataset(Dataset):
+    """The windows of one split of a table; the subclasses read the table."""
+    epoch = 0
+
+    def history(self):
+        """Rows before a split that its first window reads. Imputation scores its whole input, so it reads none."""
+        return 0 if getattr(self.args, 'task_name', None) == 'imputation' else self.seq_len
+
+    def set_windows(self, data, data_stamp):
+        if len(data) < self.seq_len + self.pred_len:
+            raise ValueError(f'the {["train", "val", "test"][self.set_type]} split has {len(data)} rows for its windows, one needs '
+                             f'{self.seq_len + self.pred_len}: pass a smaller --seq_len or --pred_len, or a longer table')
+        self.data_x = self.data_y = data
+        self.data_stamp = data_stamp
+        self.augment_windows = False
+        if self.set_type == 0 and self.args.augmentation_ratio > 0:
+            for flag in CLASS_FLAGS:
+                if getattr(self.args, flag):
+                    raise ValueError(f'--{flag} needs the classes of a classification data set, a table has none; '
+                                     '--dtwwarp and --shapedtwwarp work without')
+            # over the whole table, moved values would carry a window's targets into its input
+            self.augment_windows = any(getattr(self.args, flag) for flag in TIME_FLAGS)
+            if not self.augment_windows:
+                self.data_x = run_augmentation_single(data, None, self.args, np.random.RandomState(self.args.seed))[0]
+
+    def augmented(self, window, index):
+        """The window, augmented on its own; the guided warps follow a random earlier one, which ends before the first target."""
+        rng = item_rng(self.args, self.epoch, index)
+        earlier = rng.choice(index, min(index, 1))
+        partners = np.array([self.data_x[i:i + self.seq_len] for i in earlier]).reshape(-1, *window.shape)
+        labels = np.zeros(1 + len(partners))
+        return run_augmentation_single(window[np.newaxis], labels[:1], self.args, rng, (partners, labels[1:]))[0][0]
+
+    def __getitem__(self, index):
+        s_begin = index
+        s_end = s_begin + self.seq_len
+        r_begin = s_end - self.label_len
+        r_end = r_begin + self.label_len + self.pred_len
+
+        seq_x = self.data_x[s_begin:s_end]
+        if self.augment_windows:
+            seq_x = self.augmented(seq_x, index)
+        seq_y = self.data_y[r_begin:r_end]
+        seq_x_mark = self.data_stamp[s_begin:s_end]
+        seq_y_mark = self.data_stamp[r_begin:r_end]
+
+        return seq_x, seq_y, seq_x_mark, seq_y_mark
+
+    def __len__(self):
+        return len(self.data_x) - self.seq_len - self.pred_len + 1
+
+    def inverse_transform(self, data):
+        return self.scaler.inverse_transform(data)
+
+
+class Dataset_ETT_hour(WindowDataset):
     def __init__(self, args, root_path, flag='train', size=None,
                  features='S', data_path='ETTh1.csv',
                  target='OT', scale=True, timeenc=0, freq='h', seasonal_patterns=None):
@@ -72,7 +127,8 @@ class Dataset_ETT_hour(Dataset):
             ds = load_dataset(HUGGINGFACE_REPO, name=cfg_name)
             df_raw = ds["train"].to_pandas()
             
-        border1s = [0, 12 * 30 * 24 - self.seq_len, 12 * 30 * 24 + 4 * 30 * 24 - self.seq_len]
+        history = self.history()
+        border1s = [0, 12 * 30 * 24 - history, 12 * 30 * 24 + 4 * 30 * 24 - history]
         border2s = [12 * 30 * 24, 12 * 30 * 24 + 4 * 30 * 24, 12 * 30 * 24 + 8 * 30 * 24]
         border1 = border1s[self.set_type]
         border2 = border2s[self.set_type]
@@ -104,36 +160,10 @@ class Dataset_ETT_hour(Dataset):
             data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0) 
 
-        self.data_x = data[border1:border2]
-        self.data_y = data[border1:border2]
-
-        if self.set_type == 0 and self.args.augmentation_ratio > 0:
-            np.random.seed(self.args.seed)  # one draw per training set
-            self.data_x, self.data_y, augmentation_tags = run_augmentation_single(self.data_x, self.data_y, self.args)
-
-        self.data_stamp = data_stamp
-
-    def __getitem__(self, index):
-        s_begin = index
-        s_end = s_begin + self.seq_len
-        r_begin = s_end - self.label_len
-        r_end = r_begin + self.label_len + self.pred_len
-
-        seq_x = self.data_x[s_begin:s_end]
-        seq_y = self.data_y[r_begin:r_end]
-        seq_x_mark = self.data_stamp[s_begin:s_end]
-        seq_y_mark = self.data_stamp[r_begin:r_end]
-
-        return seq_x, seq_y, seq_x_mark, seq_y_mark
-
-    def __len__(self):
-        return len(self.data_x) - self.seq_len - self.pred_len + 1
-
-    def inverse_transform(self, data):
-        return self.scaler.inverse_transform(data)
+        self.set_windows(data[border1:border2], data_stamp)
 
 
-class Dataset_ETT_minute(Dataset):
+class Dataset_ETT_minute(WindowDataset):
     def __init__(self, args, root_path, flag='train', size=None,
                  features='S', data_path='ETTm1.csv',
                  target='OT', scale=True, timeenc=0, freq='t', seasonal_patterns=None):
@@ -175,7 +205,8 @@ class Dataset_ETT_minute(Dataset):
             ds = load_dataset(HUGGINGFACE_REPO, name=cfg_name)
             df_raw = ds["train"].to_pandas()
 
-        border1s = [0, 12 * 30 * 24 * 4 - self.seq_len, 12 * 30 * 24 * 4 + 4 * 30 * 24 * 4 - self.seq_len]
+        history = self.history()
+        border1s = [0, 12 * 30 * 24 * 4 - history, 12 * 30 * 24 * 4 + 4 * 30 * 24 * 4 - history]
         border2s = [12 * 30 * 24 * 4, 12 * 30 * 24 * 4 + 4 * 30 * 24 * 4, 12 * 30 * 24 * 4 + 8 * 30 * 24 * 4]
         border1 = border1s[self.set_type]
         border2 = border2s[self.set_type]
@@ -209,36 +240,10 @@ class Dataset_ETT_minute(Dataset):
             data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0)
 
-        self.data_x = data[border1:border2]
-        self.data_y = data[border1:border2]
-
-        if self.set_type == 0 and self.args.augmentation_ratio > 0:
-            np.random.seed(self.args.seed)  # one draw per training set
-            self.data_x, self.data_y, augmentation_tags = run_augmentation_single(self.data_x, self.data_y, self.args)
-
-        self.data_stamp = data_stamp
-
-    def __getitem__(self, index):
-        s_begin = index
-        s_end = s_begin + self.seq_len
-        r_begin = s_end - self.label_len
-        r_end = r_begin + self.label_len + self.pred_len
-
-        seq_x = self.data_x[s_begin:s_end]
-        seq_y = self.data_y[r_begin:r_end]
-        seq_x_mark = self.data_stamp[s_begin:s_end]
-        seq_y_mark = self.data_stamp[r_begin:r_end]
-
-        return seq_x, seq_y, seq_x_mark, seq_y_mark
-
-    def __len__(self):
-        return len(self.data_x) - self.seq_len - self.pred_len + 1
-
-    def inverse_transform(self, data):
-        return self.scaler.inverse_transform(data)
+        self.set_windows(data[border1:border2], data_stamp)
 
 
-class Dataset_Custom(Dataset):
+class Dataset_Custom(WindowDataset):
     def __init__(self, args, root_path, flag='train', size=None,
                  features='S', data_path='ETTh1.csv',
                  target='OT', scale=True, timeenc=0, freq='h', seasonal_patterns=None):
@@ -290,7 +295,8 @@ class Dataset_Custom(Dataset):
         num_train = int(len(df_raw) * 0.7)
         num_test = int(len(df_raw) * 0.2)
         num_vali = len(df_raw) - num_train - num_test
-        border1s = [0, num_train - self.seq_len, len(df_raw) - num_test - self.seq_len]
+        history = self.history()
+        border1s = [0, num_train - history, len(df_raw) - num_test - history]
         border2s = [num_train, num_train + num_vali, len(df_raw)]
         border1 = border1s[self.set_type]
         border2 = border2s[self.set_type]
@@ -322,33 +328,7 @@ class Dataset_Custom(Dataset):
             data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0)
 
-        self.data_x = data[border1:border2]
-        self.data_y = data[border1:border2]
-
-        if self.set_type == 0 and self.args.augmentation_ratio > 0:
-            np.random.seed(self.args.seed)  # one draw per training set
-            self.data_x, self.data_y, augmentation_tags = run_augmentation_single(self.data_x, self.data_y, self.args)
-
-        self.data_stamp = data_stamp
-
-    def __getitem__(self, index):
-        s_begin = index
-        s_end = s_begin + self.seq_len
-        r_begin = s_end - self.label_len
-        r_end = r_begin + self.label_len + self.pred_len
-
-        seq_x = self.data_x[s_begin:s_end]
-        seq_y = self.data_y[r_begin:r_end]
-        seq_x_mark = self.data_stamp[s_begin:s_end]
-        seq_y_mark = self.data_stamp[r_begin:r_end]
-
-        return seq_x, seq_y, seq_x_mark, seq_y_mark
-
-    def __len__(self):
-        return len(self.data_x) - self.seq_len - self.pred_len + 1
-
-    def inverse_transform(self, data):
-        return self.scaler.inverse_transform(data)
+        self.set_windows(data[border1:border2], data_stamp)
 
 
 class Dataset_M4(Dataset):
@@ -714,6 +694,8 @@ class UEAloader(Dataset):
             (Moreover, script argument overrides this attribute)
     """
 
+    epoch = 0
+
     def __init__(self, args, root_path, file_list=None, limit_size=None, flag=None,
                  normalizer=None, class_names=None):
         self.args = args
@@ -822,17 +804,27 @@ class UEAloader(Dataset):
         else:
             return case
 
+    def partners(self, sample, length, rng):
+        """Random samples for the guided augmentations, stretched to a length, and their labels: up to 5 of the sample's
+        class and 3 of the others."""
+        labels = self.labels_df.loc[self.all_IDs].values[:, 0]
+        same = labels == self.labels_df.loc[sample].values[0]
+        classmates, others = self.all_IDs[same & (self.all_IDs != sample)], self.all_IDs[~same]
+        chosen = [i for ids, most in ((classmates, 5), (others, 3)) for i in rng.choice(ids, min(len(ids), most), replace=False)]
+        series = [self.feature_df.loc[i].values for i in chosen]
+        steps = np.linspace(0, 1, length)
+        stretched = [np.stack([np.interp(steps, np.linspace(0, 1, len(x)), channel) for channel in x.T], axis=1) for x in series]
+        return np.array(stretched).reshape(-1, length, self.feature_df.shape[1]), self.labels_df.loc[chosen].values[:, 0]
+
     def __getitem__(self, ind):
         batch_x = self.feature_df.loc[self.all_IDs[ind]].values
         labels = self.labels_df.loc[self.all_IDs[ind]].values
         if self.flag == "TRAIN" and self.args.augmentation_ratio > 0:
-            num_samples = len(self.all_IDs)
-            num_columns = self.feature_df.shape[1]
-            seq_len = int(self.feature_df.shape[0] / num_samples)
-            batch_x = batch_x.reshape((1, seq_len, num_columns))
-            batch_x, labels, augmentation_tags = run_augmentation_single(batch_x, labels, self.args)
-
-            batch_x = batch_x.reshape((1 * seq_len, num_columns))
+            sample = self.all_IDs[ind]
+            rng = item_rng(self.args, self.epoch, sample)
+            guided = any(getattr(self.args, flag) for flag in GUIDED_FLAGS)
+            partners = self.partners(sample, len(batch_x), rng) if guided else None
+            batch_x = run_augmentation_single(batch_x[np.newaxis], labels, self.args, rng, partners)[0][0]
 
         return self.instance_norm(torch.from_numpy(batch_x)), \
                torch.from_numpy(labels)
