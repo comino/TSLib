@@ -112,9 +112,11 @@ def test_files_without_ids_are_read_in_the_order_of_the_data(m4):
 
 
 @pytest.mark.parametrize("header", ["series", "M4id", ""])
-def test_ids_are_known_by_what_they_are_not_by_their_header(m4, header):  # Y1, Y2, ... where the data has Y2, Y1, ...
+@pytest.mark.parametrize("files", [["submission-Naive2.csv"], [f"{group}_forecast.csv" for group in M4Meta.seasonal_patterns]],
+                         ids=["Naive2", "forecasts"])
+def test_ids_are_known_by_what_they_are_not_by_their_header(m4, files, header):  # Y1, Y2, ... where the data has Y2, Y1, ...
     folder, rewrite = m4
-    for name in ["submission-Naive2.csv", *(f"{group}_forecast.csv" for group in M4Meta.seasonal_patterns)]:
+    for name in files:
         rewrite(name, lambda rows: rows.rename(columns={"id": header}))
     assert scores(folder) == ({66.667}, {1.0}, {100.0})
 

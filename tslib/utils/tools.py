@@ -43,7 +43,7 @@ def load_weights(model, file, device='cpu', strict=True):
     inner = model.module if isinstance(model, nn.DataParallel) else model
     names, bare = inner.state_dict().keys(), {name.removeprefix('module.') for name in state}
     # nn.DataParallel puts module. before every name; a model may have a child called module itself
-    if len(names & bare) > len(names & state.keys()):
+    if all(name.startswith('module.') for name in state) and len(names & bare) > len(names & state.keys()):
         consume_prefix_in_state_dict_if_present(state, 'module.')
     return state, inner.load_state_dict(state, strict=strict)
 
