@@ -73,7 +73,7 @@ class M4Summary:
         for group_name in M4Meta.seasonal_patterns:
             file_name = self.file_path + group_name + "_forecast.csv"
             if os.path.exists(file_name):
-                model_forecast = pd.read_csv(file_name).values
+                model_forecast = pd.read_csv(file_name).drop(columns='id', errors='ignore').values  # older files have no ids
 
             naive2_forecast = np.array(group_values(naive2_forecasts, self.test_set.groups, group_name))
             target = np.array(group_values(self.test_set.values, self.test_set.groups, group_name))

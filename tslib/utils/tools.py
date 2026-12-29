@@ -3,6 +3,8 @@ import os
 
 import numpy as np
 import torch
+from torch import nn
+from torch.nn.modules.utils import consume_prefix_in_state_dict_if_present
 import pandas as pd
 import math
 
@@ -28,6 +30,30 @@ def adjust_learning_rate(optimizer, epoch, args):
         print('Updating learning rate to {}'.format(lr))
 
 
+def arguments(args):
+    """The arguments as a plain dict, also of a dotdict: vars() of one is empty."""
+    return dict(args) if isinstance(args, dict) else vars(args)
+
+
+def load_weights(model, path, device='cpu', strict=True):
+    """Load a checkpoint into a model, either of them of one device or of several GPUs; returns (state, unmatched names)."""
+    state = torch.load(path, map_location=device, weights_only=True)
+    consume_prefix_in_state_dict_if_present(state, 'module.')
+    inner = model.module if isinstance(model, nn.DataParallel) else model
+    return state, inner.load_state_dict(state, strict=strict)
+
+
+def save_run(path, model, args=None, data=None, **more):
+    """A model's weights and, with args, their config.json. No interruption leaves weights beside the config of others."""
+    weights, config = os.path.join(path, 'checkpoint.pth'), os.path.join(path, 'config.json')
+    torch.save(model.state_dict(), weights + '.new')
+    if os.path.exists(config):
+        os.unlink(config)
+    os.replace(weights + '.new', weights)
+    if args is not None:
+        save_config(path, args, data, **more)
+
+
 def save_config(path, args, data=None, **more):
     """Next to a run's weights: its arguments and how the training data was scaled, for tslib.load_model; `more` is added."""
     scaler, normalizer = getattr(data, 'scaler', None), getattr(data, 'normalizer', None)  # the classification loader's
@@ -36,13 +62,18 @@ def save_config(path, args, data=None, **more):
         scaling = {'mean': scaler.mean_.tolist(), 'std': scaler.scale_.tolist()}
     elif getattr(normalizer, 'mean', None) is not None:
         scaling = {'mean': normalizer.mean.tolist(), 'std': normalizer.std.tolist()}
-    with open(os.path.join(path, 'config.json'), 'w') as file:
+    config = os.path.join(path, 'config.json')
+    with open(config + '.new', 'w') as file:
         plain = lambda value: value.item() if hasattr(value, 'item') else str(value)  # numpy numbers; the device
-        json.dump({'args': vars(args), 'scaling': scaling, **more}, file, default=plain, indent=1)
+        json.dump({'args': arguments(args), 'scaling': scaling, **more}, file, default=plain, indent=1)
+    os.replace(config + '.new', config)
 
 
 class EarlyStopping:
-    def __init__(self, patience=7, verbose=False, delta=0):
+    """Saves the best weights; with the run's args and training data also their config.json."""
+
+    def __init__(self, patience=7, verbose=False, delta=0, args=None, data=None):
+        self.args, self.data = args, data
         self.patience = patience
         self.verbose = verbose
         self.counter = 0
@@ -53,10 +84,10 @@ class EarlyStopping:
 
     def __call__(self, val_loss, model, path):
         score = -val_loss
-        if self.best_score is None or np.isnan(self.best_score):  # no finite loss yet
-            self.best_score = score
-            self.save_checkpoint(val_loss, model, path)
-        elif not score >= self.best_score + self.delta:  # a NaN loss is no improvement
+        # the first epoch is always saved, so that the test finds a checkpoint; after it a loss that is not finite never is
+        better = self.best_score is None or (np.isfinite(score) and (
+            not np.isfinite(self.best_score) or score >= self.best_score + self.delta))
+        if not better:
             self.counter += 1
             print(f'EarlyStopping counter: {self.counter} out of {self.patience}')
             if self.counter >= self.patience:
@@ -69,7 +100,7 @@ class EarlyStopping:
     def save_checkpoint(self, val_loss, model, path):
         if self.verbose:
             print(f'Validation loss decreased ({self.val_loss_min:.6f} --> {val_loss:.6f}).  Saving model ...')
-        torch.save(model.state_dict(), path + '/' + 'checkpoint.pth')
+        save_run(path, model, self.args, self.data)
         self.val_loss_min = val_loss
 
 
@@ -90,6 +121,13 @@ class StandardScaler():
 
     def inverse_transform(self, data):
         return (data * self.std) + self.mean
+
+
+def in_units(data, outputs, series):
+    """Forecasts [batch, steps, channels] in the units of the data; one that has fewer channels than series is repeated."""
+    if outputs.shape[-1] < series:
+        outputs = np.tile(outputs, [1, 1, series // outputs.shape[-1]])
+    return data.inverse_transform(outputs.reshape(-1, outputs.shape[-1])).reshape(outputs.shape)
 
 
 def visual(true, preds=None, name='./pic/test.pdf'):

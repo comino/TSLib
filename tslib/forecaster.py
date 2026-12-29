@@ -11,7 +11,7 @@ from sklearn.preprocessing import StandardScaler
 
 from tslib import build_model, default_args, forecast, load_model, registry
 from tslib.utils.timefeatures import time_features_from_frequency_str
-from tslib.utils.tools import save_config
+from tslib.utils.tools import save_run
 
 FRAME_DECIDES = {'task_name', 'features', 'enc_in', 'dec_in', 'c_out', 'freq', 'embed'}
 RUNNER = set(  # run.py's arguments about its run, its data and its devices: they would change nothing here
@@ -213,12 +213,11 @@ class Forecaster:
         """Write the fitted model to a folder. Forecaster.load reads it; so does tslib.load_model, as the folder of a run."""
         self._fitted()
         Path(folder).mkdir(parents=True, exist_ok=True)
-        torch.save(self.model.state_dict(), Path(folder) / 'checkpoint.pth')
         arguments = dict(pred_len=self.pred_len, seq_len=self.seq_len, train_epochs=self.train_epochs, patience=self.patience,
                          learning_rate=self.learning_rate, batch_size=self.batch_size, verbose=self.verbose, **self.settings)
         errors = [None if np.isnan(error) else error for error in self.validation_error]  # no NaN in a JSON file
         kept = {'columns': self.columns, 'step': self.step, 'zone': self.zone, 'validation_error': errors, 'arguments': arguments}
-        save_config(folder, self.model.args, scaling={key: value.tolist() for key, value in self.scaling.items()}, forecaster=kept)
+        save_run(folder, self.model, self.model.args, scaling={key: value.tolist() for key, value in self.scaling.items()}, forecaster=kept)
 
     @classmethod
     def load(cls, folder, device='cpu'):

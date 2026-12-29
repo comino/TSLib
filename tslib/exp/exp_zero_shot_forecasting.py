@@ -1,6 +1,6 @@
 from tslib.data_provider.data_factory import data_provider
 from tslib.exp.exp_basic import Exp_Basic
-from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual
+from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, in_units
 from tslib.utils.metrics import metric
 import torch
 import torch.nn as nn
@@ -73,11 +73,8 @@ class Exp_Zero_Shot_Forecast(Exp_Basic):
                 outputs = outputs.detach().cpu().numpy()
                 batch_y = batch_y.detach().cpu().numpy()
                 if test_data.scale and self.args.inverse:
-                    shape = batch_y.shape
-                    if outputs.shape[-1] != batch_y.shape[-1]:
-                        outputs = np.tile(outputs, [1, 1, int(batch_y.shape[-1] / outputs.shape[-1])])
-                    outputs = test_data.inverse_transform(outputs.reshape(shape[0] * shape[1], -1)).reshape(shape)
-                    batch_y = test_data.inverse_transform(batch_y.reshape(shape[0] * shape[1], -1)).reshape(shape)
+                    outputs = in_units(test_data, outputs[:, :, f_dim:], batch_y.shape[-1])
+                    batch_y = in_units(test_data, batch_y, batch_y.shape[-1])
 
                 outputs = outputs[:, :, f_dim:]
                 batch_y = batch_y[:, :, f_dim:]

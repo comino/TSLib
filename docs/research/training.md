@@ -26,7 +26,8 @@ python -u run.py --task_name long_term_forecast --is_training 1 --model_id mine 
 
 The two schedules count optimizer steps, not epochs: a run has `--train_epochs` × batches-per-epoch steps, and the
 cosine ends at the last of them. Early stopping (`--patience`) can end a run before that; raise `--patience` if the
-schedule should run to its end.
+schedule should run to its end. With `--use_amp`, a step that mixed precision skips because its gradients overflow does
+not count: the warmup keeps its length, and the run ends that many steps before the end of the schedule.
 
 ## Start from a checkpoint
 
@@ -63,6 +64,9 @@ The errors are in the units the test step uses: of the scaled data, or of the da
 so its `val` can differ slightly from `val.mse`, which weighs every window equally. `history` is always in the
 units of the scaled data, also with `--inverse`. With `--is_training 0` there
 is no training: `history` and `best_epoch` are `null`.
+
+`run.json` always belongs to the results beside it: a later run or test with the same run name replaces both, and
+without `--report` it removes the old `run.json`. Copy a report you want to keep.
 
 No window is left out of the test: the loaders keep an incomplete last batch.
 

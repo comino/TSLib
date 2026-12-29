@@ -1,10 +1,11 @@
 # What the Numbers Mean
 
-The experiments keep upstream's protocol, so numbers stay comparable with upstream's, except where a fix corrected a model or a loader; [CHANGELOG.md](../reference/changelog.md) marks those as changing results. Six of the protocol's choices are worth knowing before you quote a number:
+The experiments keep upstream's protocol, so numbers stay comparable with upstream's, except where a fix corrected a model or a loader; [CHANGELOG.md](../reference/changelog.md) marks those as changing results. Seven of the protocol's choices are worth knowing before you quote a number:
 
 - **Classification** selects the checkpoint on the test split, so the reported accuracy is an upper bound ([#366](https://github.com/thuml/Time-Series-Library/issues/366)).
 - **M4** validates on the test horizons, following N-BEATS ([#207](https://github.com/thuml/Time-Series-Library/issues/207)).
 - **Anomaly detection** validates on rows the model is trained on ([#664](https://github.com/thuml/Time-Series-Library/issues/664)).
+- **Anomaly detection** takes its threshold from the errors on the training and the test windows together: the `--anomaly_ratio` percent largest of both count as anomalies. The scores therefore depend on the test split as a whole, and a model on new data has no such threshold. The choice is that of the [Anomaly Transformer's code](https://github.com/thuml/Anomaly-Transformer/blob/main/solver.py) (`combined_energy`).
 - **Anomaly detection** scores overlapping test windows on PSM, MSL, SMAP and SWaT, so a point counts many times ([#320](https://github.com/thuml/Time-Series-Library/issues/320), [#561](https://github.com/thuml/Time-Series-Library/issues/561)).
 - **TimesNet and MSGNet** take their periods from the batch's mean spectrum, so a forecast depends on the other windows of its batch ([#62](https://github.com/thuml/Time-Series-Library/issues/62)).
 - **Validation loss** is the mean of the batch means, so the windows of a smaller last batch weigh more.

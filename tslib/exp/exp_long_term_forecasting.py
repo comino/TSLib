@@ -1,6 +1,6 @@
 from tslib.data_provider.data_factory import data_provider
 from tslib.exp.exp_basic import Exp_Basic
-from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, save_config
+from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, load_weights, in_units
 from tslib.utils.metrics import metric
 from tslib.utils import recipe, report
 import torch
@@ -83,12 +83,11 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         path = os.path.join(self.args.checkpoints, setting)
         if not os.path.exists(path):
             os.makedirs(path)
-        save_config(path, self.args, train_data)
 
         time_now = time.time()
 
         train_steps = len(train_loader)
-        early_stopping = EarlyStopping(patience=self.args.patience, verbose=True)
+        early_stopping = EarlyStopping(patience=self.args.patience, verbose=True, args=self.args, data=train_data)
 
         if self.args.init:
             recipe.start(self.model, self.args.init)
@@ -98,6 +97,7 @@ class Exp_Long_Term_Forecast(Exp_Basic):
 
         if self.args.use_amp:
             scaler = torch.cuda.amp.GradScaler()
+        updates = 0  # of the optimizer: mixed precision skips a step whose gradients overflow
 
         self.history, self.best_epoch = [], None
         for epoch in range(self.args.train_epochs):
@@ -111,7 +111,7 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                 model_optim.zero_grad()
                 if rate:
                     for group in model_optim.param_groups:
-                        group['lr'] = rate(epoch * train_steps + i)
+                        group['lr'] = rate(updates)
                 batch_x = batch_x.float().to(self.device)
                 batch_y = batch_y.float().to(self.device)
                 batch_x_mark = batch_x_mark.float().to(self.device)
@@ -154,12 +154,15 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                         scaler.unscale_(model_optim)
                         nn.utils.clip_grad_norm_(self.model.parameters(), self.args.clip_grad)
                     scaler.step(model_optim)
+                    scale = scaler.get_scale()
                     scaler.update()
+                    updates += scaler.get_scale() >= scale  # it is lowered after a skipped step
                 else:
                     loss.backward()
                     if self.args.clip_grad:
                         nn.utils.clip_grad_norm_(self.model.parameters(), self.args.clip_grad)
                     model_optim.step()
+                    updates += 1
 
             print("Epoch: {} cost time: {}".format(epoch + 1, time.time() - epoch_time))
             train_loss = np.average(train_loss)
@@ -180,7 +183,7 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                 adjust_learning_rate(model_optim, epoch + 1, self.args)
 
         best_model_path = path + '/' + 'checkpoint.pth'
-        self.model.load_state_dict(torch.load(best_model_path, map_location=self.device))
+        load_weights(self.model, best_model_path, self.device)
 
         return self.model
 
@@ -209,18 +212,15 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         outputs = outputs.detach().cpu().numpy()
         batch_y = batch_y.detach().cpu().numpy()
         if data.scale and self.args.inverse:
-            shape = batch_y.shape
-            if outputs.shape[-1] != batch_y.shape[-1]:
-                outputs = np.tile(outputs, [1, 1, int(batch_y.shape[-1] / outputs.shape[-1])])
-            outputs = data.inverse_transform(outputs.reshape(shape[0] * shape[1], -1)).reshape(shape)
-            batch_y = data.inverse_transform(batch_y.reshape(shape[0] * shape[1], -1)).reshape(shape)
+            outputs = in_units(data, outputs[:, :, f_dim:], batch_y.shape[-1])
+            batch_y = in_units(data, batch_y, batch_y.shape[-1])
         return outputs[:, :, f_dim:], batch_y[:, :, f_dim:]
 
     def test(self, setting, test=0):
         test_data, test_loader = self._get_data(flag='test')
         if test:
             print('loading model')
-            self.model.load_state_dict(torch.load(os.path.join(self.args.checkpoints, setting, 'checkpoint.pth'), map_location=self.device))
+            load_weights(self.model, os.path.join(self.args.checkpoints, setting, 'checkpoint.pth'), self.device)
 
         preds = []
         trues = []
@@ -277,6 +277,8 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         f.write('\n')
         f.close()
 
+        if os.path.exists(folder_path + 'run.json'):  # the report of the results that are replaced now
+            os.unlink(folder_path + 'run.json')
         np.save(folder_path + 'metrics.npy', np.array([mae, mse, rmse, mape, mspe]))
         np.save(folder_path + 'pred.npy', preds)
         np.save(folder_path + 'true.npy', trues)

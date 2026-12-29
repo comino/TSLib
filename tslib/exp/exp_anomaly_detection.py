@@ -1,6 +1,6 @@
 from tslib.data_provider.data_factory import data_provider
 from tslib.exp.exp_basic import Exp_Basic
-from tslib.utils.tools import EarlyStopping, adjust_learning_rate, adjustment, save_config
+from tslib.utils.tools import EarlyStopping, adjust_learning_rate, adjustment, load_weights
 from sklearn.metrics import precision_recall_fscore_support
 from sklearn.metrics import accuracy_score
 import torch.multiprocessing
@@ -40,6 +40,13 @@ class Exp_Anomaly_Detection(Exp_Basic):
         criterion = nn.MSELoss()
         return criterion
 
+    def _reconstruct(self, batch_x):
+        outputs = self.model(batch_x, None, None, None)
+        if outputs.shape != batch_x.shape:  # the loss would compare one channel with all of them
+            raise ValueError(f'the model reconstructs {outputs.shape[-1]} of {batch_x.shape[-1]} channels: '
+                             'anomaly detection needs --c_out equal to --enc_in')
+        return outputs
+
     def vali(self, vali_data, vali_loader, criterion):
         total_loss = []
         self.model.eval()
@@ -47,10 +54,7 @@ class Exp_Anomaly_Detection(Exp_Basic):
             for i, (batch_x, _) in enumerate(vali_loader):
                 batch_x = batch_x.float().to(self.device)
 
-                outputs = self.model(batch_x, None, None, None)
-
-                f_dim = -1 if self.args.features == 'MS' else 0
-                outputs = outputs[:, :, f_dim:]
+                outputs = self._reconstruct(batch_x)
                 pred = outputs.detach()
                 true = batch_x.detach()
 
@@ -68,12 +72,11 @@ class Exp_Anomaly_Detection(Exp_Basic):
         path = os.path.join(self.args.checkpoints, setting)
         if not os.path.exists(path):
             os.makedirs(path)
-        save_config(path, self.args, train_data)
 
         time_now = time.time()
 
         train_steps = len(train_loader)
-        early_stopping = EarlyStopping(patience=self.args.patience, verbose=True)
+        early_stopping = EarlyStopping(patience=self.args.patience, verbose=True, args=self.args, data=train_data)
 
         model_optim = self._select_optimizer()
         criterion = self._select_criterion()
@@ -90,10 +93,7 @@ class Exp_Anomaly_Detection(Exp_Basic):
 
                 batch_x = batch_x.float().to(self.device)
 
-                outputs = self.model(batch_x, None, None, None)
-
-                f_dim = -1 if self.args.features == 'MS' else 0
-                outputs = outputs[:, :, f_dim:]
+                outputs = self._reconstruct(batch_x)
                 loss = criterion(outputs, batch_x)
                 train_loss.append(loss.item())
 
@@ -122,7 +122,7 @@ class Exp_Anomaly_Detection(Exp_Basic):
             adjust_learning_rate(model_optim, epoch + 1, self.args)
 
         best_model_path = path + '/' + 'checkpoint.pth'
-        self.model.load_state_dict(torch.load(best_model_path, map_location=self.device))
+        load_weights(self.model, best_model_path, self.device)
 
         return self.model
 
@@ -131,7 +131,7 @@ class Exp_Anomaly_Detection(Exp_Basic):
         train_data, train_loader = self._get_data(flag='train')
         if test:
             print('loading model')
-            self.model.load_state_dict(torch.load(os.path.join(self.args.checkpoints, setting, 'checkpoint.pth'), map_location=self.device))
+            load_weights(self.model, os.path.join(self.args.checkpoints, setting, 'checkpoint.pth'), self.device)
 
         attens_energy = []
         folder_path = './test_results/' + setting + '/'
@@ -146,7 +146,7 @@ class Exp_Anomaly_Detection(Exp_Basic):
             for i, (batch_x, batch_y) in enumerate(train_loader):
                 batch_x = batch_x.float().to(self.device)
                 # reconstruction
-                outputs = self.model(batch_x, None, None, None)
+                outputs = self._reconstruct(batch_x)
                 # criterion
                 score = torch.mean(self.anomaly_criterion(batch_x, outputs), dim=-1)
                 score = score.detach().cpu().numpy()
@@ -161,7 +161,7 @@ class Exp_Anomaly_Detection(Exp_Basic):
         for i, (batch_x, batch_y) in enumerate(test_loader):
             batch_x = batch_x.float().to(self.device)
             # reconstruction
-            outputs = self.model(batch_x, None, None, None)
+            outputs = self._reconstruct(batch_x)
             # criterion
             score = torch.mean(self.anomaly_criterion(batch_x, outputs), dim=-1)
             score = score.detach().cpu().numpy()
