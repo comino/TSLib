@@ -70,7 +70,7 @@ A task is offered when the model runs it with some arguments. A model can still 
 | MambaSingleLayer | `mamba_ssm` |  |
 | Moirai | `uni2ts` | downloads weights |
 | MultiPatchFormer |  | forecasts from a window of 96 steps |
-| PAttn |  | imputation and anomaly detection: pred_len = seq_len |
+| PAttn |  | anomaly detection: pred_len = seq_len |
 | Reformer | `reformer_pytorch` |  |
 | Sundial | `transformers` | downloads weights |
 | TemporalFusionTransformer |  | for the benchmark datasets: wired to the series of --data, needs time features |

@@ -178,10 +178,10 @@ def build_parser():
     parser.add_argument('--head_dropout', type=float, default=0.0, help='head dropout')
     parser.add_argument('--subtract_last', type=int, default=0, help='0: subtract mean; 1: subtract last')
     parser.add_argument('--attn_dropout', type=float, default=0.05, help='attention dropout')
-    parser.add_argument('--kernel_list', type=int, nargs='+', default=[3, 7, 9], help='kernel size list')
-    parser.add_argument('--period_list', type=int, nargs='+', default=[24, 12], help='period list')
-    parser.add_argument('--stride', type=int, nargs='+', default=None, help='stride')
-    parser.add_argument('--fc_dropout', type=float, default=0.0, help='fully connected dropout')
+    parser.add_argument('--kernel_list', type=int, nargs='+', default=[3, 7, 9], help='not read by any model here')
+    parser.add_argument('--period_list', type=int, nargs='+', default=[24, 12], help='not read by any model here: the periods of Times2D are fixed')
+    parser.add_argument('--stride', type=int, nargs='+', default=None, help='Times2D: step between patches, one per --patch_length (default: the patch length)')
+    parser.add_argument('--fc_dropout', type=float, default=0.0, help='not read by any model here')
 
     
     # TimeFilter
@@ -201,15 +201,6 @@ def main():
     np.random.seed(args.run_seed)
     if args.deterministic:
         torch.use_deterministic_algorithms(True)
-    if torch.cuda.is_available() and args.use_gpu:
-        args.device = torch.device('cuda:{}'.format(args.gpu))
-        print('Using GPU')
-    else:
-        if hasattr(torch.backends, "mps"):
-            args.device = torch.device("mps") if torch.backends.mps.is_available() else torch.device("cpu")
-        else:
-            args.device = torch.device("cpu")
-        print('Using cpu or mps')
     if args.gpu_type == 'cuda' and not torch.cuda.is_available():
         args.use_gpu = False  # the experiment would ask for CUDA and crash
 
@@ -218,6 +209,10 @@ def main():
         device_ids = args.devices.split(',')
         args.device_ids = [int(id_) for id_ in device_ids]
         args.gpu = args.device_ids[0]
+
+    # the device the experiment uses (Exp_Basic._acquire_device)
+    gpus = {'cuda': f'cuda:{args.gpu}', 'mps': 'mps'}
+    args.device = torch.device(gpus.get(args.gpu_type, 'cpu') if args.use_gpu else 'cpu')
 
     print('Args in experiment:')
     args.num_workers = workers(args)

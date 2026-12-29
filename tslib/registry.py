@@ -22,7 +22,7 @@ class Entry(NamedTuple):
     defaults: Callable = None    # args -> the arguments the model fails without, where run.py's defaults do not fit
 
 
-WINDOW = 'imputation and anomaly detection: pred_len = seq_len'
+WINDOW = 'anomaly detection: pred_len = seq_len'
 
 
 def classes(a):  # these two size their layers by c_out in classification too, as their scripts pass it
@@ -31,6 +31,9 @@ def classes(a):  # these two size their layers by c_out in classification too, a
 
 def horizon(a):  # only forecasting has one; the other tasks rebuild or label the window
     return a.pred_len if 'forecast' in a.task_name else 0
+
+
+SMALL_STATE = lambda a: dict(d_ff=16)  # --d_ff is the size of Mamba's state: at most 256 on CUDA, and 16 is mamba_ssm's default
 
 
 def pretrained(package):
@@ -51,13 +54,13 @@ MODELS = {
     'Informer': Entry(ALL),
     'KANAD': Entry(('anomaly_detection',)),
     'Koopa': Entry(('long_term_forecast',), note='reads data'),  # its constructor loads the training split
-    'LMSAutoTSF': Entry(FORECAST + REBUILD, note=WINDOW),
+    'LMSAutoTSF': Entry(FORECAST + REBUILD, note='imputation and ' + WINDOW),
     'LightTS': Entry(ALL),
     'MICN': Entry(ALL, defaults=lambda a: dict(label_len=a.seq_len, **classes(a))),  # its decoder starts from the whole window
     'MSGNet': Entry(ALL),
-    'Mamba': Entry(FORECAST, 'mamba_ssm'),
+    'Mamba': Entry(FORECAST, 'mamba_ssm', defaults=SMALL_STATE),
     'MambaSimple': Entry(FORECAST),
-    'MambaSingleLayer': Entry(('classification',), 'mamba_ssm'),
+    'MambaSingleLayer': Entry(('classification',), 'mamba_ssm', defaults=SMALL_STATE),
     'Moirai': pretrained('uni2ts'),
     'MultiPatchFormer': Entry(FORECAST, note='forecasts from a window of 96 steps'),
     'Nonstationary_Transformer': Entry(ALL),
@@ -81,7 +84,7 @@ MODELS = {
         **({} if a.down_sampling_method else dict(down_sampling_method='avg')))),
     'TimeMoE': pretrained('transformers'),
     'TimeXer': Entry(FORECAST),
-    'Times2D': Entry(FORECAST + REBUILD, note=WINDOW, defaults=lambda a: dict(patch_length=[48, 32, 16, 6, 3])),  # one per fixed period
+    'Times2D': Entry(FORECAST + REBUILD, note='imputation and ' + WINDOW, defaults=lambda a: dict(patch_length=[48, 32, 16, 6, 3])),  # one per fixed period
     'TimesFM': pretrained('timesfm'),
     'TimesNet': Entry(ALL, note='over a billion parameters at the default width: pass d_model and d_ff'),
     'Transformer': Entry(ALL),
@@ -93,7 +96,7 @@ MODELS = {
 def entry(name):
     """The entry of a model; a ValueError with the model names for a name without a model file."""
     if name not in MODELS:
-        if find_spec(f'tslib.models.{name}') is None:
+        if not name.isidentifier() or find_spec(f'tslib.models.{name}') is None:
             raise ValueError(f'no model {name!r}; the models: {", ".join(sorted(MODELS))}')
         return Entry(TASKS)  # a model file of your own
     return MODELS[name]

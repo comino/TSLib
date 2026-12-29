@@ -26,7 +26,6 @@ class Decomposition(nn.Module):
                  d_model=[],
                  tfactor=[],
                  dfactor=[],
-                 device=[],
                  no_decomposition=[],
                  use_amp=[]):
         super(Decomposition, self).__init__()
@@ -37,17 +36,13 @@ class Decomposition(nn.Module):
         self.batch_size = batch_size
         self.channel = channel
         self.d_model = d_model
-        self.device = device
         self.no_decomposition = no_decomposition
         self.use_amp = use_amp
         self.eps = 1e-5
 
-        self.dwt = DWT1DForward(wave=self.wavelet_name, J=self.level,
-                                use_amp=self.use_amp).cuda() if self.device.type == 'cuda' else DWT1DForward(
-            wave=self.wavelet_name, J=self.level, use_amp=self.use_amp)
-        self.idwt = DWT1DInverse(wave=self.wavelet_name,
-                                 use_amp=self.use_amp).cuda() if self.device.type == 'cuda' else DWT1DInverse(
-            wave=self.wavelet_name, use_amp=self.use_amp)
+        # the filters are buffers: they move with the model
+        self.dwt = DWT1DForward(wave=self.wavelet_name, J=self.level, use_amp=self.use_amp)
+        self.idwt = DWT1DInverse(wave=self.wavelet_name, use_amp=self.use_amp)
 
         self.input_w_dim = self._dummy_forward(self.input_length) if not self.no_decomposition else [
             self.input_length]  # length of the input seq after decompose
@@ -79,7 +74,7 @@ class Decomposition(nn.Module):
         return x
 
     def _dummy_forward(self, input_length):
-        dummy_x = torch.ones((self.batch_size, self.channel, input_length)).to(self.device)
+        dummy_x = torch.ones((self.batch_size, self.channel, input_length))
         yl, yh = self.dwt(dummy_x)
         l = []
         l.append(yl.shape[-1])

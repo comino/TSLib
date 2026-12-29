@@ -114,10 +114,10 @@
 | `--head_dropout` | `0.0` | head dropout |
 | `--subtract_last` | `0` | 0: subtract mean; 1: subtract last |
 | `--attn_dropout` | `0.05` | attention dropout |
-| `--kernel_list` | `[3, 7, 9]` | kernel size list |
-| `--period_list` | `[24, 12]` | period list |
-| `--stride` |  | stride |
-| `--fc_dropout` | `0.0` | fully connected dropout |
+| `--kernel_list` | `[3, 7, 9]` | not read by any model here |
+| `--period_list` | `[24, 12]` | not read by any model here: the periods of Times2D are fixed |
+| `--stride` |  | Times2D: step between patches, one per --patch_length (default: the patch length) |
+| `--fc_dropout` | `0.0` | not read by any model here |
 | `--alpha` | `0.1` | KNN for Graph Construction |
 | `--top_p` | `0.5` | Dynamic Routing in MoE |
 | `--pos` | `1` | Positional Embedding. Set pos to 0 or 1 |
