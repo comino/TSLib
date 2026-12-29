@@ -3,6 +3,7 @@ import datetime as dt
 import json
 import re
 import warnings
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -129,15 +130,20 @@ def test_one_training_window_and_one_held_back_are_enough(monkeypatch):
         Forecaster("DLinear", pred_len=PRED, seq_len=48, verbose=False).fit(frame.iloc[:95], validation=0.25)
 
 
-@pytest.mark.parametrize("rows, validation, held", [(90, 0.3, 27), (110, 0.3, 33), (100, 0.1, 10), (100, 0.42, 42), (97, 0.3, 30)])
-def test_the_split_is_that_of_the_share_not_of_its_rounding(monkeypatch, rows, validation, held):
+@pytest.mark.parametrize("windows", [1, 4])
+@pytest.mark.parametrize("rows, validation, cut", [(90, 0.3, 63), (90, 0.300000001, 62), (110, 0.3, 77), (100, 0.1, 90), (100, 0.42, 58), (97, 0.3, 67),
+                                                   (2170, np.float32(0.5), 1085), (100, np.float32(0.33), 67), (100, np.float64(0.33), 67)])
+def test_the_split_is_that_of_the_share_not_of_its_rounding(monkeypatch, rows, validation, cut, windows):
     frame = pd.DataFrame({"step": np.arange(float(rows))})  # 90 * (1 - 0.3) is 62.99999999999999 in floating point; 97: 67.9 is cut
-    spies = []
+    spies, seq_len = [], cut - 10 - windows + 1  # exactly enough rows for so many training windows
     monkeypatch.setattr("tslib.forecaster.build_model", lambda name, **given: spies.append(Spy(**given)) or spies[-1])
-    model = Forecaster("DLinear", seq_len=rows - held - 10, pred_len=10, train_epochs=1, verbose=False).fit(frame, validation)
-    row = lambda scaled: round(float(scaled * model.scaling["std"][0] + model.scaling["mean"][0]))
-    training = [row(x[0, 0, 0]) for training, x, _, _ in spies[0].calls if training]
-    assert training == [0] and model.scaling["mean"][0] == (rows - held - 1) / 2  # one window: exactly enough rows
+    model = Forecaster("DLinear", seq_len=seq_len, pred_len=10, train_epochs=1, verbose=False).fit(frame, validation)
+    starts = {mode: sorted(round(float(first * model.scaling["std"][0] + model.scaling["mean"][0]))
+                           for training, x, _, _ in spies[0].calls if training is mode for first in x[:, 0, 0]) for mode in (True, False)}
+    assert starts[True] == list(range(windows)) and starts[False] == list(range(cut - seq_len, rows - seq_len - 9))
+    assert model.scaling["mean"][0] == (cut - 1) / 2
+    with pytest.raises(ValueError, match=f"gets {cut},"):
+        Forecaster("DLinear", seq_len=cut - 9, pred_len=10, verbose=False).fit(frame, validation)
 
 
 def test_validation_error_is_the_error_on_the_held_back_steps_relative_to_repeating_the_last_value():
@@ -266,7 +272,8 @@ def test_series_named_by_tuples_come_back_from_a_saved_forecaster(tmp_path):
 
 
 LABELS = {  # labels of every kind a frame's columns can have, next to a plain one
-    "date": dt.date(2024, 1, 1), "datetime": dt.datetime(2024, 1, 1, 12, 30), "time": dt.time(12, 30), "timedelta": dt.timedelta(days=1, seconds=2),
+    "date": dt.date(2024, 1, 1), "datetime": dt.datetime(2024, 1, 1, 12, 30),
+    "utc": dt.datetime(2024, 1, 1, 12, 30, tzinfo=dt.timezone.utc), "zoneinfo": pd.Timestamp("2024-10-27 01:30Z").tz_convert(ZoneInfo("Europe/Berlin")), "time": dt.time(12, 30), "timedelta": dt.timedelta(days=1, seconds=2),
     "Timestamp": pd.Timestamp("2024-01-01 00:00:00.000000001"), "zone": pd.Timestamp("2024-07-01", tz="Europe/Berlin"),
     "Timedelta": pd.Timedelta("1D 00:00:00.000000001"), "Period": pd.Period("2024-03", "M"), "week": pd.Period("2024-01-03", "W"),
     "Interval": pd.Interval(0, 5, closed="left"), "dates": pd.Interval(pd.Timestamp("2024-01-01"), pd.Timestamp("2024-02-01")),
@@ -284,7 +291,7 @@ def test_a_column_label_comes_back_from_a_saved_forecaster_with_its_type(tmp_pat
     pd.testing.assert_frame_equal(loaded.predict(frame), model.predict())
     back = loaded.columns[0]
     assert back == label and type(back) is (int if isinstance(label, np.integer) else type(label))
-    assert getattr(back, "tz", None) == getattr(label, "tz", None)
+    assert str(getattr(back, "tzinfo", None)) == str(getattr(label, "tzinfo", None))
     assert loaded.validation_error.index[0] == label
 
 
@@ -298,10 +305,18 @@ def test_a_frame_with_an_index_of_dates_or_intervals_as_columns_goes_through_sav
     pd.testing.assert_frame_equal(Forecaster.load(tmp_path).predict(frame), model.predict())
 
 
-def test_a_label_that_cannot_be_written_is_refused_before_anything_is(tmp_path):
-    frame = signal(300)[0].set_axis([frozenset("ab"), "load"], axis=1)
+LOST = {  # labels that would come back as something else, or not at all
+    "frozenset": frozenset("ab"), "datetime64": np.datetime64("2024-01-01", "ns"), "day": np.datetime64("2024-01-01"),
+    "timedelta64": np.timedelta64(1, "ns"), "dateutil": pd.Timestamp("2024-01-01", tz="dateutil/Etc/GMT-1"),
+    "fold": dt.datetime(2024, 10, 27, 2, 30, tzinfo=ZoneInfo("Europe/Berlin"), fold=1),
+    "zone": dt.datetime(2024, 7, 1, tzinfo=ZoneInfo("Europe/Berlin")), "bytes": np.bytes_(b"a"), "nested": ("north", np.datetime64("2024-01-01", "ns"))}
+
+
+@pytest.mark.parametrize("label", LOST.values(), ids=LOST)
+def test_a_label_that_cannot_be_written_is_refused_before_anything_is(tmp_path, label):
+    frame = signal(300)[0].set_axis(pd.Index([label, "load"], dtype=object, tupleize_cols=False), axis=1)
     model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame)
-    with pytest.raises(TypeError, match="frozenset.*rename"):
+    with pytest.raises(TypeError, match="column label.*rename"):
         model.save(tmp_path / "saved")
     assert not (tmp_path / "saved").exists()
 
@@ -412,18 +427,40 @@ def test_a_step_that_only_the_index_can_name_is_continued():
         assert list(model.predict().index) == list(index[-3:])
 
 
-def test_a_frequency_no_name_says_in_full_is_not_taken_for_its_name():
-    fit = lambda index: Forecaster("DLinear", seq_len=2, pred_len=1, train_epochs=1, verbose=False).fit(
-        pd.DataFrame({"a": np.sin(np.arange(len(index)))}, index=index))
-    holidays = pd.offsets.CustomBusinessDay(holidays=["2024-01-08"])  # pandas calls it "C", with or without holidays
-    with pytest.raises(ValueError, match="asfreq"):
-        fit(pd.date_range("2024-01-01", periods=5, freq=holidays))
+def small(index, seq_len=4, pred_len=1):
+    frame = pd.DataFrame({"a": np.sin(np.arange(len(index)))}, index=index)
+    return Forecaster("DLinear", seq_len=seq_len, pred_len=pred_len, train_epochs=1, verbose=False).fit(frame), frame
+
+
+@pytest.mark.parametrize("freq, hour", [("D", 12), ("24h", 13)])  # the clocks go forward in the night to March 31
+def test_days_and_24_hours_part_at_a_clock_change_after_the_fit(tmp_path, freq, hour):
+    index = pd.date_range("2024-03-22 12:00", periods=10, freq=freq, tz="Europe/Berlin")
+    model, frame = small(index[:9])
+    model.save(tmp_path)
+    for future in (model.predict(), model.predict(frame), Forecaster.load(tmp_path).predict(frame)):
+        assert list(future.index) == [index[9]] and index[9] == pd.Timestamp(f"2024-03-31 {hour}:00", tz="Europe/Berlin")
+
+
+@pytest.mark.parametrize("holiday", ["2024-01-08", "2024-01-15", "2025-03-03", "2029-06-01"])  # in the frame, next, in a year, in years
+@pytest.mark.parametrize("rows", [5, 10, 30])
+def test_holidays_are_refused_instead_of_forecast(rows, holiday):
+    index = pd.date_range("2024-01-01", periods=rows, freq=pd.offsets.CustomBusinessDay(holidays=[holiday]))  # its name is "C", with or without
+    with pytest.raises(ValueError, match="holidays.*reset_index"):
+        small(index, seq_len=2)
+
+
+def test_a_frequency_whose_name_says_too_little_continues_as_its_dates_do_or_is_refused():
+    past = pd.date_range("2024-01-01", periods=30, freq=pd.offsets.CustomBusinessDay(holidays=["2023-12-25"]))
+    assert small(past)[0].predict().index[0] == pd.Timestamp("2024-02-12")  # business days from here on
     months = pd.date_range("2024-01-01", periods=30, freq=pd.DateOffset(months=1))  # pandas writes its name but does not read it
-    assert fit(months).predict().index[0] == pd.Timestamp("2026-07-01")
+    assert small(months)[0].predict().index[0] == pd.Timestamp("2026-07-01")
+    shift = pd.date_range("2024-01-01 08:00", periods=40, freq=pd.offsets.BusinessHour(start="08:00", end="16:00"))  # named "bh": 9 to 17
+    with pytest.raises(ValueError, match="reset_index"):
+        small(shift)
     berlin = pd.date_range("2025-01-01", periods=200, freq="D", tz="UTC").tz_convert("Europe/Berlin")
     assert berlin.freq == "D"  # pandas keeps the name, but in summer these are no days of Berlin
     with pytest.raises(ValueError, match="tz_convert"):
-        fit(berlin)
+        small(berlin)
 
 
 def test_a_count_is_checked_at_predict_too():
@@ -517,10 +554,35 @@ def test_predict_heeds_the_frequency_of_its_frame_too():
     assert days.predict(business.set_axis(pd.DatetimeIndex(list(business.index)))).index[0] == pd.Timestamp("2024-01-06")  # says nothing
 
 
+@pytest.mark.parametrize("step", [None, "W-MON"])
+def test_two_names_for_the_same_dates_are_no_contradiction(tmp_path, step):
+    model, frame = small(pd.date_range("2024-01-01", periods=10, freq="5B"))  # every Monday
+    if step:  # as Forecasters saved it before
+        model.step = step
+    model.save(tmp_path)
+    for future in (model.predict(), model.predict(frame), Forecaster.load(tmp_path).predict(frame)):
+        assert list(future.index) == [pd.Timestamp("2024-03-11")]
+
+
+def test_a_frame_whose_dates_agree_but_go_on_differently_is_refused():
+    model, _ = small(pd.date_range("2024-01-05", periods=30, freq="4W-FRI"), seq_len=3)
+    third = pd.DataFrame({"a": np.arange(3.0)}, index=pd.date_range("2024-01-01", periods=3, freq="WOM-3FRI"))
+    assert list(third.index) == list(pd.to_datetime(["2024-01-19", "2024-02-16", "2024-03-15"]))  # next: April 19, not April 12
+    with pytest.raises(ValueError, match="steps of 4W-FRI.*steps of WOM-3FRI"):
+        model.predict(third)
+    days, _ = small(pd.date_range("2024-01-01 12:00", periods=30, freq="D", tz="Europe/Berlin"))
+    hours = pd.DataFrame({"a": np.arange(9.0)}, index=pd.date_range("2024-03-22 12:00", periods=9, freq="24h", tz="Europe/Berlin"))
+    with pytest.raises(ValueError, match="steps of D.*steps of 24h"):
+        days.predict(hours)
+
+
 def test_an_index_whose_frequency_has_another_name_keeps_its_calendar_features(monkeypatch):
     index = pd.date_range("2024-01-01", periods=200, freq="60min")  # one step, two names: hourly features either way
     model, spy, _ = spied(monkeypatch, pd.DataFrame({"a": np.arange(200.0)}, index=index))
     assert model.step == "h" and spy.args.freq == "h" and spy.calls[0][2].shape[-1] == WIDTH["h"]
+    index = pd.date_range("2024-01-01 12:00", periods=200, freq="24h", tz="Europe/Berlin")  # days, whatever the clocks do in spring
+    model, spy, _ = spied(monkeypatch, pd.DataFrame({"a": np.arange(200.0)}, index=index))
+    assert spy.args.freq == "d" and spy.calls[0][2].shape[-1] == WIDTH["d"]
 
 
 def test_days_counted_in_another_time_zone_continue():

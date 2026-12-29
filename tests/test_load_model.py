@@ -1,4 +1,6 @@
 """load_model gives the scaling as exactly as the run used it, so the steps of the page "Save and load" repeat the run."""
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -39,19 +41,60 @@ def test_the_documented_scaling_repeats_that_of_the_run_at_any_level(tmp_path, m
     with torch.no_grad():
         future = tslib.forecast(model, scaled[None])[0]
     np.testing.assert_allclose(future, forecast_of_the_run, atol=1e-5)
-    np.testing.assert_allclose(future * std + mean, forecast_of_the_run.astype(float) * spread + level, atol=1e-4 * spread)
+    np.testing.assert_allclose(future * std + mean, forecast_of_the_run.astype(float) * spread + level, rtol=0, atol=1e-4 * spread)
+
+
+def test_the_scaling_is_every_digit_of_the_runs(tmp_path, monkeypatch):
+    # one high step in three around a high level: neither the mean nor the deviation is a round number in binary
+    values = 1e8 + np.resize([1.0, -1.0, -1.0], ROWS)
+    model, forecast_of_the_run = trained(tmp_path, monkeypatch, pd.DataFrame({"a": values}))
+    stored = json.loads((tmp_path / "checkpoints" / "run" / "config.json").read_text())["scaling"]
+    for name in ("mean", "std"):
+        assert model.scaling[name].dtype == torch.float64 and model.scaling[name].tolist() == stored[name]
+    train, first = values[:int(ROWS * 0.7)], ROWS - int(ROWS * 0.2)
+    window = torch.tensor(values[first - SEQ:first])[:, None]  # double precision, as the page builds it
+    scaled = (window - model.scaling["mean"]) / model.scaling["std"]
+    np.testing.assert_allclose(scaled[:, 0], (values[first - SEQ:first] - train.mean()) / train.std(), rtol=0, atol=1e-7)
+    with torch.no_grad():
+        future = tslib.forecast(model, scaled[None])[0]
+    np.testing.assert_allclose(future, forecast_of_the_run, rtol=0, atol=1e-5)
+    np.testing.assert_allclose(future * model.scaling["std"] + model.scaling["mean"],
+                               forecast_of_the_run.astype(float) * train.std() + train.mean(), rtol=0, atol=1e-5)
+
+
+class Centred(torch.nn.Module):
+    """A half-precision model that takes the mean off its window first, as many of the models do."""
+
+    def __init__(self):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.ones(1, dtype=torch.float16))
+        self.args = default_args(seq_len=8, label_len=4, pred_len=4)
+
+    def forward(self, x, *_):
+        mean = x.mean(1, keepdim=True)
+        return ((x - mean).to(self.weight.dtype) * self.weight).to(x.dtype) + mean
+
+
+@pytest.mark.parametrize("given", [torch.float32, torch.float64])
+def test_a_window_is_not_rounded_to_half_precision(given):  # 65504 is the largest half-precision number
+    future = tslib.forecast(Centred(), torch.full((1, 8, 1), 70000, dtype=given))
+    assert future.dtype == torch.float32 and future.flatten().tolist() == [70000] * 4
 
 
 def test_the_scaling_goes_to_a_device_without_double_precision(tmp_path, monkeypatch):
     # mocked: there is no Apple GPU here. PyTorch refuses float64 tensors on "mps"; everything else stays on the CPU
-    make, refused = torch.tensor, "Cannot convert a MPS Tensor to float64"
+    make, refused, asked = torch.tensor, "Cannot convert a MPS Tensor to float64", []
 
     def tensor(value, dtype=None, device=None):
-        if str(device) == "mps" and dtype == torch.float64:
-            raise TypeError(refused)
+        if str(device) == "mps":
+            asked.append((value, dtype))
+            if dtype == torch.float64:
+                raise TypeError(refused)
         return make(value, dtype=dtype)
 
     trained(tmp_path, monkeypatch, pd.DataFrame({"a": np.arange(400.0)}))
+    stored = json.loads((tmp_path / "checkpoints" / "run" / "config.json").read_text())["scaling"]
     monkeypatch.setattr(torch, "tensor", tensor)
     monkeypatch.setattr(torch.nn.Module, "to", lambda self, *given: self)
     assert tslib.load_model("checkpoints/run", device="mps").scaling["mean"].tolist() == [139.5]  # of the first 280 rows
+    assert asked == [(stored["mean"], torch.float32), (stored["std"], torch.float32)]  # both on the GPU, both single
