@@ -26,6 +26,7 @@ class Decomposition(nn.Module):
                  d_model=[],
                  tfactor=[],
                  dfactor=[],
+                 *,  # a device came here: an old positional call must fail
                  no_decomposition=[],
                  use_amp=[]):
         super(Decomposition, self).__init__()

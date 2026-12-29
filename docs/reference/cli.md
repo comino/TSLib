@@ -49,9 +49,9 @@
 | `--channel_independence` | `1` | 0: channel dependence 1: channel independence for FreTS model |
 | `--decomp_method` | `moving_avg` | method of series decompsition, only support moving_avg or dft_decomp |
 | `--use_norm` | `1` | whether to use normalize; True 1 False 0 |
-| `--down_sampling_layers` | `0` | num of down sampling layers |
-| `--down_sampling_window` | `1` | down sampling window size |
-| `--down_sampling_method` |  | down sampling method, only support avg, max, conv |
+| `--down_sampling_layers` | `0` | TimeMixer: num of down sampling layers |
+| `--down_sampling_window` | `1` | TimeMixer: down sampling window size |
+| `--down_sampling_method` |  | TimeMixer: down sampling method, only support avg, max, conv |
 | `--seg_len` | `96` | the length of segmen-wise iteration of SegRNN |
 | `--num_workers` |  | processes that load the data; default: none, the data is in memory (10 for M4 and for classification with augmentation, which draw their samples in them) |
 | `--itr` | `1` | experiments times |
@@ -108,7 +108,7 @@
 | `--conv_channel` | `32` |  |
 | `--skip_channel` | `32` |  |
 | `--individual` |  | DLinear: a linear layer for each variate(channel) individually |
-| `--patch_length` | `[16]` | patch high |
+| `--patch_length` | `[16]` | Times2D: patch lengths, one for each of its five periods |
 | `--add` |  | add |
 | `--affine` | `0` | RevIN-affine; True 1 False 0 |
 | `--head_dropout` | `0.0` | head dropout |
@@ -116,7 +116,7 @@
 | `--attn_dropout` | `0.05` | attention dropout |
 | `--kernel_list` | `[3, 7, 9]` | not read by any model here |
 | `--period_list` | `[24, 12]` | not read by any model here: the periods of Times2D are fixed |
-| `--stride` |  | Times2D: step between patches, one per --patch_length (default: the patch length) |
+| `--stride` |  | not read by any model here: the patches of Times2D lie side by side |
 | `--fc_dropout` | `0.0` | not read by any model here |
 | `--alpha` | `0.1` | KNN for Graph Construction |
 | `--top_p` | `0.5` | Dynamic Routing in MoE |

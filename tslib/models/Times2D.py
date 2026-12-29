@@ -54,9 +54,8 @@ class Times2DBackbone(nn.Module):
         self.d_ff = configs.d_ff
         self.attn_dropout = configs.attn_dropout
         self.kwargs = kwargs
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.flatten = nn.Flatten(start_dim=2)
-        self.linear = nn.Linear(self.seq_len, self.pred_len).to(self.device)
+        self.linear = nn.Linear(self.seq_len, self.pred_len)
         self.dropout = configs.dropout
         self.act = 'gelu'
         self.norm = 'BatchNorm'
@@ -81,7 +80,7 @@ class Times2DBackbone(nn.Module):
         self.period_len = [math.ceil(self.seq_len / i) for i in self.period_list]
         # Define kernel_list and stride_list
         self.kernel_list = [(n, self.patch_len[i]) for i, n in enumerate(self.period_len)]
-        self.stride_list = [(n, s) for n, s in zip(self.period_len, configs.stride or self.patch_len)]
+        self.stride_list = self.kernel_list  # patches side by side, as in the authors' code: --stride is not read
 
         # Define dim_list and tokens_list
         self.dim_list = [k[0] * k[1] for k in self.kernel_list]
@@ -99,12 +98,12 @@ class Times2DBackbone(nn.Module):
                                num_kernels=configs.num_kernels))
         
         self.conv2D = nn.ModuleList([
-            nn.Conv2d(1, self.dim_list[i], kernel_size=k, stride=s).to(self.device)
+            nn.Conv2d(1, self.dim_list[i], kernel_size=k, stride=s)
             for i, (k, s) in enumerate(zip(self.kernel_list, self.stride_list))
         ])
         
 
-        self.head = Head(self.seq_len, self.top_k, self.pred_len, head_dropout=self.head_dropout, Concat=not self.add).to(self.device)
+        self.head = Head(self.seq_len, self.top_k, self.pred_len, head_dropout=self.head_dropout, Concat=not self.add)
 
         self.backbone = nn.ModuleList([nn.Sequential(
             TSTiEncoder(self.enc_in, patch_num=token, patch_len=self.dim_list[i], max_seq_len=self.seq_len,
@@ -113,24 +112,22 @@ class Times2DBackbone(nn.Module):
                         act=self.act,
                         key_padding_mask=self.key_padding_mask, padding_var=self.padding_var, attn_mask=self.attn_mask, 
                         res_attention=self.res_attention, pre_norm=self.pre_norm, store_attn=self.store_attn, pe=self.pe, 
-                        learn_pe=self.learn_pe, verbose=self.verbose, **self.kwargs).to(self.device),
-            nn.Flatten(start_dim=-2).to(self.device),
-            nn.Linear(self.tokens_list[i] * self.d_model, self.seq_len).to(self.device)
-            if self.tokens_list[i] * self.d_model != self.seq_len else nn.Identity().to(self.device)
+                        learn_pe=self.learn_pe, verbose=self.verbose, **self.kwargs),
+            nn.Flatten(start_dim=-2),
+            nn.Linear(self.tokens_list[i] * self.d_model, self.seq_len)
+            if self.tokens_list[i] * self.d_model != self.seq_len else nn.Identity()
         ) for i, token in enumerate(self.tokens_list)])
 
-        self.to(self.device)  # Move the entire model to the specified device
-        self.weights = nn.Parameter(torch.randn(1, 2)).to(self.device)  # Random initialization
-        self.heatmap_to_pred = PointwiseConv1d(in_channels=self.seq_len, out_channels=self.pred_len, kernel_size=1).to(self.device)
+        self.weights = nn.Parameter(torch.randn(1, 2))  # Random initialization
+        self.heatmap_to_pred = PointwiseConv1d(in_channels=self.seq_len, out_channels=self.pred_len, kernel_size=1)
         
     def forward(self, x):  # x: [B, N, T]
 
-        x = x.to(self.device)
         B, N, T = x.size()
         x = x.permute(0, 2, 1)  # [B, T, N]
         #Period_list, Period_length, weights = FFT_for_Period(x, self.top_k)
         # Forward pass through the model
-        x = self.revin_layer(x, 'norm').to(self.device)
+        x = self.revin_layer(x, 'norm')
         # heatmap
         heatmap     = compute_derivative_heatmaps(x).permute(0,1,2,3)                          # [B, T, N, 2]
         heatmap_features = self.conv(heatmap).permute(0,2,1,3)                      # torch.Size([B, T, N, 2])
@@ -151,14 +148,14 @@ class Times2DBackbone(nn.Module):
         for i, (period, (kernel_height, kernel_width)) in enumerate(zip(self.period_list, self.kernel_list)):
             if self.seq_len % period != 0:
                 pad1 = nn.ConstantPad1d((0, period - self.seq_len % period), 0)
-                padded_X = pad1(x).to(self.device)
+                padded_X = pad1(x)
                 padded_X = padded_X.reshape(padded_X.shape[0], padded_X.shape[1], padded_X.shape[2] // period, period)
             else:
                 padded_X = x.reshape(B, N, T // period, period)
              
             if period % kernel_width != 0:
                 pad2 = nn.ConstantPad1d((0, kernel_width - period % kernel_width), 0)
-                out = pad2(padded_X).to(self.device)
+                out = pad2(padded_X)
             else:
                 out = padded_X  # [B, N, patch, periods]
 
@@ -170,7 +167,6 @@ class Times2DBackbone(nn.Module):
             glo = self.backbone[i](out)                                # [B, N, T]
             
             res.append(glo)
-        res = [r.to(self.device) for r in res]
       
         z = self.head(res)                       # [B, N, Pred_lem]
         #combined  = z  
@@ -180,7 +176,7 @@ class Times2DBackbone(nn.Module):
         combined = combined.permute(0, 2, 1)
         
         return combined
-        
+
 
 class Head(nn.Module):
     def __init__(self, context_window, num_period, target_window, head_dropout=0,
@@ -204,12 +200,18 @@ class Head(nn.Module):
 class Model(nn.Module):
     def __init__(self, configs, **kwargs):
         super().__init__()
+        self.task_name = configs.task_name
         self.model = Times2DBackbone(configs, **kwargs)
 
-    def forward(self, batch_x, batch_x_mark=None, dec_inp=None, batch_y_mark=None, mask=None):
-        x = observed(batch_x, mask).permute(0, 2, 1)
+    def forward(self, batch_x, batch_x_mark=None, dec_inp=None, batch_y_mark=None, mask=None, batch_y=None):
+        # batch_y, this argument's former name, is not read
+        x = observed(batch_x, mask if self.task_name == 'imputation' else None).permute(0, 2, 1)
         x = self.model(x)
         x = x.permute(0, 2, 1)
         return x
-    
 
+    def load_state_dict(self, state_dict, strict=True, **kwargs):
+        if strict and self.state_dict().keys() - state_dict.keys() == {'model.weights'}:
+            raise RuntimeError('the checkpoint has no model.weights, the weights of the derivative heatmaps: older runs on a '
+                               'GPU drew them at random and neither trained nor saved them. Train the model again')
+        return super().load_state_dict(state_dict, strict=strict, **kwargs)

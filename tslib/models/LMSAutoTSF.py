@@ -62,11 +62,9 @@ class Model(nn.Module):
         self.pred_len = configs.pred_len
         self.feature_dim = configs.enc_in
         self.d_model = configs.d_model
-        if configs.down_sampling_method not in (None, 'avg'):
-            raise ValueError(f'LMSAutoTSF down-samples with avg only, not {configs.down_sampling_method!r}')
-        # run.py's defaults (0 layers, window 1) down-sample nothing: they stand for the paper's four scales
-        self.down_sampling_layers = configs.down_sampling_layers or 3
-        self.down_sampling_window = configs.down_sampling_window if configs.down_sampling_window > 1 else 2
+        # the paper's four scales, fixed as in the authors' code: --down_sampling_* is not read
+        self.down_sampling_layers = 3
+        self.down_sampling_window = 2
 
         sequence_list = [self.down_sampling_window ** i for i in range(self.down_sampling_layers + 1)]
                 
@@ -129,7 +127,7 @@ class Model(nn.Module):
     
     
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
-        x_enc = self.normalize_layer(observed(x_enc, mask), 'norm')
+        x_enc = self.normalize_layer(observed(x_enc, mask if self.task_name == 'imputation' else None), 'norm')
 
         output_list = []
         # ******************* SCALED INPUTS *******************************

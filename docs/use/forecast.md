@@ -84,6 +84,6 @@ with torch.no_grad():
 ahead = prediction[0] * std + mean                         # [24, 3], back in your units
 ```
 
-Some models can use calendar features of each step. Pass them as `forecast(model, x, x_mark, y_mark)`; without them the call above is enough.
+Some models can use calendar features of each step. Pass them as `forecast(model, x, x_mark, y_mark)`; without them the call above is enough. The exception is TemporalFusionTransformer: it needs both.
 
 Next: [choose a model](choose.md).

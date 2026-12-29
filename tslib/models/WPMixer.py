@@ -183,6 +183,7 @@ class WPMixerCore(nn.Module):
                  embedding_dropout=[],
                  tfactor=[],
                  dfactor=[],
+                 *,  # a device came here: an old positional call must fail
                  patch_len=[],
                  patch_stride=[],
                  no_decomposition=[],

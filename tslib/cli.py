@@ -73,10 +73,10 @@ def build_parser():
     parser.add_argument('--decomp_method', type=str, default='moving_avg',
                         help='method of series decompsition, only support moving_avg or dft_decomp')
     parser.add_argument('--use_norm', type=int, default=1, help='whether to use normalize; True 1 False 0')
-    parser.add_argument('--down_sampling_layers', type=int, default=0, help='num of down sampling layers')
-    parser.add_argument('--down_sampling_window', type=int, default=1, help='down sampling window size')
+    parser.add_argument('--down_sampling_layers', type=int, default=0, help='TimeMixer: num of down sampling layers')
+    parser.add_argument('--down_sampling_window', type=int, default=1, help='TimeMixer: down sampling window size')
     parser.add_argument('--down_sampling_method', type=str, default=None,
-                        help='down sampling method, only support avg, max, conv')
+                        help='TimeMixer: down sampling method, only support avg, max, conv')
     parser.add_argument('--seg_len', type=int, default=96,
                         help='the length of segmen-wise iteration of SegRNN')
 
@@ -172,7 +172,7 @@ def build_parser():
 
     
     # Times2d
-    parser.add_argument('--patch_length', type=int, nargs='+', default=[16], help='patch high')
+    parser.add_argument('--patch_length', type=int, nargs='+', default=[16], help='Times2D: patch lengths, one for each of its five periods')
     parser.add_argument('--add', action='store_true', default=False, help='add')
     parser.add_argument('--affine', type=int, default=0, help='RevIN-affine; True 1 False 0')
     parser.add_argument('--head_dropout', type=float, default=0.0, help='head dropout')
@@ -180,7 +180,7 @@ def build_parser():
     parser.add_argument('--attn_dropout', type=float, default=0.05, help='attention dropout')
     parser.add_argument('--kernel_list', type=int, nargs='+', default=[3, 7, 9], help='not read by any model here')
     parser.add_argument('--period_list', type=int, nargs='+', default=[24, 12], help='not read by any model here: the periods of Times2D are fixed')
-    parser.add_argument('--stride', type=int, nargs='+', default=None, help='Times2D: step between patches, one per --patch_length (default: the patch length)')
+    parser.add_argument('--stride', type=int, nargs='+', default=None, help='not read by any model here: the patches of Times2D lie side by side')
     parser.add_argument('--fc_dropout', type=float, default=0.0, help='not read by any model here')
 
     

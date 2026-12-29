@@ -5,9 +5,11 @@ Two refusals are on purpose: zero-shot evaluation is offered by pretrained model
 finishes it with a meaningless number), and short-term forecasting is the M4 experiment, which passes no time
 features (TemporalFusionTransformer needs them). A model file without an entry is not checked.
 """
-from importlib.util import find_spec
 from math import gcd
+from pkgutil import iter_modules
 from typing import Callable, NamedTuple
+
+from tslib import models
 
 FORECAST = ('long_term_forecast', 'short_term_forecast')
 TASKS = FORECAST + ('imputation', 'anomaly_detection', 'classification', 'zero_shot_forecast')
@@ -54,7 +56,7 @@ MODELS = {
     'Informer': Entry(ALL),
     'KANAD': Entry(('anomaly_detection',)),
     'Koopa': Entry(('long_term_forecast',), note='reads data'),  # its constructor loads the training split
-    'LMSAutoTSF': Entry(FORECAST + REBUILD, note='imputation and ' + WINDOW),
+    'LMSAutoTSF': Entry(FORECAST + REBUILD, note='imputation and ' + WINDOW + '; always 3 down-sampling layers of window 2: --down_sampling_* is not read'),
     'LightTS': Entry(ALL),
     'MICN': Entry(ALL, defaults=lambda a: dict(label_len=a.seq_len, **classes(a))),  # its decoder starts from the whole window
     'MSGNet': Entry(ALL),
@@ -84,7 +86,7 @@ MODELS = {
         **({} if a.down_sampling_method else dict(down_sampling_method='avg')))),
     'TimeMoE': pretrained('transformers'),
     'TimeXer': Entry(FORECAST),
-    'Times2D': Entry(FORECAST + REBUILD, note='imputation and ' + WINDOW, defaults=lambda a: dict(patch_length=[48, 32, 16, 6, 3])),  # one per fixed period
+    'Times2D': Entry(FORECAST + REBUILD, note='imputation and ' + WINDOW + '; its patches lie side by side: --stride is not read', defaults=lambda a: dict(patch_length=[48, 32, 16, 6, 3])),  # one per fixed period
     'TimesFM': pretrained('timesfm'),
     'TimesNet': Entry(ALL, note='over a billion parameters at the default width: pass d_model and d_ff'),
     'Transformer': Entry(ALL),
@@ -96,10 +98,17 @@ MODELS = {
 def entry(name):
     """The entry of a model; a ValueError with the model names for a name without a model file."""
     if name not in MODELS:
-        if not name.isidentifier() or find_spec(f'tslib.models.{name}') is None:
+        if name not in {module.name for module in iter_modules(models.__path__)}:
             raise ValueError(f'no model {name!r}; the models: {", ".join(sorted(MODELS))}')
         return Entry(TASKS)  # a model file of your own
     return MODELS[name]
+
+
+def fit_state(args):
+    """run.py's --d_ff is made for a feed-forward layer: where it is Mamba's state, its default can never run."""
+    from tslib.cli import build_parser  # here: cli reads this package too
+    if entry(args.model).defaults is SMALL_STATE and args.d_ff == build_parser().get_default('d_ff'):
+        vars(args).update(SMALL_STATE(args))
 
 
 def check(name, task):

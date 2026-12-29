@@ -65,7 +65,7 @@ A task is offered when the model runs it with some arguments. A model can still 
 | Chronos | `chronos` | downloads weights |
 | Chronos2 | `chronos` | downloads weights |
 | Koopa |  | reads data |
-| LMSAutoTSF |  | imputation and anomaly detection: pred_len = seq_len |
+| LMSAutoTSF |  | imputation and anomaly detection: pred_len = seq_len; always 3 down-sampling layers of window 2: --down_sampling_* is not read |
 | Mamba | `mamba_ssm` |  |
 | MambaSingleLayer | `mamba_ssm` |  |
 | Moirai | `uni2ts` | downloads weights |
@@ -77,7 +77,7 @@ A task is offered when the model runs it with some arguments. A model can still 
 | TiDE |  | imputation needs time features |
 | TimeMixer |  | classification: channel_independence=0; with time features and several series, a batch's windows get each other's features (known deviation, as in the authors' code) |
 | TimeMoE | `transformers` | downloads weights |
-| Times2D |  | imputation and anomaly detection: pred_len = seq_len |
+| Times2D |  | imputation and anomaly detection: pred_len = seq_len; its patches lie side by side: --stride is not read |
 | TimesFM | `timesfm` | downloads weights |
 | TimesNet |  | over a billion parameters at the default width: pass d_model and d_ff |
 | TiRex | `tirex` | downloads weights |

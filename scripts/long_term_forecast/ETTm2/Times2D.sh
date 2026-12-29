@@ -28,7 +28,6 @@ python -u run.py \
   --d_model 64 \
   --d_ff 64 \
   --patch_length 48 32 16 6 3 \
-  --stride 48 32 16 6 3 \
   --dropout 0.5 \
   --des 'Exp' \
   --itr 1 \
@@ -58,7 +57,6 @@ python -u run.py \
   --d_model 64 \
   --d_ff 64 \
   --patch_length 48 32 16 6 3 \
-  --stride 48 32 16 6 3 \
   --dropout 0.5 \
   --des 'Exp' \
   --itr 1 \
@@ -88,7 +86,6 @@ python -u run.py \
   --d_model 64 \
   --d_ff 64 \
   --patch_length 48 32 16 6 3 \
-  --stride 48 32 16 6 3 \
   --dropout 0.5 \
   --des 'Exp' \
   --itr 1 \
@@ -118,7 +115,6 @@ python -u run.py \
   --d_model 64 \
   --d_ff 64 \
   --patch_length 48 32 16 6 3 \
-  --stride 48 32 16 6 3 \
   --dropout 0.5 \
   --des 'Exp' \
   --itr 1 \

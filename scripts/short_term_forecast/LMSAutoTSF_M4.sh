@@ -2,8 +2,6 @@ export CUDA_VISIBLE_DEVICES=0
 
 model_name=LMSAutoTSF
 
-down_sampling_layers=3
-down_sampling_window=2
 learning_rate=0.01
 d_model=128
 
@@ -30,9 +28,6 @@ python -u run.py \
   --learning_rate $learning_rate \
   --train_epochs 50 \
   --patience 20 \
-  --down_sampling_layers $down_sampling_layers \
-  --down_sampling_method avg \
-  --down_sampling_window $down_sampling_window \
   --loss 'SMAPE'
 
 python -u run.py \
@@ -57,9 +52,6 @@ python -u run.py \
   --learning_rate $learning_rate \
   --train_epochs 50 \
   --patience 20 \
-  --down_sampling_layers $down_sampling_layers \
-  --down_sampling_method avg \
-  --down_sampling_window $down_sampling_window \
   --loss 'SMAPE'
 
 python -u run.py \
@@ -84,9 +76,6 @@ python -u run.py \
   --learning_rate $learning_rate \
   --train_epochs 50 \
   --patience 20 \
-  --down_sampling_layers $down_sampling_layers \
-  --down_sampling_method avg \
-  --down_sampling_window $down_sampling_window \
   --loss 'SMAPE'
 
 python -u run.py \
@@ -111,9 +100,6 @@ python -u run.py \
   --learning_rate $learning_rate \
   --train_epochs 50 \
   --patience 20 \
-  --down_sampling_layers $down_sampling_layers \
-  --down_sampling_method avg \
-  --down_sampling_window $down_sampling_window \
   --loss 'SMAPE'
 
 python -u run.py \
@@ -138,9 +124,6 @@ python -u run.py \
   --learning_rate $learning_rate \
   --train_epochs 50 \
   --patience 20 \
-  --down_sampling_layers $down_sampling_layers \
-  --down_sampling_method avg \
-  --down_sampling_window $down_sampling_window \
   --loss 'SMAPE'
 
 python -u run.py \
@@ -165,7 +148,4 @@ python -u run.py \
   --learning_rate $learning_rate \
   --train_epochs 50 \
   --patience 20 \
-  --down_sampling_layers $down_sampling_layers \
-  --down_sampling_method avg \
-  --down_sampling_window $down_sampling_window \
   --loss 'SMAPE'
