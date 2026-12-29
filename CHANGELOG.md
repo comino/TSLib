@@ -36,7 +36,7 @@ Speed:
 
   The gain is on Apple Silicon; on x86 Linux it is within the noise. Not measured on a GPU.
 
-Bugs found by a review of the whole fork, by a second AI model and with every finding checked again. Each fix has a test that fails without it, and was read against the paper and the authors' code. Of 351 fingerprints (weights, forecasts and gradients of the models the tests can build, on every task), only TimeFilter's moved.
+Bugs found by a review of the whole fork, by a second AI model and with every finding checked again. Every fix of the code has a test that fails without it, and was read against the paper and the authors' code. Of 351 fingerprints (weights, forecasts and gradients of the models the tests can build, on every task), only TimeFilter's moved.
 
 Results change in:
 
@@ -68,8 +68,8 @@ Saving and loading:
 
 Runs that stopped, or models that gave NaN:
 
-- Imputation: what a masked step holds (NaN, for example) no longer reaches the output, in all 22 imputation models, and a series without an observed step no longer gives NaN in PatchTST, TimesNet, TimeMixer and Nonstationary Transformer. Runs of `run.py` are unchanged.
-- Koopa forecasts as far as its window or further (96/96, the defaults, stopped) and reads windows of odd length. TimeMixer runs on windows whose scales have an odd length, such as 100 steps. Informer runs when distilling shortens the window to one step. MultiPatchFormer forecasts any horizon. FiLM and FEDformer run in double precision.
+- Imputation: what a masked step holds (NaN, for example) no longer reaches the output, in all 24 imputation models. A series without an observed step no longer gives NaN in PatchTST, TimesNet, TimeMixer and Nonstationary Transformer; a `run.py` run whose mask hid a whole series of a window reported NaN there and now gives numbers. Where every series has an observed step, this fix changes no result.
+- Koopa forecasts as far as its window or further (96/96, the defaults, stopped) and reads windows of odd length. TimeMixer runs on windows whose scales have an odd length, such as 100 steps. Informer runs when distilling shortens the window to one step, in batches of more than one window. MultiPatchFormer forecasts any horizon. FiLM and FEDformer run in double precision.
 - ETSformer no longer mixes CPU and GPU tensors, and WPMixer's wavelet filters move with the model, so it runs on any GPU and on a Mac (tested with stand-ins, not on a GPU).
 - Mamba and MambaSingleLayer run from the command line without `--d_ff`: the state then has 16 values, `mamba_ssm`'s default. An explicit 2048, `run.py`'s default for the other models, counts as not given. More than 256, the limit of its CUDA kernel, is refused when the model is built.
 - MICN and TimeFilter take the number of channels from the data in classification.
@@ -77,14 +77,14 @@ Runs that stopped, or models that gave NaN:
 - `--inverse` works when `--c_out` neither equals nor divides the number of series, and scales back in 32 bits under mixed precision. A model whose number of outputs does not fit the number of series is refused with the name of the argument.
 - Classification loads in processes started by spawn (macOS, Windows) and augments series of different lengths. Augmentation takes series and windows of any length; one too short for a transformation stays as it is.
 - `--freq` takes every yearly name of pandas (`A`, `Y`, `YE`, `YS`, `YE-DEC`, `2YE`) with `--embed timeF`.
-- Early stopping counts epochs whose validation loss is NaN or infinite, so a diverged run stops after `--patience` epochs.
+- Early stopping counts epochs whose validation loss is NaN or infinite, so a diverged run stops. Classification stops on the accuracy, not on the loss.
 
 Options, errors and scripts:
 
 - LMSAutoTSF does not read `--down_sampling_*` and Times2D does not read `--stride`: both are fixed as in the authors' code. The help and the models page say so, and their scripts no longer pass them. No result changes.
 - Classification reads the data set in `--root_path` whatever `--model_id` is and however the file name is capitalised. A missing local file is an error that names it; the loaders took the remote data set without a word.
 - Refused with a message: a split shorter than a window, `--clip_grad nan`, a `--lr_min` that is not finite, `build_model` for classification without `num_class`, TemporalFusionTransformer without time features.
-- `padding_mask` works without a length, with length 0 and for series beyond 32767 steps. ProbSparse attention returns one row per query when `output_attention` is set. `build_model` answers a dotted unknown name with the list of models and no longer recommends imputation for PAttn.
+- `padding_mask` works without a length, with length 0 and for series beyond 32767 steps. ProbSparse attention returns one row per query when `output_attention` is set, in the precision of its input. `build_model` answers a dotted unknown name with the list of models and no longer recommends imputation for PAttn.
 - DLinear takes `individual` as a constructor argument again, as upstream does. `Decomposition` and `WPMixerCore` lost their `device` argument; the arguments after it are keyword-only, so an old positional call fails instead of shifting.
 - The two augmentation scripts name the switch in `--des`: their runs overwrote each other's results.
 - The WPMixer scripts for electricity, traffic and weather run; they named datasets that do not exist. All WPMixer scripts and `ETSformer_M4.sh` read from `./dataset`. A test runs every script with a recording `python` and checks flags, models, tasks, datasets, folders and sizes.
