@@ -138,12 +138,13 @@ def other_reading(index, freq):
     calendar = re.fullmatch(r'(\d*)(D|h|H|M|MS|ME|Q|QS|QE|A|AS|Y|YS|YE)(-\w+)?', freq)
     if calendar:
         count, name, anchor = calendar.groups('')
-        other = count + {'D': 'B', 'h': 'bh'}.get(name, 'B' + name) + anchor
+        others = ['B'] + [f'{days}B' for days in range(2, int(count or 1) + 1)] if name == 'D' else [
+            count + {'h': 'bh'}.get(name, 'B' + name) + anchor]  # 5 days may be 3 or 4 business days
     elif freq.startswith('4W-') and index[0].day <= 28:
-        other = f'WOM-{(index[0].day + 6) // 7}{freq[3:]}'
+        others = [f'WOM-{(index[0].day + 6) // 7}{freq[3:]}']
     else:
         return None
-    return other if counts_on(index, other) else None
+    return next((other for other in others if counts_on(index, other)), None)
 
 
 def step_of(index):
