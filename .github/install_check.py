@@ -1,5 +1,6 @@
 """What the CI job `install` runs from another folder after `pip install .`: the installed package forecasts, loads data and
 reads what it saved, with the newest versions of its dependencies and with the oldest ones pyproject.toml allows."""
+import sys
 import tempfile
 from importlib.metadata import version
 
@@ -15,6 +16,9 @@ from tslib.registry import MODELS
 
 assert "site-packages" in tslib.__file__, tslib.__file__  # the installed copy, not the checkout
 print("torch", torch.__version__, "numpy", np.__version__, "einops", version("einops"))
+for pin in sys.argv[1:]:  # torch==2.3.0: that version is what runs here
+    name, asked = pin.split("==")
+    assert version(name).split("+")[0] == asked, (pin, version(name))
 core = [name for name in list_models("long_term_forecast") if not MODELS[name].needs and name not in REFUSED]
 assert len(core) >= 30 and "MambaSimple" in core
 for name in core:

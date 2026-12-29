@@ -25,7 +25,7 @@ The weights of every run are in `./checkpoints/<run name>/checkpoint.pth`. The n
 
 ## One epoch of every task
 
-A quick run through all five experiments, with the datasets `ETT-small`, `m4`, `PSM` and `Heartbeat` in `./dataset`:
+A quick run through all five experiments, with the datasets `ETT-small`, `m4`, `PSM` and `Heartbeat` in `./dataset`. The second command writes `m4_results/TimesNet/Hourly_forecast.csv` over that of an earlier TimesNet run, and the printed scores then mix the two. To keep the earlier forecasts, first `mv m4_results/TimesNet m4_results/TimesNet_paper`.
 
 ```bash
 # 1. Long-term forecasting

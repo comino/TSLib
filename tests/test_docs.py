@@ -286,7 +286,7 @@ def test_the_readmes_send_the_pretrained_models_to_their_packages():
         paragraph = next(line for line in (ROOT / page).read_text().splitlines() if words in line)
         (path, anchor), = re.findall(r"\]\(\./(docs/\S+?)#(\S+)\)", paragraph)
         sections = re.split(r"^#+ ", (ROOT / path).read_text(), flags=re.M)
-        section = next(part for part in sections if slug(part.splitlines()[0]) == anchor)
+        section = next(part for part in sections if slug(part.partition("\n")[0]) == anchor)
         row = next(line for line in section.splitlines() if "the pretrained models" in line)
         assert {"chronos", "tirex", "timesfm", "transformers"} <= set(re.findall(r"`(\w+)`", row)) & set(extras), page
 
