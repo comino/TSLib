@@ -78,8 +78,8 @@ def load_model(folder, device='cpu'):
     model.args are the run's arguments. model.scaling holds the 'mean' and 'std' of each series the model reads, as
     the run scaled its data, in double precision (single on an Apple GPU, which has no other): scale the input with it
     before a call and turn a forecast back. forecast() takes such an input; for a call of the model itself turn it into
-    single precision with .float(). It is None for a run that scaled nothing this way (M4). A model whose constructor reads the training data (Koopa) needs that data
-    in place again.
+    single precision with .float(). It is None for a run that scaled nothing this way (M4). A model whose constructor
+    reads the training data (Koopa) needs that data in place again.
     """
     folder = Path(folder)
     if not (folder / 'checkpoint.pth').exists():
