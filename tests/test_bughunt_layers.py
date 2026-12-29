@@ -77,21 +77,29 @@ def test_fourier_block_commutes_with_a_circular_shift():
     torch.testing.assert_close(out_moved, out.roll(3, dims=1), rtol=1e-3, atol=1e-7)
 
 
-@known_deviation("ETSformer level does not accumulate the growth, as in the authors' code")
-def test_etsformer_level_accumulates_the_growth():
-    # ETSformer paper, level equation: E_t = a (x_t - S_t) + (1 - a) (E_{t-1} + B_{t-1}), E_0 = v0
+def etsformer_level(growth_weight):
+    """LevelLayer's output and the paper's level equation: E_t = a (x_t - S_t) + (1 - a) (E_{t-1} + B_{t-1}), E_0 = v0."""
     torch.manual_seed(0)
     layer = LevelLayer(d_model=1, c_out=1, dropout=0.0).eval()
     level, growth, season = torch.randn(3, 1, 6, 1)
     with torch.no_grad():
-        for head in (layer.growth_pred, layer.season_pred):
-            head.weight.fill_(1.0), head.bias.zero_()
+        for head, weight in ((layer.growth_pred, growth_weight), (layer.season_pred, 1.0)):
+            head.weight.fill_(weight), head.bias.zero_()
         out = layer(level, growth, season)
         keep, e, expected = layer.es.weight.item(), layer.es.v0.item(), []  # keep = 1 - a
         for t in range(6):
-            e = (1 - keep) * (level[0, t, 0] - season[0, t, 0]) + keep * (e + growth[0, t, 0])
+            e = (1 - keep) * (level[0, t, 0] - season[0, t, 0]) + keep * (e + growth_weight * growth[0, t, 0])
             expected.append(e)
-    torch.testing.assert_close(out[0, :, 0], torch.stack(expected))
+    return out[0, :, 0], torch.stack(expected)
+
+
+def test_etsformer_level_without_growth_smooths_the_deseasoned_series():
+    torch.testing.assert_close(*etsformer_level(growth_weight=0.0))
+
+
+@known_deviation("ETSformer level does not accumulate the growth, as in the authors' code")
+def test_etsformer_level_accumulates_the_growth():
+    torch.testing.assert_close(*etsformer_level(growth_weight=1.0))
 
 
 def test_fourier_block_state_dict_restores_the_frequency_modes():

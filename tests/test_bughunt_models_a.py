@@ -37,26 +37,27 @@ def test_informer_mixes_only_its_decoder_self_attention():
     assert not model.encoder.attn_layers[0].attention.mix
 
 
-@known_deviation("ETSformer level does not accumulate the growth, as in the authors' code")
-def test_etsformer_level_smooths_the_growth_over_time():
-    # ETSformer paper, level equation: E_t = a (x_t - s_t) + (1 - a) (E_{t-1} + b_{t-1}), with v0 before the first step.
+def level_smoothing(growth_reaches_it):
+    """The level as ETSformer computes it and as the paper's equation does: E_t = a (x_t - s_t) + (1 - a) (E_{t-1} + b_{t-1}),
+    with v0 before the first step; without growth, b = 0."""
     from tslib.layers.ETSformer_EncDec import ExponentialSmoothing
     torch.manual_seed(0)
     smoothing = ExponentialSmoothing(1, 2, dropout=0.0, aux=True).eval()  # as LevelLayer builds it: one head per channel
-    steps = 6
-    deseasoned, growth = torch.randn(1, steps, 2, 1), torch.randn(1, steps, 2, 1)
-    keep = smoothing.weight  # 1 - a, per head
+    deseasoned, growth = torch.randn(1, 6, 2, 1), torch.randn(1, 6, 2, 1) * growth_reaches_it
+    keep, level, levels = smoothing.weight, smoothing.v0[0, 0], []  # keep: 1 - a, per head
+    for t in range(6):
+        level = (1 - keep) * deseasoned[0, t] + keep * (level + growth[0, t])
+        levels.append(level)
+    return smoothing(deseasoned, aux_values=growth if growth_reaches_it else None), torch.stack(levels)[None]
 
-    def by_recursion(growth):
-        level, levels = smoothing.v0[0, 0], []
-        for t in range(steps):
-            level = (1 - keep) * deseasoned[0, t] + keep * (level + growth[0, t])
-            levels.append(level)
-        return torch.stack(levels)[None]
 
-    with torch.no_grad():
-        torch.testing.assert_close(smoothing(deseasoned), by_recursion(torch.zeros_like(growth)), atol=1e-5, rtol=0)  # holds
-        torch.testing.assert_close(smoothing(deseasoned, aux_values=growth), by_recursion(growth), atol=1e-5, rtol=0)
+def test_etsformer_level_smooths_the_series_over_time():
+    torch.testing.assert_close(*level_smoothing(growth_reaches_it=False), atol=1e-5, rtol=0)
+
+
+@known_deviation("ETSformer level does not accumulate the growth, as in the authors' code")
+def test_etsformer_level_smooths_the_growth_over_time():
+    torch.testing.assert_close(*level_smoothing(growth_reaches_it=True), atol=1e-5, rtol=0)
 
 
 def test_frets_channel_independence_0_lets_channels_see_each_other():
