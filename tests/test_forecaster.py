@@ -616,9 +616,10 @@ def test_an_index_whose_frequency_has_another_name_keeps_its_calendar_features(m
     index = pd.date_range("2024-01-01", periods=200, freq="60min")  # one step, two names: hourly features either way
     model, spy, _ = spied(monkeypatch, pd.DataFrame({"a": np.arange(200.0)}, index=index))
     assert model.step == "h" and spy.args.freq == "h" and spy.calls[0][2].shape[-1] == WIDTH["h"]
-    index = pd.date_range("2024-01-01 12:00", periods=200, freq="24h", tz="Europe/Berlin")  # days, whatever the clocks do in spring
-    model, spy, _ = spied(monkeypatch, pd.DataFrame({"a": np.arange(200.0)}, index=index))
-    assert spy.args.freq == "d" and spy.calls[0][2].shape[-1] == WIDTH["d"]
+    for freq, letter in (("24h", "d"), ("168h", "w")):  # days and weeks, whatever the clocks do in spring
+        index = pd.date_range("2024-01-01 12:00", periods=200, freq=freq, tz="Europe/Berlin")
+        model, spy, _ = spied(monkeypatch, pd.DataFrame({"a": np.arange(200.0)}, index=index))
+        assert model.step == freq and spy.args.freq == letter and spy.calls[0][2].shape[-1] == WIDTH[letter]
 
 
 def test_days_counted_in_another_time_zone_continue():

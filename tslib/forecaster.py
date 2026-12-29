@@ -10,6 +10,8 @@ from time import perf_counter
 import numpy as np
 import pandas as pd
 import torch
+from pandas.tseries.frequencies import to_offset
+from pytz.exceptions import InvalidTimeError
 from sklearn.preprocessing import StandardScaler
 
 from tslib import build_model, default_args, forecast, load_run, registry
@@ -101,17 +103,31 @@ def unpacked(label):
     return label
 
 
+def said(own):
+    """The name of a frequency, or None if it says less than the frequency: "C" is every calendar, with or without holidays."""
+    try:
+        named = to_offset(own.freqstr)
+    except ValueError:  # DateOffset(months=1): pandas writes its name but does not read it
+        return None
+    week = lambda offset: getattr(getattr(offset, 'calendar', None), 'weekmask', None)
+    return own.freqstr if named == own and np.array_equal(week(named), week(own)) else None
+
+
 def name_of(index, own):
-    """The name of the frequency an index carries: the one pandas reads from the dates if it goes on alike for decades (h for
-    60min), else its own; a ValueError if neither does, for example for a calendar of holidays."""
-    room = pd.Timestamp.max - index[-1].tz_localize(None)  # pandas' dates end in 2262
-    steps = min(5000, room / 2 // (index[-1] - index[-2]))
-    for name in (pd.infer_freq(index), own.freqstr):
-        try:
-            if name and counts_on(index, name) and following(index, name, steps).equals(following(index, own, steps)):
-                return name
-        except ValueError:  # a name pandas writes but does not read
-            pass
+    """The name of the frequency an index carries: the usual one that pandas reads from the dates (h for 60min) if it means the
+    same steps, else its own; a ValueError for a frequency that no name says in full."""
+    name, usual = said(own), pd.infer_freq(index)
+    hours = lambda offset: isinstance(offset, pd.offsets.Tick) and not isinstance(offset, pd.offsets.Day)
+    clock = index.tz_localize(None)[-1:]
+    try:
+        if (usual and (name or type(own) is pd.DateOffset) and counts_on(index, usual)
+                and (index.tz is None or hours(own) == hours(to_offset(usual)))  # 24 hours are no day where the clocks change
+                and following(clock, usual, 40).equals(following(clock, own, 40))):  # two weeks tell days from business days, 40 years 1 January
+            return usual
+    except ValueError:  # pandas' dates end in 2262
+        pass
+    if name:
+        return name
     raise ValueError(f'the dates count in steps of {own!r}, and no name of a frequency says all of that (holidays, for example): {DROP[3:]}')
 
 
@@ -167,7 +183,10 @@ def zone_of(dates):
 def counts_on(index, step):
     """Whether an index counts on in this step: the name of a frequency or a frequency of dates, a number of a count."""
     if isinstance(step, (str, pd.DateOffset)):
-        expected = pd.date_range(index[0], periods=len(index), freq=step) if isinstance(index, pd.DatetimeIndex) else []
+        try:
+            expected = pd.date_range(index[0], periods=len(index), freq=step) if isinstance(index, pd.DatetimeIndex) else []
+        except InvalidTimeError:  # a step onto a time that a clock change skips
+            return False
         return len(expected) == len(index) and bool((index == expected).all())
     if isinstance(index, (pd.DatetimeIndex, pd.MultiIndex)) or not pd.api.types.is_numeric_dtype(index):
         return False
@@ -184,9 +203,10 @@ def following(index, step, steps):
 def calendar(index, step):
     """Calendar features [steps, features] of dates as the loaders build them; None for a count or a frequency without."""
     try:
-        offset = pd.tseries.frequencies.to_offset(step) if isinstance(step, str) else None
+        offset = to_offset(step) if isinstance(step, str) else None
         if isinstance(offset, pd.offsets.Tick):
-            offset = pd.tseries.frequencies.to_offset(pd.Timedelta(offset))  # 24h: the features of days
+            length = pd.Timedelta(offset)  # 24h: the features of days, 168h: of weeks
+            offset = to_offset(length if length % pd.Timedelta(days=7) else 'W')
         features = time_features_from_frequency_str(ENDS.get(type(offset), lambda: offset)().freqstr) if offset else []
     except RuntimeError:  # a frequency the library has no calendar features for, such as business hours
         features = []
