@@ -1,4 +1,6 @@
 """Forecaster: a table of series in, the steps after its end out, in the units of the data."""
+import datetime as dt
+import json
 import re
 import warnings
 
@@ -9,7 +11,7 @@ import torch
 
 import tslib
 from tslib import Forecaster, build_model, default_args, forecast, list_models, registry
-from tslib.forecaster import FRAME_DECIDES, RUNNER, estimate
+from tslib.forecaster import FRAME_DECIDES, RUNNER, estimate, following, step_of
 from tslib.utils.timefeatures import time_features
 from tslib.utils.tools import save_config
 
@@ -125,6 +127,17 @@ def test_one_training_window_and_one_held_back_are_enough(monkeypatch):
     assert sorted({(training, row(x[0, 0, 0])) for training, x, _, _ in spy.calls}) == [(False, 24), (True, 0)]
     with pytest.raises(ValueError, match="rows"):
         Forecaster("DLinear", pred_len=PRED, seq_len=48, verbose=False).fit(frame.iloc[:95], validation=0.25)
+
+
+@pytest.mark.parametrize("rows, validation, held", [(90, 0.3, 27), (110, 0.3, 33), (100, 0.1, 10), (100, 0.42, 42), (95, 0.3, 29)])
+def test_the_split_is_that_of_the_share_not_of_its_rounding(monkeypatch, rows, validation, held):
+    frame = pd.DataFrame({"step": np.arange(float(rows))})  # 90 * (1 - 0.3) is 62.99999999999999 in floating point; 95: 66.5 is cut
+    spies = []
+    monkeypatch.setattr("tslib.forecaster.build_model", lambda name, **given: spies.append(Spy(**given)) or spies[-1])
+    model = Forecaster("DLinear", seq_len=rows - held - 10, pred_len=10, train_epochs=1, verbose=False).fit(frame, validation)
+    row = lambda scaled: round(float(scaled * model.scaling["std"][0] + model.scaling["mean"][0]))
+    training = [row(x[0, 0, 0]) for training, x, _, _ in spies[0].calls if training]
+    assert training == [0] and model.scaling["mean"][0] == (rows - held - 1) / 2  # one window: exactly enough rows
 
 
 def test_validation_error_is_the_error_on_the_held_back_steps_relative_to_repeating_the_last_value():
@@ -252,6 +265,60 @@ def test_series_named_by_tuples_come_back_from_a_saved_forecaster(tmp_path):
     pd.testing.assert_frame_equal(Forecaster.load(tmp_path).predict(frame), model.predict())
 
 
+LABELS = {  # labels of every kind a frame's columns can have, next to a plain one
+    "date": dt.date(2024, 1, 1), "datetime": dt.datetime(2024, 1, 1, 12, 30), "time": dt.time(12, 30), "timedelta": dt.timedelta(days=1, seconds=2),
+    "Timestamp": pd.Timestamp("2024-01-01 00:00:00.000000001"), "zone": pd.Timestamp("2024-07-01", tz="Europe/Berlin"),
+    "Timedelta": pd.Timedelta("1D 00:00:00.000000001"), "Period": pd.Period("2024-03", "M"), "week": pd.Period("2024-01-03", "W"),
+    "Interval": pd.Interval(0, 5, closed="left"), "dates": pd.Interval(pd.Timestamp("2024-01-01"), pd.Timestamp("2024-02-01")),
+    "tuple": ("north", dt.date(2024, 1, 1)), "nested": ("north", ("a", 1)), "int": 7, "float": 0.5, "none": None, "bool": True,
+    "numpy": np.int64(3), "text": "2024-01-01"}
+
+
+@pytest.mark.parametrize("label", LABELS.values(), ids=LABELS)
+def test_a_column_label_comes_back_from_a_saved_forecaster_with_its_type(tmp_path, label):
+    columns = pd.Index([label, "load"], dtype=object, tupleize_cols=False)
+    frame = pd.DataFrame(signal(300)[0].to_numpy(), columns=columns)
+    model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame)
+    model.save(tmp_path)
+    loaded = Forecaster.load(tmp_path)
+    pd.testing.assert_frame_equal(loaded.predict(frame), model.predict())
+    back = loaded.columns[0]
+    assert back == label and type(back) is (int if isinstance(label, np.integer) else type(label))
+    assert getattr(back, "tz", None) == getattr(label, "tz", None)
+    assert loaded.validation_error.index[0] == label
+
+
+@pytest.mark.parametrize("columns", [
+    pd.date_range("2024-01-01", periods=2), pd.date_range("2024-01-01", periods=2, tz="Europe/Berlin"),
+    pd.interval_range(0, 10, periods=2), pd.period_range("2024-01", periods=2, freq="M"), pd.timedelta_range("1D", periods=2)], ids=lambda columns: type(columns).__name__)
+def test_a_frame_with_an_index_of_dates_or_intervals_as_columns_goes_through_save_and_load(tmp_path, columns):  # after a pivot, a cut
+    frame = signal(300)[0].set_axis(columns, axis=1)
+    model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame)
+    model.save(tmp_path)
+    pd.testing.assert_frame_equal(Forecaster.load(tmp_path).predict(frame), model.predict())
+
+
+def test_a_label_that_cannot_be_written_is_refused_before_anything_is(tmp_path):
+    frame = signal(300)[0].set_axis([frozenset("ab"), "load"], axis=1)
+    model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame)
+    with pytest.raises(TypeError, match="frozenset.*rename"):
+        model.save(tmp_path / "saved")
+    assert not (tmp_path / "saved").exists()
+
+
+def test_a_forecaster_saved_before_labels_kept_their_type_still_loads(tmp_path):
+    frame = signal(300)[0].set_axis(pd.MultiIndex.from_tuples([("north", 1), ("north", 2)]), axis=1)
+    model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame)
+    model.save(tmp_path)
+    config = json.loads((tmp_path / "config.json").read_text())
+    config["forecaster"]["columns"] = [["north", 1], ["north", 2]]  # a tuple was a list, everything else as JSON has it
+    (tmp_path / "config.json").write_text(json.dumps(config))
+    pd.testing.assert_frame_equal(Forecaster.load(tmp_path).predict(frame), model.predict())
+    config["forecaster"]["columns"] = ["load", None]
+    (tmp_path / "config.json").write_text(json.dumps(config))
+    assert Forecaster.load(tmp_path).columns == ["load", None]
+
+
 def test_a_second_fit_starts_anew_and_a_refused_one_leaves_nothing_half_fitted():
     hourly, _ = signal(300)
     counted = pd.DataFrame({"only": np.sin(np.arange(250) / 5)})
@@ -331,8 +398,18 @@ def test_dates_that_cannot_be_continued_in_their_inferred_step_are_refused():
     with pytest.raises(ValueError, match="reset_index"):
         Forecaster("DLinear", pred_len=4, seq_len=24, train_epochs=1, verbose=False).fit(pd.DataFrame({"a": np.arange(320.0)}, index=hours))
     berlin = pd.date_range("2025-01-01", periods=200, freq="24h", tz="UTC").tz_convert("Europe/Berlin")  # over the clock change
+    berlin = pd.DatetimeIndex(list(berlin))  # as read from a file: it does not say that it counts hours
     with pytest.raises(ValueError, match="tz_convert"):
         Forecaster("DLinear", pred_len=4, seq_len=24, train_epochs=1, verbose=False).fit(pd.DataFrame({"a": np.arange(200.0)}, index=berlin))
+
+
+def test_a_step_that_only_the_index_can_name_is_continued():
+    halves = pd.date_range("2024-01-01", periods=100, freq="SME")  # the middle and the end of every month
+    berlin = pd.date_range("2025-01-01", periods=200, freq="24h", tz="UTC").tz_convert("Europe/Berlin")  # over the clock change
+    for index in (halves, berlin):
+        frame = pd.DataFrame({"a": np.sin(np.arange(len(index)) / 3)}, index=index)
+        model = Forecaster("DLinear", pred_len=3, seq_len=24, train_epochs=1, verbose=False).fit(frame.iloc[:-3])
+        assert list(model.predict().index) == list(index[-3:])
 
 
 def test_a_count_is_checked_at_predict_too():
@@ -366,6 +443,70 @@ def test_short_windows_of_dates_continue_from_every_end(freq, seq_len):
     model = Forecaster("DLinear", pred_len=2, seq_len=seq_len, train_epochs=1, verbose=False).fit(frame)
     for end in range(100, 120):
         assert model.predict(frame.iloc[:end]).index[0] == index[end], end
+
+
+FREQUENCIES = ["D", "B", "h", "bh", "2D", "2B", "3h", "15min", "W", "4W-FRI", "WOM-3FRI", "MS", "BMS", "ME", "BME", "QS", "BQS", "QE", "BQE",
+               "YS", "BYS", "YE", "BYE"]
+
+
+def stretches(freq):
+    """Short pieces of an index of this frequency, each with the dates that truly follow."""
+    for start in pd.date_range("2024-01-01", periods=24, freq="37D"):  # any weekday, month and quarter
+        dates = pd.date_range(start, periods=24, freq=freq)
+        for rows in range(4, 13):
+            yield dates[:rows], dates[rows:rows + 6]
+
+
+@pytest.mark.parametrize("freq", FREQUENCIES)
+def test_a_step_read_from_the_dates_is_right_or_refused(freq):
+    read = 0
+    for index, after in stretches(freq):
+        try:
+            step = step_of(pd.DatetimeIndex(list(index)))  # a list of dates carries no frequency
+        except ValueError:
+            continue
+        read += 1
+        assert list(following(index, step, len(after))) == list(after), (list(index), step)
+    assert read > 24 or freq in ("2B", "WOM-3FRI")  # most pieces are long enough to tell
+
+
+@pytest.mark.parametrize("freq", FREQUENCIES)
+def test_a_step_the_index_carries_is_the_one_that_counts(freq):
+    for index, after in stretches(freq):
+        assert index.freq is not None
+        assert list(following(index, step_of(index), len(after))) == list(after), list(index)
+
+
+def test_five_business_days_are_not_followed_by_a_saturday():
+    index = pd.bdate_range("2024-01-01", periods=5)  # Monday to Friday
+    frame = pd.DataFrame({"a": [1.0, 2, 3, 2, 1]}, index=index)
+    model = lambda: Forecaster("DLinear", seq_len=2, pred_len=1, train_epochs=1, verbose=False)
+    assert model().fit(frame).predict().index[0] == pd.Timestamp("2024-01-08")
+    days = model().fit(frame.set_axis(pd.date_range("2024-01-01", periods=5, freq="D")))
+    assert days.predict().index[0] == pd.Timestamp("2024-01-06")
+
+    unsaid = frame.set_axis(pd.DatetimeIndex(list(index)))  # as read from a file
+    with pytest.raises(ValueError, match=r"business.*asfreq\('B'\).*asfreq\('D'\)"):
+        model().fit(unsaid)
+    assert model().fit(unsaid.asfreq("B")).predict().index[0] == pd.Timestamp("2024-01-08")  # the way out it names
+    week = pd.DataFrame({"a": np.arange(7.0)}, index=pd.DatetimeIndex(list(pd.date_range("2024-01-01", periods=7))))
+    assert model().fit(week).predict().index[0] == pd.Timestamp("2024-01-08")  # a weekend tells
+
+
+def test_predict_heeds_the_frequency_of_its_frame_too():
+    frame = pd.DataFrame({"a": np.sin(np.arange(60) / 3)}, index=pd.date_range("2024-01-01", periods=60, freq="D"))
+    days = Forecaster("DLinear", seq_len=5, pred_len=1, train_epochs=1, verbose=False).fit(frame)
+    business = pd.DataFrame({"a": np.arange(5.0)}, index=pd.bdate_range("2024-01-01", periods=5))
+    with pytest.raises(ValueError, match="steps of D.*steps of B"):
+        days.predict(business)
+    assert days.predict(business.asfreq("D")).index[0] == pd.Timestamp("2024-01-06")
+    assert days.predict(business.set_axis(pd.DatetimeIndex(list(business.index)))).index[0] == pd.Timestamp("2024-01-06")  # says nothing
+
+
+def test_an_index_whose_frequency_has_another_name_keeps_its_calendar_features(monkeypatch):
+    index = pd.date_range("2024-01-01", periods=200, freq="60min")  # one step, two names: hourly features either way
+    model, spy, _ = spied(monkeypatch, pd.DataFrame({"a": np.arange(200.0)}, index=index))
+    assert model.step == "h" and spy.args.freq == "h" and spy.calls[0][2].shape[-1] == WIDTH["h"]
 
 
 def test_days_counted_in_another_time_zone_continue():
