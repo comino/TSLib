@@ -11,7 +11,7 @@ from tslib.data_provider.m4 import M4Dataset, M4Meta
 from tslib.data_provider.uea import subsample, interpolate_missing, Normalizer
 from tslib.utils.lazy import lazy
 import warnings
-from tslib.utils.augmentation import CLASS_FLAGS, GUIDED_FLAGS, TIME_FLAGS, VALUE_FLAGS, item_rng, only, run_augmentation_single
+from tslib.utils.augmentation import GUIDED_FLAGS, TIME_FLAGS, VALUE_FLAGS, item_rng, only, run_augmentation_single
 
 load_from_tsfile_to_dataframe = lazy('sktime.datasets', 'load_from_tsfile_to_dataframe')
 load_dataset = lazy('datasets', 'load_dataset')
@@ -30,6 +30,16 @@ def local_files(root_path, names):
     return None if missing else paths
 
 
+def ts_files(folder):
+    """The classification files of a folder, whatever their case: {data set: {'TRAIN': [names], 'TEST': [names]}}."""
+    sets = {}
+    for file in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        match = re.fullmatch(r'(?!\._)(.+)_(train|test)\.ts', file, re.IGNORECASE)  # macOS writes ._ companions
+        if match:
+            sets.setdefault(match[1].lower(), {}).setdefault(match[2].upper(), []).append(file)
+    return sets
+
+
 class WindowDataset(Dataset):
     """The windows of one split of a table; the subclasses read the table."""
     epoch = 0
@@ -40,7 +50,9 @@ class WindowDataset(Dataset):
 
     def set_windows(self, data, data_stamp):
         # imputation has no horizon, so its scored windows reach the end of the split; its training windows stay upstream's
-        self.horizon = 0 if self.history() == 0 and self.set_type != 0 else self.pred_len
+        imputation = self.history() == 0
+        self.horizon = 0 if imputation and self.set_type != 0 else self.pred_len
+        self.start_tokens = min(self.label_len, self.seq_len) if imputation else self.label_len  # imputation reads none
         if len(data) < self.seq_len + self.horizon:
             raise ValueError(f'the {["train", "val", "test"][self.set_type]} split has {len(data)} rows for its windows, one needs '
                              f'{self.seq_len + self.horizon}: pass a smaller --seq_len or --pred_len, or a longer table')
@@ -48,10 +60,6 @@ class WindowDataset(Dataset):
         self.data_stamp = data_stamp
         self.augment_windows = False
         if self.set_type == 0 and self.args.augmentation_ratio > 0:
-            for flag in CLASS_FLAGS:
-                if getattr(self.args, flag):
-                    raise ValueError(f'--{flag} needs the classes of a classification data set, a table has none; '
-                                     '--dtwwarp and --shapedtwwarp work without')
             self.data_x = run_augmentation_single(data, None, only(self.args, VALUE_FLAGS), np.random.RandomState(self.args.seed))[0]
             # over the whole table, moved values would carry a window's targets into its input
             self.augment_windows = any(getattr(self.args, flag) for flag in TIME_FLAGS)
@@ -67,8 +75,8 @@ class WindowDataset(Dataset):
     def __getitem__(self, index):
         s_begin = index
         s_end = s_begin + self.seq_len
-        r_begin = s_end - self.label_len
-        r_end = r_begin + self.label_len + self.horizon
+        r_begin = s_end - self.start_tokens
+        r_end = s_end + self.horizon
 
         seq_x = self.data_x[s_begin:s_end]
         if self.augment_windows:
@@ -724,24 +732,26 @@ class UEAloader(Dataset):
         print(len(self.all_IDs))
 
     def _resolve_ts_path(self, root_path, dataset_name, flag):
-        """The split's file in root_path, whatever the run is called; the hub's file if the folder has no such files."""
+        """The split's file of the data set --model_id names, else of the only one in root_path; the hub's if there is none.
+        The choice does not look at the split, so both splits of a run are of one data set."""
         split = "TRAIN" if "train" in str(flag).lower() else "TEST"
-        local = os.path.join(root_path, f"{dataset_name}_{split}.ts")
-        if os.path.exists(local):
-            return local
-        listed = os.listdir(root_path) if os.path.isdir(root_path) else []
-        found = [re.fullmatch(r'(?!\._)(.+)_(train|test)\.ts', name, re.IGNORECASE) for name in listed]
-        files = {(match[1], match[2].upper()): match[0] for match in found if match}
-        names = {name for name, _ in files}
-        if not names:
-            return hf_hub_download(HUGGINGFACE_REPO, filename=f"{dataset_name}/{dataset_name}_{split}.ts", repo_type="dataset")
-        if dataset_name not in names:
-            if len(names) > 1:
-                raise ValueError(f'{root_path} holds several data sets, {", ".join(sorted(names))}: name one with --model_id')
-            dataset_name = names.pop()
-        if (dataset_name, split) not in files:
-            raise FileNotFoundError(f'{os.path.join(root_path, dataset_name)}_{split}.ts is missing next to the other split')
-        return os.path.join(root_path, files[dataset_name, split])
+        folder, name = os.path.split(os.path.join(root_path, dataset_name))
+        sets = ts_files(folder)
+        if name.lower() not in sets:
+            folder, sets = root_path, ts_files(root_path)
+            if not sets:
+                return hf_hub_download(HUGGINGFACE_REPO, filename=f"{dataset_name}/{dataset_name}_{split}.ts", repo_type="dataset")
+            if len(sets) > 1:
+                files = [file for splits in sets.values() for some in splits.values() for file in some]
+                raise ValueError(f'{root_path} holds several data sets, {", ".join(files)}: name one with --model_id')
+            name, = sets
+        splits = sets[name.lower()]
+        if split not in splits:
+            other = next(iter(splits.values()))[0]
+            raise FileNotFoundError(f'{os.path.join(folder, other.rsplit("_", 1)[0])}_{split}.ts is missing next to {other}')
+        if len(splits[split]) > 1:
+            raise ValueError(f'{folder} holds more than one file for the {split} split, {", ".join(splits[split])}: keep one')
+        return os.path.join(folder, splits[split][0])
 
     def load_all(self, root_path, file_list=None, flag=None):
         """
