@@ -2,6 +2,7 @@ import argparse
 import os
 import torch
 import torch.backends
+from tslib import registry
 from tslib.data_provider.data_factory import workers
 from tslib.utils.print_args import print_args
 import random
@@ -216,6 +217,7 @@ def main():
 
     print('Args in experiment:')
     args.num_workers = workers(args)
+    registry.fit_state(args)  # before the arguments are printed
     print_args(args)
 
 

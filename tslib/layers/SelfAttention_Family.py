@@ -138,8 +138,7 @@ class ProbAttention(nn.Module):
         torch.arange(H)[None, :, None],
         index, :] = torch.matmul(attn, V).type_as(context_in)
         if self.output_attention:
-            attns = (torch.ones([B, H, L_Q, L_V]) /
-                     L_V).type_as(attn).to(attn.device)
+            attns = torch.ones([B, H, L_Q, L_V], dtype=attn.dtype, device=attn.device) / L_V
             attns[torch.arange(B)[:, None, None], torch.arange(H)[
                                                   None, :, None], index, :] = attn
             return context_in, attns

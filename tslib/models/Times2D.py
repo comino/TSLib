@@ -200,7 +200,7 @@ class Head(nn.Module):
 class Model(nn.Module):
     def __init__(self, configs, **kwargs):
         super().__init__()
-        self.task_name = configs.task_name
+        self.task_name = getattr(configs, 'task_name', None)  # only imputation has a mask to apply
         self.model = Times2DBackbone(configs, **kwargs)
 
     def forward(self, batch_x, batch_x_mark=None, dec_inp=None, batch_y_mark=None, mask=None, batch_y=None):
@@ -210,8 +210,8 @@ class Model(nn.Module):
         x = x.permute(0, 2, 1)
         return x
 
-    def load_state_dict(self, state_dict, strict=True, **kwargs):
+    def load_state_dict(self, state_dict, strict=True, assign=False):
         if strict and self.state_dict().keys() - state_dict.keys() == {'model.weights'}:
             raise RuntimeError('the checkpoint has no model.weights, the weights of the derivative heatmaps: older runs on a '
                                'GPU drew them at random and neither trained nor saved them. Train the model again')
-        return super().load_state_dict(state_dict, strict=strict, **kwargs)
+        return super().load_state_dict(state_dict, strict=strict, assign=assign)

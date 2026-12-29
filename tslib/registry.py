@@ -108,7 +108,8 @@ def fit_state(args):
     """run.py's --d_ff is made for a feed-forward layer: where it is Mamba's state, its default can never run."""
     from tslib.cli import build_parser  # here: cli reads this package too
     if entry(args.model).defaults is SMALL_STATE and args.d_ff == build_parser().get_default('d_ff'):
-        vars(args).update(SMALL_STATE(args))
+        for name, value in SMALL_STATE(args).items():
+            setattr(args, name, value)  # not vars(): a dotdict keeps its fields elsewhere
 
 
 def check(name, task):
