@@ -162,9 +162,6 @@ class mask_moe(nn.Module):
         dtype = torch.float32
 
         mask_base = torch.eye(L, device=device, dtype=dtype).unsqueeze(0).unsqueeze(0)
-        if self.top_p == 0.0:
-            return mask_base, 0.0
-
         x = x.reshape(B * H, L, L)
         gates, loss = self.noisy_top_k_gating(x, self.training)
         gates = gates.reshape(B, H, L, -1).float()
