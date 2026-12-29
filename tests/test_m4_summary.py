@@ -130,6 +130,14 @@ def test_a_file_whose_ids_lack_a_series_is_refused_whatever_their_header(m4, nam
         scores(folder)
 
 
+@pytest.mark.parametrize("name", ["submission-Naive2.csv", "Weekly_forecast.csv"])
+def test_a_file_with_the_ids_of_other_data_is_refused(m4, name):  # as many rows, but none of these series
+    folder, rewrite = m4
+    rewrite(name, lambda rows: rows.assign(id="other " + rows.id))
+    with pytest.raises(ValueError, match=f"{name}.*id"):
+        scores(folder)
+
+
 @pytest.mark.parametrize("name, unnamed", [("submission-Naive2.csv", lambda rows: rows.drop(columns="id").reset_index()),
                                            ("Weekly_forecast.csv", lambda rows: rows.drop(columns="id"))])
 @pytest.mark.parametrize("change", [lambda rows: rows.iloc[:-1], lambda rows: pd.concat([rows, rows.iloc[-1:]])], ids=["fewer", "more"])
