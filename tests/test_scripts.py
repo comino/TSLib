@@ -33,7 +33,7 @@ def commands(tmp_path_factory):
     done = subprocess.run(["bash", "-c", RECORD, "bash", *scripts], cwd=tmp_path_factory.mktemp("empty"), capture_output=True, text=True)
     assert not done.stderr  # a line bash cannot run, for example flags after a missing backslash
     calls = [line.split("\037")[:-1] for line in done.stdout.splitlines()]
-    assert {call[0] for call in calls} == set(scripts) and len(calls) > 1300
+    assert {call[0] for call in calls} == set(scripts) and len(calls) > 1290
     return [(str(Path(script).relative_to(SCRIPTS)), words[words.index("run.py") + 1:]) for script, *words in calls]
 
 

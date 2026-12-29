@@ -145,7 +145,8 @@ def test_the_short_term_command_of_the_walkthrough_trains_and_forecasts_m4(tmp_p
     subprocess.run(shlex.split(keep), cwd=tmp_path, check=True)
     done = subprocess.run([sys.executable, str(ROOT / "run.py"), *words], cwd=tmp_path, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-2000:]
-    written = pd.read_csv(tmp_path / output)
+    written = pd.read_csv(tmp_path / output, index_col="id")
+    assert list(written.index) == info["M4id"]
     assert written.shape == (20, horizon) and np.isfinite(written.to_numpy()).all()
     assert (tmp_path / keep.split()[-1] / "Hourly_forecast.csv").read_text() == "the forecasts of a run before"
 
