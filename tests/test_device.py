@@ -70,3 +70,28 @@ def test_a_times2d_checkpoint_without_the_heatmap_weights_says_why():
     with pytest.raises(RuntimeError) as other:
         model.load_state_dict(saved)
     assert "GPU" not in str(other.value)
+
+
+@pytest.mark.parametrize("assign", [True, False])
+def test_times2d_loads_weights_as_any_module_does(assign):
+    # torch.nn.Module.load_state_dict(state_dict, strict=True, assign=False)
+    saved, x = times2d().state_dict(), torch.randn(2, 96, 3)
+    for load in (lambda model: model.load_state_dict(saved, True, assign), lambda model: model.load_state_dict(saved, assign=assign),
+                 lambda model: model.load_state_dict(state_dict=saved, strict=True, assign=assign)):
+        model = times2d().eval()
+        torch.nn.init.zeros_(model.model.weights)
+        assert not load(model).missing_keys
+        assert torch.equal(model.model.weights, saved["model.weights"])
+        assert (model.model.weights.data_ptr() == saved["model.weights"].data_ptr()) == assign
+        with torch.no_grad():
+            assert torch.equal(forecast(model, x), forecast(times2d().eval(), x))
+
+
+def test_times2d_builds_from_arguments_without_a_task():
+    # built by hand, as from the authors' code: it only forecasts, and nothing else asked for the task
+    expected, args = times2d().eval(), times2d().args
+    del args.task_name
+    torch.manual_seed(0)
+    model, x = Times2D.Model(args).eval(), torch.randn(2, 96, 3)
+    with torch.no_grad():
+        assert torch.equal(model(x), expected(x)) and torch.equal(model(x, None, None, None, torch.zeros_like(x)), expected(x))

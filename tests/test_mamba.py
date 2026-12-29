@@ -4,18 +4,24 @@ The stand-in keeps the package's interface and the one check of its CUDA kernel 
 "selective_scan only supports state dimension <= 256". It does not scan.
 """
 import importlib
+import json
+import re
 import sys
 from contextlib import contextmanager
 from types import ModuleType
 
+import numpy as np
+import pandas as pd
 import pytest
 import torch
 from torch import nn
 
 from tests.test_model_edges import classifier
-from tslib import build_model, forecast
+from tslib import build_model, cli, forecast, load_model
 from tslib.cli import build_parser
+from tslib.exp.exp_classification import Exp_Classification
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
+from tslib.utils.tools import dotdict
 
 
 def scan(x, delta, A, B, C, D=None, **_):
@@ -155,6 +161,51 @@ def test_a_command_runs_without_a_state_size_and_keeps_a_given_one(name, flags, 
 def test_a_command_with_a_state_the_kernel_refuses_is_refused(name, tmp_path):
     with pytest.raises(ValueError, match=r"--d_ff.*256"):
         experiment(name, ["--d_ff", "257"], tmp_path)
+
+
+def words(name, tmp_path):
+    """A run.py command on a small data set that trains the model for an epoch and gives no size of its state."""
+    if name == "MambaSingleLayer":
+        classifier(tmp_path, "Tiny", ["--task_name", "classification", "--is_training", "1", "--model_id", "Tiny", "--model", "DLinear",
+                                      "--data", "UEA"], channels=3)  # writes the data
+        task = ["--task_name", "classification", "--data", "UEA"]
+    else:
+        values = np.random.default_rng(0).normal(size=(200, 2))
+        pd.DataFrame(values, columns=["a", "b"]).assign(date=pd.date_range("2024-01-01", periods=200, freq="h"))[["date", "a", "b"]].to_csv(
+            tmp_path / "tiny.csv", index=False)
+        task = ["--task_name", "long_term_forecast", "--data", "custom", "--data_path", "tiny.csv", "--target", "b", "--enc_in", "2",
+                "--dec_in", "2", "--c_out", "2", "--seq_len", "16", "--label_len", "8", "--pred_len", "8"]
+    return [*task, "--is_training", "1", "--model_id", "Tiny", "--model", name, "--root_path", str(tmp_path), "--d_model", "16",
+            "--train_epochs", "1", "--no_use_gpu"]
+
+
+@pytest.mark.parametrize("name", CLASSES)
+def test_a_dotdict_holds_the_state_size_of_its_model(name, tmp_path, monkeypatch):
+    # upstream's tutorial passes one: a dict whose fields read and write as attributes
+    monkeypatch.chdir(tmp_path)
+    args = dotdict(vars(build_parser().parse_args(words(name, tmp_path))), device=torch.device("cpu"))
+    experiments = {"Mamba": Exp_Long_Term_Forecast, "MambaSingleLayer": Exp_Classification}
+    for size in (16, 256):  # the default filled in; then a size assigned to the same arguments
+        if size == 256:
+            args.d_ff = 256
+        exp = experiments[name](args)
+        assert state(exp.model) == args.d_ff == args["d_ff"] == size
+        exp.train(f"run{size}")
+        assert json.loads((tmp_path / f"checkpoints/run{size}/config.json").read_text())["args"]["d_ff"] == size
+        assert state(load_model(tmp_path / f"checkpoints/run{size}")) == size
+
+
+@pytest.mark.parametrize("flags, size", [([], 16), (["--d_ff", "2048"], 16), (["--d_ff", "256"], 256)])
+@pytest.mark.parametrize("name", CLASSES)
+def test_a_command_prints_names_and_records_the_state_size_it_runs(name, flags, size, tmp_path, monkeypatch, capsys):
+    command = words(name, tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["run.py", *command, *flags])
+    cli.main()
+    assert re.findall(r"d FF:\s+(\d+)", capsys.readouterr().out) == [str(size)]
+    [folder] = (tmp_path / "checkpoints").iterdir()
+    assert re.findall(r"_d[fs](\d+)_", folder.name) == [str(size)]
+    assert json.loads((folder / "config.json").read_text())["args"]["d_ff"] == state(load_model(folder)) == size
 
 
 def test_a_command_of_another_model_keeps_its_width():

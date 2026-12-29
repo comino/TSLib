@@ -31,16 +31,17 @@ def test_informer_forecasts_when_distilling_leaves_one_step(seq_len, e_layers, l
     assert seen == lengths
 
 
+@pytest.mark.parametrize("dtype, rounding", [(torch.float32, 1e-6), (torch.float64, 1e-13)])
 @pytest.mark.parametrize("queries, keys", [(6, 3), (3, 6), (6, 6), (5, 1)])
-def test_prob_attention_returns_the_weights_of_its_output(queries, keys):
+def test_prob_attention_returns_the_weights_of_its_output(queries, keys, dtype, rounding):
     # an attention matrix has a row per query and a column per key, each row sums to 1, and matrix x values is the output
     torch.manual_seed(0)
-    q, k, v = torch.randn(2, queries, 2, 4), torch.randn(2, keys, 2, 4), torch.randn(2, keys, 2, 4)
+    q, k, v = (torch.randn(2, steps, 2, 4, dtype=dtype) for steps in (queries, keys, keys))
     for factor in (1, 8):  # some queries, every query
         out, weights = ProbAttention(mask_flag=False, factor=factor, output_attention=True).eval()(q, k, v, None)
         assert weights.shape == (2, 2, queries, keys)
-        torch.testing.assert_close(weights.sum(-1), torch.ones(2, 2, queries))
-        torch.testing.assert_close(torch.einsum("bhqk,bkhd->bqhd", weights, v), out)
+        torch.testing.assert_close(weights.sum(-1), torch.ones(2, 2, queries, dtype=dtype), atol=rounding, rtol=0)
+        torch.testing.assert_close(torch.einsum("bhqk,bkhd->bqhd", weights, v), out, atol=rounding, rtol=0)
 
 
 # --- MultiPatchFormer: --pred_len is any number of steps
