@@ -1,6 +1,6 @@
 from tslib.data_provider.data_factory import data_provider
 from tslib.exp.exp_basic import Exp_Basic
-from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, in_units
+from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, in_units, check_width
 from tslib.utils.metrics import metric
 import torch
 import torch.nn as nn
@@ -68,12 +68,13 @@ class Exp_Zero_Shot_Forecast(Exp_Basic):
                     outputs = self.model(batch_x, batch_x_mark, dec_inp, batch_y_mark)
                 # print("Test cost time: {}".format(time.time() - start_time))
                 f_dim = -1 if self.args.features == 'MS' else 0
-                outputs = outputs[:, -self.args.pred_len:, :]
+                outputs = outputs[:, -self.args.pred_len:, f_dim:]
                 batch_y = batch_y[:, -self.args.pred_len:, :].to(self.device)
+                check_width(outputs.shape[-1], batch_y[:, :, f_dim:].shape[-1])
                 outputs = outputs.detach().cpu().numpy()
                 batch_y = batch_y.detach().cpu().numpy()
                 if test_data.scale and self.args.inverse:
-                    outputs = in_units(test_data, outputs[:, :, f_dim:], batch_y.shape[-1])
+                    outputs = in_units(test_data, outputs, batch_y.shape[-1])
                     batch_y = in_units(test_data, batch_y, batch_y.shape[-1])
 
                 outputs = outputs[:, :, f_dim:]

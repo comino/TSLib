@@ -9,7 +9,7 @@ import pandas as pd
 import torch
 from sklearn.preprocessing import StandardScaler
 
-from tslib import build_model, default_args, forecast, load_model, registry
+from tslib import build_model, default_args, forecast, load_run, registry
 from tslib.utils.timefeatures import time_features_from_frequency_str
 from tslib.utils.tools import save_run
 
@@ -226,7 +226,7 @@ class Forecaster:
         config = json.loads(path.read_text()) if path.exists() else None
         if config is not None and 'forecaster' not in config:
             raise ValueError(f'{folder} is the folder of a run of run.py: read it with tslib.load_model')
-        model = load_model(folder, device)  # says what a folder lacks
+        model, config = load_run(folder, device)  # says what a folder lacks
         kept = config['forecaster']
         self = cls(model.args.model, device=device, **kept['arguments'])
         self.model, self.step, self.zone = model, kept['step'], kept['zone']

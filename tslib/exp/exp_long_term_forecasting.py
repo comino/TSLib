@@ -1,6 +1,6 @@
 from tslib.data_provider.data_factory import data_provider
 from tslib.exp.exp_basic import Exp_Basic
-from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, load_weights, in_units
+from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, load_weights, in_units, check_width
 from tslib.utils.metrics import metric
 from tslib.utils import recipe, report
 import torch
@@ -37,9 +37,12 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         return recipe.optimizer(self.model, self.args)
 
     def _select_criterion(self):
-        criterion = nn.MSELoss()
+        mse = nn.MSELoss()
+
+        def criterion(pred, true):
+            check_width(pred.shape[-1], true.shape[-1])
+            return mse(pred, true)
         return criterion
- 
 
     def vali(self, vali_data, vali_loader, criterion):
         total_loss = []
@@ -207,12 +210,13 @@ class Exp_Long_Term_Forecast(Exp_Basic):
             outputs = self.model(batch_x, batch_x_mark, dec_inp, batch_y_mark)
 
         f_dim = -1 if self.args.features == 'MS' else 0
-        outputs = outputs[:, -self.args.pred_len:, :]
+        outputs = outputs[:, -self.args.pred_len:, f_dim:]
         batch_y = batch_y[:, -self.args.pred_len:, :].to(self.device)
+        check_width(outputs.shape[-1], batch_y[:, :, f_dim:].shape[-1])
         outputs = outputs.detach().cpu().numpy()
         batch_y = batch_y.detach().cpu().numpy()
         if data.scale and self.args.inverse:
-            outputs = in_units(data, outputs[:, :, f_dim:], batch_y.shape[-1])
+            outputs = in_units(data, outputs, batch_y.shape[-1])
             batch_y = in_units(data, batch_y, batch_y.shape[-1])
         return outputs[:, :, f_dim:], batch_y[:, :, f_dim:]
 

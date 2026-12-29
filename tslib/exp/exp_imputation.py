@@ -65,6 +65,9 @@ class Exp_Imputation(Exp_Basic):
                 batch_x = batch_x[:, :, f_dim:]
                 mask = mask[:, :, f_dim:]
 
+                if not (mask == 0).any():  # nothing to impute: no error, not NaN
+                    continue
+
                 pred = outputs.detach()
                 true = batch_x.detach()
                 mask = mask.detach()
@@ -121,6 +124,8 @@ class Exp_Imputation(Exp_Basic):
                 batch_x = batch_x[:, :, f_dim:]
                 mask = mask[:, :, f_dim:]
 
+                if not (mask == 0).any():
+                    continue
                 loss = criterion(outputs[mask == 0], batch_x[mask == 0])
                 train_loss.append(loss.item())
 

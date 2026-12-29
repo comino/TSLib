@@ -1,5 +1,7 @@
+import hashlib
 import json
 import os
+import tempfile
 
 import numpy as np
 import torch
@@ -35,23 +37,38 @@ def arguments(args):
     return dict(args) if isinstance(args, dict) else vars(args)
 
 
-def load_weights(model, path, device='cpu', strict=True):
+def load_weights(model, file, device='cpu', strict=True):
     """Load a checkpoint into a model, either of them of one device or of several GPUs; returns (state, unmatched names)."""
-    state = torch.load(path, map_location=device, weights_only=True)
-    consume_prefix_in_state_dict_if_present(state, 'module.')
+    state = torch.load(file, map_location=device, weights_only=True)
     inner = model.module if isinstance(model, nn.DataParallel) else model
+    names, bare = inner.state_dict().keys(), {name.removeprefix('module.') for name in state}
+    # nn.DataParallel puts module. before every name; a model may have a child called module itself
+    if all(name.startswith('module.') for name in state) and len(names & bare) > len(names & state.keys()):
+        consume_prefix_in_state_dict_if_present(state, 'module.')
     return state, inner.load_state_dict(state, strict=strict)
 
 
+def sha256(file):
+    """The hash of an open file, which is then at its start again."""
+    total = hashlib.sha256()
+    while block := file.read(1 << 20):
+        total.update(block)
+    file.seek(0)
+    return total.hexdigest()
+
+
 def save_run(path, model, args=None, data=None, **more):
-    """A model's weights and, with args, their config.json. No interruption leaves weights beside the config of others."""
-    weights, config = os.path.join(path, 'checkpoint.pth'), os.path.join(path, 'config.json')
-    torch.save(model.state_dict(), weights + '.new')
-    if os.path.exists(config):
-        os.unlink(config)
-    os.replace(weights + '.new', weights)
-    if args is not None:
-        save_config(path, args, data, **more)
+    """A model's weights and, with args, their config.json, which names them by hash: load_model refuses any other pair.
+    Both are complete before the first is replaced, the config first, so that no older config stays beside new weights."""
+    with tempfile.TemporaryDirectory(dir=path, prefix='saving-') as new:
+        names = ['checkpoint.pth']
+        torch.save(model.state_dict(), os.path.join(new, 'checkpoint.pth'))
+        if args is not None:
+            with open(os.path.join(new, 'checkpoint.pth'), 'rb') as weights:
+                save_config(new, args, data, checkpoint_sha256=sha256(weights), **more)
+            names = ['config.json', 'checkpoint.pth']
+        for name in names:
+            os.replace(os.path.join(new, name), os.path.join(path, name))
 
 
 def save_config(path, args, data=None, **more):
@@ -62,11 +79,9 @@ def save_config(path, args, data=None, **more):
         scaling = {'mean': scaler.mean_.tolist(), 'std': scaler.scale_.tolist()}
     elif getattr(normalizer, 'mean', None) is not None:
         scaling = {'mean': normalizer.mean.tolist(), 'std': normalizer.std.tolist()}
-    config = os.path.join(path, 'config.json')
-    with open(config + '.new', 'w') as file:
+    with open(os.path.join(path, 'config.json'), 'w') as file:
         plain = lambda value: value.item() if hasattr(value, 'item') else str(value)  # numpy numbers; the device
         json.dump({'args': arguments(args), 'scaling': scaling, **more}, file, default=plain, indent=1)
-    os.replace(config + '.new', config)
 
 
 class EarlyStopping:
@@ -123,10 +138,18 @@ class StandardScaler():
         return (data * self.std) + self.mean
 
 
+def check_width(outputs, series):
+    """Refuse a forecast whose channels cannot be compared with the series: neither as many, nor one of either."""
+    if outputs != series and 1 not in (outputs, series):
+        raise ValueError(f'the model forecasts {outputs} series, the data has {series} series to compare with: '
+                         'with --features M set --c_out to the number of series')
+
+
 def in_units(data, outputs, series):
-    """Forecasts [batch, steps, channels] in the units of the data; one that has fewer channels than series is repeated."""
-    if outputs.shape[-1] < series:
-        outputs = np.tile(outputs, [1, 1, series // outputs.shape[-1]])
+    """Forecasts [batch, steps, channels] in the units of the data; a single channel stands for every series."""
+    outputs = outputs.astype(np.promote_types(outputs.dtype, np.float32))  # float16 ends at 65504
+    if outputs.shape[-1] == 1:
+        outputs = np.tile(outputs, [1, 1, series])
     return data.inverse_transform(outputs.reshape(-1, outputs.shape[-1])).reshape(outputs.shape)
 
 
