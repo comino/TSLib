@@ -2,7 +2,7 @@ export CUDA_VISIBLE_DEVICES=0
 
 model_name=LMSAutoTSF
 
-down_sampling_layers=1
+down_sampling_layers=3
 down_sampling_window=2
 learning_rate=0.01
 d_model=128

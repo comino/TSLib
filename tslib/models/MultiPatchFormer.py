@@ -194,22 +194,22 @@ class Model(nn.Module):
             self.d_model + self.pred_len // 8, self.pred_len // 8
         )
         self.out_linear_3 = torch.nn.Linear(
-            self.d_model + 2 * self.pred_len // 8, self.pred_len // 8
+            self.d_model + 2 * (self.pred_len // 8), self.pred_len // 8
         )
         self.out_linear_4 = torch.nn.Linear(
-            self.d_model + 3 * self.pred_len // 8, self.pred_len // 8
+            self.d_model + 3 * (self.pred_len // 8), self.pred_len // 8
         )
         self.out_linear_5 = torch.nn.Linear(
-            self.d_model + self.pred_len // 2, self.pred_len // 8
+            self.d_model + 4 * (self.pred_len // 8), self.pred_len // 8
         )
         self.out_linear_6 = torch.nn.Linear(
-            self.d_model + 5 * self.pred_len // 8, self.pred_len // 8
+            self.d_model + 5 * (self.pred_len // 8), self.pred_len // 8
         )
         self.out_linear_7 = torch.nn.Linear(
-            self.d_model + 6 * self.pred_len // 8, self.pred_len // 8
+            self.d_model + 6 * (self.pred_len // 8), self.pred_len // 8
         )
         self.out_linear_8 = torch.nn.Linear(
-            self.d_model + 7 * self.pred_len // 8,
+            self.d_model + 7 * (self.pred_len // 8),
             self.pred_len - 7 * (self.pred_len // 8),
         )
 

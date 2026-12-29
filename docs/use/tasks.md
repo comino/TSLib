@@ -4,7 +4,7 @@ Forecasting has the helper `forecast`. For the other tasks you call the model it
 
 ## Fill gaps (imputation)
 
-`mask` is 1 where a value is known and 0 where it is missing. The model returns its own version of the whole window; keep your known values and take the model's where one is missing.
+`mask` is 1 where a value is known and 0 where it is missing. The model returns its own version of the whole window; keep your known values and take the model's where one is missing. What the window holds at a missing value does not matter, so NaN may stay there.
 
 ```python
 import torch
@@ -12,10 +12,11 @@ from tslib import build_model
 
 x = torch.randn(8, 96, 3)                                  # [windows, steps, series]
 mask = (torch.rand_like(x) > 0.25).float()                 # a quarter of the values is missing
+gaps = x.masked_fill(mask == 0, float("nan"))              # a table with holes
 
 model = build_model("DLinear", task_name="imputation", seq_len=96, pred_len=0, label_len=0, enc_in=3)
-rebuilt = model(x * mask, None, None, None, mask)          # [8, 96, 3]
-filled = x * mask + rebuilt * (1 - mask)                   # [8, 96, 3]
+rebuilt = model(gaps, None, None, None, mask)              # [8, 96, 3]
+filled = torch.where(mask == 1, gaps, rebuilt)             # [8, 96, 3]
 ```
 
 Train it on windows where you hide known values yourself, with the error on the hidden values as the loss.

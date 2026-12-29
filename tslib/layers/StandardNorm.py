@@ -68,8 +68,14 @@ class Normalize(nn.Module):
         return x
 
 
+def observed(x, mask):
+    """x with 0 at the masked steps, as the experiment passes it: what a masked step holds (NaN) must not reach the model."""
+    return x if mask is None else x.masked_fill(mask == 0, 0)
+
+
 def masked_standardize(x, mask):
     """Standardise each series over its observed steps (mask == 1); a masked step becomes 0, the series' mean."""
+    x = observed(x, mask)
     seen = torch.ones_like(x, dtype=torch.bool) if mask is None else mask == 1
     count = seen.sum(1, keepdim=True).clamp(min=1)
     means = ((x * seen).sum(1, keepdim=True) / count).detach()

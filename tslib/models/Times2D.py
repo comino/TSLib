@@ -11,7 +11,7 @@ import numpy as np
 import math
 from typing import Callable, Optional
 from einops import rearrange
-from tslib.layers.StandardNorm import Normalize
+from tslib.layers.StandardNorm import Normalize, observed
 from tslib.layers.Conv_Blocks import Inception_Block_V1
 from tslib.layers.times2d_layers import TSTiEncoder, TSTEncoder, TSTEncoderLayer
 from tslib.layers.Conv_Blocks import PointwiseConv1d
@@ -81,7 +81,7 @@ class Times2DBackbone(nn.Module):
         self.period_len = [math.ceil(self.seq_len / i) for i in self.period_list]
         # Define kernel_list and stride_list
         self.kernel_list = [(n, self.patch_len[i]) for i, n in enumerate(self.period_len)]
-        self.stride_list = self.kernel_list
+        self.stride_list = [(n, s) for n, s in zip(self.period_len, configs.stride or self.patch_len)]
 
         # Define dim_list and tokens_list
         self.dim_list = [k[0] * k[1] for k in self.kernel_list]
@@ -206,8 +206,8 @@ class Model(nn.Module):
         super().__init__()
         self.model = Times2DBackbone(configs, **kwargs)
 
-    def forward(self, batch_x, batch_x_mark=None, dec_inp=None, batch_y_mark=None, batch_y=None):
-        x = batch_x.permute(0, 2, 1)
+    def forward(self, batch_x, batch_x_mark=None, dec_inp=None, batch_y_mark=None, mask=None):
+        x = observed(batch_x, mask).permute(0, 2, 1)
         x = self.model(x)
         x = x.permute(0, 2, 1)
         return x

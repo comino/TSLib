@@ -2,6 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from tslib.layers.Autoformer_EncDec import series_decomp
+from tslib.layers.StandardNorm import observed
 
 
 class Model(nn.Module):
@@ -9,9 +10,9 @@ class Model(nn.Module):
     Paper link: https://arxiv.org/pdf/2205.13504.pdf
     """
 
-    def __init__(self, configs):
+    def __init__(self, configs, individual=None):
         """
-        individual: Bool, whether shared model among different variates.
+        individual: Bool, a linear layer for each variate instead of a shared one; None takes configs.individual.
         """
         super(Model, self).__init__()
         self.task_name = configs.task_name
@@ -22,7 +23,7 @@ class Model(nn.Module):
             self.pred_len = configs.pred_len
         # Series decomposition block from Autoformer
         self.decompsition = series_decomp(configs.moving_avg)
-        self.individual = getattr(configs, 'individual', False)
+        self.individual = getattr(configs, 'individual', False) if individual is None else individual
         self.channels = configs.enc_in
 
         if self.individual:
@@ -99,7 +100,7 @@ class Model(nn.Module):
             dec_out = self.forecast(x_enc)
             return dec_out[:, -self.pred_len:, :]  # [B, L, D]
         if self.task_name == 'imputation':
-            dec_out = self.imputation(x_enc)
+            dec_out = self.imputation(observed(x_enc, mask))
             return dec_out  # [B, L, D]
         if self.task_name == 'anomaly_detection':
             dec_out = self.anomaly_detection(x_enc)

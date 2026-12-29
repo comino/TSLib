@@ -4,6 +4,7 @@ from tslib.layers.Embed import DataEmbedding
 from tslib.layers.Autoformer_EncDec import series_decomp, series_decomp_multi
 import torch.nn.functional as F
 from tslib.layers.Conv_Blocks import PointwiseConv1d
+from tslib.layers.StandardNorm import observed
 
 
 class MIC(nn.Module):
@@ -127,6 +128,9 @@ class Model(nn.Module):
         self.task_name = configs.task_name
         self.pred_len = configs.pred_len
         self.seq_len = configs.seq_len
+        c_out = configs.c_out
+        if self.task_name == 'classification' and configs.enc_in > 1:  # season + trend: as many series as the data has
+            c_out = configs.enc_in  # (a single one spreads over any c_out)
 
         # Multiple Series decomposition block from FEDformer
         self.decomp_multi = series_decomp_multi(decomp_kernel)
@@ -138,7 +142,7 @@ class Model(nn.Module):
         self.conv_trans = SeasonalPrediction(embedding_size=configs.d_model, n_heads=configs.n_heads,
                                              dropout=configs.dropout,
                                              d_layers=configs.d_layers, decomp_kernel=decomp_kernel,
-                                             c_out=configs.c_out, conv_kernel=conv_kernel,
+                                             c_out=c_out, conv_kernel=conv_kernel,
                                              isometric_kernel=isometric_kernel)
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':
             # refer to DLinear
@@ -153,7 +157,7 @@ class Model(nn.Module):
         if self.task_name == 'classification':
             self.act = F.gelu
             self.dropout = nn.Dropout(configs.dropout)
-            self.projection = nn.Linear(configs.c_out * configs.seq_len, configs.num_class)
+            self.projection = nn.Linear(c_out * configs.seq_len, configs.num_class)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         # Multi-scale Hybrid Decomposition
@@ -169,6 +173,7 @@ class Model(nn.Module):
         return dec_out
 
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
+        x_enc = observed(x_enc, mask)
         # Multi-scale Hybrid Decomposition
         seasonal_init_enc, trend = self.decomp_multi(x_enc)
 

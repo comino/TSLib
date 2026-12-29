@@ -6,6 +6,7 @@ from tslib.layers.Crossformer_EncDec import scale_block, Encoder, Decoder, Decod
 from tslib.layers.Embed import PatchEmbedding
 from tslib.layers.SelfAttention_Family import AttentionLayer, FullAttention, TwoStageAttentionLayer
 from tslib.models.PatchTST import FlattenHead
+from tslib.layers.StandardNorm import observed
 
 
 from math import ceil
@@ -92,6 +93,7 @@ class Model(nn.Module):
         return dec_out
 
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
+        x_enc = observed(x_enc, mask)
         # embedding
         x_enc, n_vars = self.enc_value_embedding(x_enc.permute(0, 2, 1))
         x_enc = rearrange(x_enc, '(b d) seg_num d_model -> b d seg_num d_model', d=n_vars)

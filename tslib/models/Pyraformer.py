@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 from tslib.layers.Pyraformer_EncDec import Encoder
+from tslib.layers.StandardNorm import observed
 
 
 class Model(nn.Module):
@@ -56,6 +57,7 @@ class Model(nn.Module):
         return dec_out
 
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
+        x_enc = observed(x_enc, mask)
         enc_out = self.encoder(x_enc, x_mark_enc)
         dec_out = self.projection(enc_out)
         return dec_out
