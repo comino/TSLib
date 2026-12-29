@@ -282,6 +282,18 @@ def test_top_p_0_takes_the_filter_of_the_highest_confidence(best, partners):
     assert set(mask[0, 0, 6].nonzero().flatten().tolist()) == partners | {6}
 
 
+def test_the_routing_losses_of_the_blocks_are_averaged():  # authors: moe_loss /= n_blocks, then 0.05 of it joins the loss
+    from tslib.utils.auxiliary import with_auxiliary
+    model, losses = timefilter().train(), torch.tensor([2., 4.], requires_grad=True)
+    for block, loss in zip(model.backbone.blocks, losses, strict=True):
+        block.register_forward_hook(lambda _, inputs, output, loss=loss: (output[0], loss))
+    forecast(model, torch.randn(4, 16, 3))
+    total = with_auxiliary(model, torch.tensor(1.))
+    total.backward()
+    torch.testing.assert_close(total.detach(), torch.tensor(1.15))
+    torch.testing.assert_close(losses.grad, torch.tensor([0.025, 0.025]))
+
+
 def test_an_evaluation_drops_a_routing_loss_nobody_used():
     from tslib.utils.auxiliary import with_auxiliary
     model, x, loss = timefilter(), torch.randn(4, 16, 3), torch.tensor(1.)
