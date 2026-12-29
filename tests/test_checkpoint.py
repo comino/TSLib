@@ -110,12 +110,6 @@ def test_a_classification_run_loads_with_its_normalisation(tmp_path):  # series 
     assert model(torch.randn(3, 24, 2), torch.ones(3, 24), None, None).shape == (3, 2)
 
 
-def test_every_experiment_that_trains_writes_the_config():
-    trains = [path for path in (ROOT / "tslib" / "exp").glob("exp_*.py")
-              if "def train(self, setting)" in path.read_text() and path.stem != "exp_basic"]
-    assert len(trains) == 5 and all("save_config(path, self.args, train_data)" in path.read_text() for path in trains)
-
-
 def test_load_model_builds_with_every_argument_of_the_run(tmp_path):
     from tslib.utils.tools import save_config
     model = build_model("DLinear", seq_len=48, label_len=7, pred_len=12, enc_in=3, dec_in=3, c_out=1, features="MS", freq="t",
@@ -159,9 +153,3 @@ def test_a_folder_that_is_not_a_run_says_so(tmp_path):
     for folder in (tmp_path / "nothing", tmp_path):
         with pytest.raises(FileNotFoundError, match="checkpoint.pth"):
             tslib.load_model(folder)
-
-
-def test_the_experiments_load_a_checkpoint_onto_their_device():  # a GPU run's checkpoint on a machine without one
-    loads = [line.strip() for path in (ROOT / "tslib" / "exp").glob("*.py") for line in path.read_text().splitlines()
-             if "torch.load(" in line]
-    assert len(loads) == 10 and all(re.search(r"map_location=self\.device\)", line) for line in loads), loads

@@ -90,6 +90,29 @@ def test_early_stopping_saves_the_first_finite_loss_after_nan(tmp_path):
     assert torch.load(tmp_path / 'checkpoint.pth')['weight'].item() == 2.0
 
 
+@pytest.mark.parametrize('losses', [[float('nan')] * 4, [float('inf')] * 4, [float('inf'), float('nan')] * 2])
+def test_early_stopping_stops_when_no_loss_is_finite(tmp_path, losses):  # --patience: epochs without a better loss
+    stopper = EarlyStopping(patience=3)
+    model = torch.nn.Linear(1, 1)
+    stopped = []
+    for epoch, loss in enumerate(losses):
+        torch.nn.init.constant_(model.weight, epoch)
+        stopper(loss, model, str(tmp_path))
+        stopped.append(stopper.early_stop)
+    assert stopped == [False, False, False, True]
+    assert torch.load(tmp_path / 'checkpoint.pth')['weight'].item() == 0.0, 'a loss that is no better was saved'
+
+
+def test_early_stopping_counts_anew_from_the_first_finite_loss(tmp_path):
+    stopper = EarlyStopping(patience=2)
+    model = torch.nn.Linear(1, 1)
+    for loss in (float('nan'), float('nan'), 0.5, 0.6):
+        stopper(loss, model, str(tmp_path))
+        assert not stopper.early_stop
+    stopper(0.7, model, str(tmp_path))
+    assert stopper.early_stop
+
+
 def test_discriminative_guided_warp_draws_prototypes_by_class(monkeypatch):
     # guided warping (Iwana & Uchida 2021): positives are the sample's classmates, negatives the other classes
     drawn, choice = [], np.random.choice

@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from tslib.data_provider.m4 import M4Meta
 from tslib.utils import m4_summary
@@ -15,7 +16,8 @@ def padded(rows):
     return out
 
 
-def test_evaluate_with_the_naive_forecast_as_model(tmp_path, monkeypatch):
+@pytest.mark.parametrize('with_ids', [True, False])  # without: files written before the ids were kept, as upstream writes them
+def test_evaluate_with_the_naive_forecast_as_model(tmp_path, monkeypatch, with_ids):
     rng = np.random.default_rng(0)
     groups = np.repeat(M4Meta.seasonal_patterns, 2)
     train = [rng.random(50 + i) + 1 for i in range(len(groups))]
@@ -30,9 +32,10 @@ def test_evaluate_with_the_naive_forecast_as_model(tmp_path, monkeypatch):
     naive = pd.DataFrame(padded(forecast))
     naive.insert(0, "id", range(len(groups)))
     naive.to_csv(tmp_path / "submission-Naive2.csv", index=False)
-    for g in M4Meta.seasonal_patterns:  # written as exp_short_term_forecasting does: first column as index
+    for g in M4Meta.seasonal_patterns:
         rows = pd.DataFrame([f for f, group in zip(forecast, groups) if group == g])
-        rows.set_index(0).to_csv(tmp_path / f"{g}_forecast.csv")
+        rows.insert(0, "id", [f"{g[0]}1", f"{g[0]}2"])
+        (rows if with_ids else rows.drop(columns="id")).to_csv(tmp_path / f"{g}_forecast.csv", index=False)
 
     smape, owa, mape, _ = m4_summary.M4Summary(f"{tmp_path}/", str(tmp_path)).evaluate()
     assert set(owa.values()) == {1.0}  # as good as Naive2
