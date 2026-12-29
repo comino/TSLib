@@ -25,7 +25,7 @@ python -u run.py \
   --enc_in 8 \
   --dec_in 8 \
   --c_out 8 \
-  --des 'Exp' \
+  --des Exp_${aug} \
   --itr 1 \
   --augmentation_ratio 1 \
   --${aug}

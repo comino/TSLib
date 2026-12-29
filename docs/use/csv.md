@@ -22,7 +22,7 @@ python -m tslib.cli --task_name long_term_forecast --is_training 1 --model_id my
 
 - `--features`: `M` forecasts all series from all series, `S` one series from itself, `MS` one series from all.
 - `--enc_in`, `--dec_in`, `--c_out`: the number of series the model sees: all of the file with `M` (here 3), 1 with `S`.
-- `--freq`: the step of your data: `h` hourly, `t` minutely, `d` daily, `w` weekly, `m` monthly.
+- `--freq`: the step of your data: `h` hourly, `t` minutely, `d` daily, `w` weekly, `m` monthly, `A` or `YE` yearly. Yearly dates carry no calendar feature: the models get one column of zeros for it, which iTransformer and others that treat a feature as a series read as an extra series of zeros.
 - `--target`: must name one of your columns. With `S` and `MS` it is the series that is forecast. The command moves this column to the end: in `pred.npy` and `true.npy` it is the last series.
 
 The command uses the first 70 % of the rows for training, the next 10 % to pick the best epoch and the last 20 % as the test. It scales every series with the mean and standard deviation of the first 70 %, and prints the test error (`mse`, `mae`) on scaled data.

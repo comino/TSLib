@@ -97,7 +97,7 @@ class TemporalEmbedding(nn.Module):
 def time_feature_dim(freq):
     """Number of time features for a --freq; "15min", "3h" or "H" count as "t" and "h"."""
     freq_map = {'h': 4, 't': 5, 's': 6,
-                'm': 1, 'a': 1, 'y': 1, 'w': 2, 'd': 3, 'b': 3}
+                'm': 1, 'a': 1, 'w': 2, 'd': 3, 'b': 3}
     return freq_map[base_freq(freq)]
 
 

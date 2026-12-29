@@ -11,7 +11,7 @@ The experiments keep upstream's protocol, so numbers stay comparable with upstre
 
 Bugs this fork knows of and does not fix, because the authors' code has them too and the published numbers were measured with them: [CHANGELOG.md](../reference/changelog.md), "Known deviations".
 
-One choice of upstream's this fork changed: **imputation** scores the rows of its own split only. Upstream's loaders put the `--seq_len` rows before a split into its first windows, as a forecast needs them for its history; imputation masked and scored them too, so its validation and test errors counted values of the earlier splits, the training split among them. Every model's imputation numbers differ from upstream's for that reason. A split shorter than a window is refused.
+One choice of upstream's this fork changed: **imputation** scores the rows of its own split only. Upstream's loaders put the `--seq_len` rows before a split into its first windows, as a forecast needs them for its history; imputation masked and scored them too, so its validation and test errors counted values of the earlier splits, the training split among them. Every model's imputation numbers differ from upstream's for that reason. The windows of validation and test cover their whole split, whatever `--pred_len` is; upstream leaves out the last `--pred_len` rows, which imputation does not use. The training windows are upstream's and still leave them out. A split shorter than a window is refused.
 
 ## Two notes of the original authors
 

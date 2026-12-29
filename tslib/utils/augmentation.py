@@ -1,8 +1,17 @@
+from argparse import Namespace
+
 import numpy as np
 
+VALUE_FLAGS = ('jitter', 'scaling', 'rotation', 'magwarp')  # change values where they stand
 CLASS_FLAGS = ('spawner', 'wdba', 'discdtw', 'discsdtw')  # average the members of a class or compare two classes
 GUIDED_FLAGS = ('dtwwarp', 'shapedtwwarp', *CLASS_FLAGS)  # pair a sample with others
 TIME_FLAGS = ('permutation', 'randompermutation', 'timewarp', 'windowslice', 'windowwarp', *GUIDED_FLAGS)  # move values in time
+
+
+def only(args, flags):
+    """The augmentation arguments with the switches in flags alone."""
+    switches = {flag: getattr(args, flag) and flag in flags for flag in VALUE_FLAGS + TIME_FLAGS}
+    return Namespace(augmentation_ratio=args.augmentation_ratio, extra_tag=args.extra_tag, **switches)
 
 
 def item_rng(args, epoch, index):
@@ -34,7 +43,7 @@ def permutation(x, max_segments=5, seg_mode="equal", rng=np.random):
     
     ret = np.zeros_like(x)
     for i, pat in enumerate(x):
-        if num_segs[i] > 1:
+        if num_segs[i] > 1 and (seg_mode != "random" or num_segs[i] < x.shape[1]):  # n segments need n-1 of the L-2 split points
             if seg_mode == "random":
                 split_points = rng.choice(x.shape[1]-2, num_segs[i]-1, replace=False)
                 split_points.sort()
@@ -54,6 +63,8 @@ def permutation(x, max_segments=5, seg_mode="equal", rng=np.random):
 
 def magnitude_warp(x, sigma=0.2, knot=4, rng=np.random):
     from scipy.interpolate import CubicSpline
+    if x.shape[1] < 2:  # no curve through one step
+        return x
     orig_steps = np.arange(x.shape[1])
     
     random_warps = rng.normal(loc=1.0, scale=sigma, size=(x.shape[0], knot+2, x.shape[2]))
@@ -67,6 +78,8 @@ def magnitude_warp(x, sigma=0.2, knot=4, rng=np.random):
 
 def time_warp(x, sigma=0.2, knot=4, rng=np.random):
     from scipy.interpolate import CubicSpline
+    if x.shape[1] < 2:
+        return x
     orig_steps = np.arange(x.shape[1])
     
     random_warps = rng.normal(loc=1.0, scale=sigma, size=(x.shape[0], knot+2, x.shape[2]))
@@ -96,8 +109,10 @@ def window_slice(x, reduce_ratio=0.9, rng=np.random):
 
 def window_warp(x, window_ratio=0.1, scales=[0.5, 2.], rng=np.random):
     # https://halshs.archives-ouvertes.fr/halshs-01357973/document
-    warp_scales = rng.choice(scales, x.shape[0])
     warp_size = np.ceil(window_ratio*x.shape[1]).astype(int)
+    if x.shape[1] < warp_size + 3:  # the window needs a step before it and one after it
+        return x
+    warp_scales = rng.choice(scales, x.shape[0])
     window_steps = np.arange(warp_size)
         
     window_starts = rng.randint(low=1, high=x.shape[1]-warp_size-1, size=(x.shape[0])).astype(int)
@@ -121,6 +136,8 @@ def spawner(x, labels, sigma=0.05, verbose=0, first=None, rng=np.random):
     # use verbose=1 to print out figures
     
     import tslib.utils.dtw as dtw
+    if x.shape[1] < 3:  # no step to split the path at
+        return x[:first]
     random_points = rng.randint(low=1, high=x.shape[1]-1, size=x.shape[0])
     window = np.ceil(x.shape[1] / 10.).astype(int)
     orig_steps = np.arange(x.shape[1])
@@ -203,8 +220,8 @@ def wdba(x, labels, batch_size=6, slope_constraint="symmetric", use_window=True,
                     dtw_value = dtw_matrix[medoid_id, nid]
                     warped = random_prototypes[nid, path[1]]
                     weight = np.exp(np.log(0.5)*dtw_value/dtw_matrix[medoid_id, nearest_order[1]])
-                    average_pattern[path[0]] += weight * warped
-                    weighted_sums[path[0]] += weight 
+                    np.add.at(average_pattern, path[0], weight * warped)  # a step can be aligned more than once
+                    np.add.at(weighted_sums, path[0], weight)
             
             ret[i,:] = average_pattern / weighted_sums[:,np.newaxis]
         else:

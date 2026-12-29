@@ -60,7 +60,7 @@ python -u run.py \
   --d_model 128 \
   --d_ff 256 \
   --top_k 3 \
-  --des 'Exp' \
+  --des Exp_${aug} \
   --itr 1 \
   --learning_rate 0.001 \
   --train_epochs 100 \
@@ -73,7 +73,8 @@ python -u run.py \
 Here, parameter `augmentation_ratio` represents how many
 times do we want to perform our augmentation method.
 Parameter `${aug}` represents a string of augmentation
-type label. 
+type label. It is part of `--des` as well, so that every
+augmentation keeps its own checkpoint and results.
 
 The example here only perform augmentation once, so we
 can set `augmentation_ratio` to `1`, followed by one

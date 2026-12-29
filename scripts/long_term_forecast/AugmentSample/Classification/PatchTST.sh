@@ -18,7 +18,7 @@ python -u run.py \
   --d_model 128 \
   --d_ff 256 \
   --top_k 3 \
-  --des 'Exp' \
+  --des Exp_${aug} \
   --itr 1 \
   --learning_rate 0.001 \
   --train_epochs 100 \

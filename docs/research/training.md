@@ -74,10 +74,12 @@ seeds once and trains three runs one after the other, so the second run of a cal
 All three see the same augmentation, which starts again from `--seed`.
 
 `--jitter`, `--scaling`, `--rotation` and `--magwarp` draw once for the whole training table of a forecast or an
-imputation. The switches that move values in time work on each input window alone, as every switch does on each sample in
-classification: a window never sees its own targets, and every epoch draws anew. `--dtwwarp` and `--shapedtwwarp` warp
+imputation, also next to other switches. The switches that move values in time work on each input window alone, as every
+switch does on each sample in classification: a window never sees its own targets, and every epoch draws anew. A window or
+sample too short for a transformation stays as it is. `--dtwwarp` and `--shapedtwwarp` warp
 a window towards a random earlier one, or a sample towards one of its class. `--spawner`, `--wdba`, `--discdtw` and
-`--discsdtw` need classes and are refused outside classification. Warps along a DTW
+`--discsdtw` need classes and are refused outside classification. The last two practically never slice, unlike the
+authors' code: that sets the length of a slice by the largest warp of a batch, and here a sample is augmented alone. Warps along a DTW
 path are slow on long series: for one sample of 1751 steps (EthanolConcentration), `--dtwwarp` takes 0.4 s and
 `--wdba` 15 s on one core, in every epoch.
 
