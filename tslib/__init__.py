@@ -97,9 +97,11 @@ def load_run(folder, device='cpu'):
     if not (folder / 'config.json').exists():
         raise FileNotFoundError(f'{folder} has no config.json: runs write it since load_model exists; '
                                 'for an older run use build_model with its arguments')
-    config = json.loads((folder / 'config.json').read_text())
+    text = (folder / 'config.json').read_text()
+    config = json.loads(text)
     with open(folder / 'checkpoint.pth', 'rb') as weights:
-        if config.get('checkpoint_sha256') not in (None, sha256(weights)):  # older runs did not record it
+        named = config.get('checkpoint_sha256')  # older runs did not record it: there the config must still be the same
+        if named != sha256(weights) if named else (folder / 'config.json').read_text() != text:
             raise ValueError(f'{folder}: checkpoint.pth is not the one that config.json was written with. A save was '
                              'interrupted, or another run or program wrote into the folder, so the arguments and the '
                              'scaling may be of another model. Train again, or use build_model with the arguments of the weights')

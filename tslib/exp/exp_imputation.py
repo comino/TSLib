@@ -114,19 +114,19 @@ class Exp_Imputation(Exp_Basic):
                 mask = torch.rand((B, T, N)).to(self.device)
                 mask[mask <= self.args.mask_rate] = 0  # masked
                 mask[mask > self.args.mask_rate] = 1  # remained
+                f_dim = -1 if self.args.features == 'MS' else 0
+                if not (mask[:, :, f_dim:] == 0).any():  # nothing to impute; before the model, which may keep a loss for the step
+                    continue
                 inp = batch_x.masked_fill(mask == 0, 0)
 
                 outputs = self.model(inp, batch_x_mark, None, None, mask)
 
-                f_dim = -1 if self.args.features == 'MS' else 0
                 outputs = outputs[:, :, f_dim:]
 
                 # add support for MS
                 batch_x = batch_x[:, :, f_dim:]
                 mask = mask[:, :, f_dim:]
 
-                if not (mask == 0).any():
-                    continue
                 loss = criterion(outputs[mask == 0], batch_x[mask == 0])
                 train_loss.append(loss.item())
 

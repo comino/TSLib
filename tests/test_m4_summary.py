@@ -107,5 +107,42 @@ def test_files_without_ids_are_read_in_the_order_of_the_data(m4):
     for group in M4Meta.seasonal_patterns:
         rewrite(f"{group}_forecast.csv", lambda rows: rows.iloc[::-1].drop(columns="id"))
     rewrite("submission-Naive2.csv", lambda rows: rows.set_index("id").loc[pd.read_csv(folder / "M4-info.csv").M4id]
-            .reset_index().rename(columns={"id": "series"}))
+            .reset_index(drop=True).reset_index())  # row numbers in the place of the ids
     assert scores(folder) == ({66.667}, {1.0}, {100.0})
+
+
+@pytest.mark.parametrize("header", ["series", "M4id", ""])
+@pytest.mark.parametrize("files", [["submission-Naive2.csv"], [f"{group}_forecast.csv" for group in M4Meta.seasonal_patterns]],
+                         ids=["Naive2", "forecasts"])
+def test_ids_are_known_by_what_they_are_not_by_their_header(m4, files, header):  # Y1, Y2, ... where the data has Y2, Y1, ...
+    folder, rewrite = m4
+    for name in files:
+        rewrite(name, lambda rows: rows.rename(columns={"id": header}))
+    assert scores(folder) == ({66.667}, {1.0}, {100.0})
+
+
+@pytest.mark.parametrize("name", ["submission-Naive2.csv", "Weekly_forecast.csv"])
+@pytest.mark.parametrize("header", ["series", "id"])
+def test_a_file_whose_ids_lack_a_series_is_refused_whatever_their_header(m4, name, header):
+    folder, rewrite = m4
+    rewrite(name, lambda rows: rows[rows.id != "W2"].rename(columns={"id": header}))
+    with pytest.raises(ValueError, match=f"{name}.*id"):
+        scores(folder)
+
+
+@pytest.mark.parametrize("name", ["submission-Naive2.csv", "Weekly_forecast.csv"])
+def test_a_file_with_the_ids_of_other_data_is_refused(m4, name):  # as many rows, but none of these series
+    folder, rewrite = m4
+    rewrite(name, lambda rows: rows.assign(id="other " + rows.id))
+    with pytest.raises(ValueError, match=f"{name}.*id"):
+        scores(folder)
+
+
+@pytest.mark.parametrize("name, unnamed", [("submission-Naive2.csv", lambda rows: rows.drop(columns="id").reset_index()),
+                                           ("Weekly_forecast.csv", lambda rows: rows.drop(columns="id"))])
+@pytest.mark.parametrize("change", [lambda rows: rows.iloc[:-1], lambda rows: pd.concat([rows, rows.iloc[-1:]])], ids=["fewer", "more"])
+def test_a_file_without_ids_needs_a_row_per_series(m4, name, unnamed, change):  # one row would be compared with every series
+    folder, rewrite = m4
+    rewrite(name, lambda rows: change(unnamed(rows)))
+    with pytest.raises(ValueError, match=f"{name}.*rows"):
+        scores(folder)
