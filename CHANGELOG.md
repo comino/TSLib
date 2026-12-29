@@ -53,9 +53,14 @@ Results change in:
 - **Augmentation in forecasting and imputation:** `--permutation`, `--randompermutation`, `--timewarp`, `--windowslice` and `--windowwarp` work on each input window alone and draw anew in every epoch. They moved values across the whole training table, which could put a window's targets into its input. `--jitter`, `--scaling`, `--rotation` and `--magwarp` still draw once per training table there, also next to the others.
 - **Guided augmentation:** `--dtwwarp` and `--shapedtwwarp` warp towards another training sample, and `--spawner`, `--wdba`, `--discdtw` and `--discsdtw` pair a sample with others; they had no partner and changed nothing, or only added noise or a slice. The last four need classes and are refused outside classification. `--wdba` adds up every step that DTW aligns more than once; it kept only the last one.
 - **Augmentation in classification** follows `--seed` again, whatever the number of loader processes, and no longer resets NumPy's generator, which changed FEDformer's later `--itr` runs.
+- **`Forecaster`:** the frequency an index carries always decides its step; without one it is read from the dates, and refused where they are too few to tell. A few business days are no longer read as calendar days, and `24h` across a clock change continues in hours, not days. A frequency that no name says in full, such as a calendar with holidays, is refused. `predict` refuses a frame whose own frequency would go on with other dates.
+- **`Forecaster.fit`** splits exactly at the share as written: 90 rows with `validation=0.3` train on 63, not 62. The default share is unchanged.
+- **`ECL_script/FiLM.sh`** forecasts all 321 series, as the authors' script does; it passed one series to a model built for 321.
 
 Saving and loading:
 
+- `load_model` returns the scaling in double precision (single on an Apple GPU); it was rounded, which mattered for series with a large mean and a small spread. `tslib.forecast` takes windows scaled with it. A direct call of the model needs `.float()` now: without it, it stops with an error about the type.
+- `Forecaster.save` keeps the type of a column label (dates, times, periods, intervals, tuples). It refuses, before it writes, a label that would not come back equal: NumPy dates, dateutil time zones, `datetime` with a named zone. Files saved before still load.
 - A run writes `config.json` together with `checkpoint.pth`, no longer before the training, and records the checkpoint's hash in it. A refused, interrupted or overlapping run could leave one model's weights beside another's scaling, and `load_model` then forecast in the wrong units. `load_model` and `Forecaster.load` now refuse a pair that does not belong together, also after `checkpoint.pth` was changed by hand. Folders from before load as they did.
 - `--is_training 0` reads checkpoints of several GPUs on one device and the reverse, in all five experiments.
 - Koopa saves its frequency mask in the checkpoint. An older checkpoint of Koopa or FEDformer without its frequencies still loads, and says that they cannot be recovered and forecasts may differ.
@@ -76,12 +81,15 @@ Runs that stopped, or models that gave NaN:
 
 Options, errors and scripts:
 
-- LMSAutoTSF does not read `--down_sampling_*` and Times2D does not read `--stride`: both are fixed as in the authors' code. The help and the models page say so, and the scripts no longer pass options that no model reads. No result changes.
+- LMSAutoTSF does not read `--down_sampling_*` and Times2D does not read `--stride`: both are fixed as in the authors' code. The help and the models page say so, and their scripts no longer pass them. No result changes.
 - Classification reads the data set in `--root_path` whatever `--model_id` is and however the file name is capitalised. A missing local file is an error that names it; the loaders took the remote data set without a word.
 - Refused with a message: a split shorter than a window, `--clip_grad nan`, a `--lr_min` that is not finite, `build_model` for classification without `num_class`, TemporalFusionTransformer without time features.
 - `padding_mask` works without a length, with length 0 and for series beyond 32767 steps. ProbSparse attention returns one row per query when `output_attention` is set. `build_model` answers a dotted unknown name with the list of models and no longer recommends imputation for PAttn.
 - DLinear takes `individual` as a constructor argument again, as upstream does. `Decomposition` and `WPMixerCore` lost their `device` argument; the arguments after it are keyword-only, so an old positional call fails instead of shifting.
 - The two augmentation scripts name the switch in `--des`: their runs overwrote each other's results.
+- The WPMixer scripts for electricity, traffic and weather run; they named datasets that do not exist. All WPMixer scripts and `ETSformer_M4.sh` read from `./dataset`. A test runs every script with a recording `python` and checks flags, models, tasks, datasets, folders and sizes.
+- The package requires PyTorch 2.3 and einops 0.5 or newer; CI runs the oldest versions. `requirements.txt` needs Python 3.11. The Docker image imports `tslib` from any folder. `benchmarks/speed.py` runs without matplotlib and trains TimeFilter with its routing loss.
+- Documentation: the page on saving is one recipe that repeats a run's forecast for M, MS and S; the walkthrough runs M4 and says which results it overwrites; the TimesNet tutorial matches the package, and a test runs its cells.
 - Documentation: the anomaly threshold is a percentile of the training and test errors together, as in the Anomaly Transformer's code; its paper takes a validation set.
 
 Bugs found by a hunt for failing tests (six hunters wrote tests against the help texts, the papers and the authors' code; three verifiers tried to refute each finding). Each fix has a test that fails without it. The fixes that change results are marked; for the others, initial weights, forecasts and gradients of the 33 forecasting models and the output of the forecasting loaders are bit-equal to before.

@@ -67,6 +67,8 @@ def forecast(model, x, x_mark=None, y_mark=None):
     pass them if the model was trained with them. Mode (train or eval) and gradients are the caller's.
     """
     args = model.args
+    if x.dtype == torch.float64 and any(weight.dtype != x.dtype for weight in model.parameters()):
+        x = x.float()  # a window scaled in double precision; the models normalise in single precision, half ones too
     if args.label_len > x.shape[1]:
         raise ValueError(f'label_len {args.label_len} is longer than the window of {x.shape[1]} steps')
     horizon = x.new_zeros(len(x), args.pred_len, x.shape[-1])
@@ -79,9 +81,10 @@ def load_model(folder, device='cpu'):
     """The trained model of a run.py run from its folder under ./checkpoints, in eval mode on `device`.
 
     model.args are the run's arguments. model.scaling holds the 'mean' and 'std' of each series the model reads, as
-    the run scaled its data: scale the input with it before a call and turn a forecast back. It is None for a run
-    that scaled nothing this way (M4). A model whose constructor reads the training data (Koopa) needs that data
-    in place again.
+    the run scaled its data, in double precision (single on an Apple GPU, which has no other): scale the input with it
+    before a call and turn a forecast back. forecast() takes such an input; for a call of the model itself turn it into
+    single precision with .float(). It is None for a run that scaled nothing this way (M4). A model whose constructor
+    reads the training data (Koopa) needs that data in place again.
     """
     return load_run(folder, device)[0]
 
@@ -104,7 +107,8 @@ def load_run(folder, device='cpu'):
         model = build_model(config['args']['model'], **{key: value for key, value in config['args'].items() if key in known})
         load_weights(model, weights)
     scaling = config['scaling']
-    model.scaling = scaling and {key: torch.tensor(value, dtype=torch.float32, device=device) for key, value in scaling.items()}
+    exact = torch.float32 if torch.device(device).type == 'mps' else torch.float64
+    model.scaling = scaling and {key: torch.tensor(value, dtype=exact, device=device) for key, value in scaling.items()}
     return model.to(device).eval(), config
 
 

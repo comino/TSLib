@@ -1,6 +1,9 @@
 """Forecaster: fit a model on a table of series and forecast the steps after its end, in the units of the data."""
 import copy
+import datetime as dt
 import json
+import re
+from fractions import Fraction
 from pathlib import Path
 from time import perf_counter
 
@@ -24,6 +27,16 @@ REFUSED = {'Koopa': 'its constructor reads a benchmark file',
            'TemporalFusionTransformer': 'it is wired to the series of the benchmark datasets'}
 LETTER = {6: 's', 5: 't', 4: 'h', 3: 'd', 2: 'w', 1: 'm'}  # the --freq whose embedding takes this many calendar features
 ENDS = {pd.offsets.MonthBegin: pd.offsets.MonthEnd, pd.offsets.QuarterBegin: pd.offsets.QuarterEnd}  # same calendar features
+LABELS = {  # column labels JSON has no type for: the parts that are written, and how they are read
+    'Timestamp': (lambda label: [label.isoformat(), zone_of(label)], lambda text, zone: pd.Timestamp(text).tz_convert(zone) if zone else pd.Timestamp(text)),
+    'Timedelta': (lambda label: [label.isoformat()], pd.Timedelta),
+    'Period': (lambda label: [label.start_time.isoformat(), label.freqstr], pd.Period),
+    'Interval': (lambda label: [packed(label.left), packed(label.right), label.closed],
+                 lambda left, right, closed: pd.Interval(unpacked(left), unpacked(right), closed)),
+    'datetime': (lambda label: [label.isoformat()], dt.datetime.fromisoformat),
+    'date': (lambda label: [label.isoformat()], dt.date.fromisoformat),
+    'time': (lambda label: [label.isoformat()], dt.time.fromisoformat),
+    'timedelta': (lambda label: [label.days, label.seconds, label.microseconds], dt.timedelta)}
 DROP = 'or drop it with reset_index(drop=True)'
 SLOW = 60  # seconds per epoch from which fit names the way to a faster model
 
@@ -60,13 +73,75 @@ def numbers(frame):
     return values
 
 
+def packed(label):
+    """A column label as JSON holds it: a tuple as a list, a type JSON lacks as {type: parts}."""
+    if isinstance(label, tuple):
+        return [packed(part) for part in label]
+    if isinstance(label, np.generic) and label.dtype.kind in 'biufU':
+        label = label.item()
+    if label is None or isinstance(label, (str, int, float)):
+        return label
+    kind = type(label).__name__
+    try:
+        entry = {kind: LABELS[kind][0](label)}
+        back = unpacked(entry)
+        if back == label and str(getattr(back, 'tzinfo', None)) == str(getattr(label, 'tzinfo', None)):
+            return entry
+    except (KeyError, ValueError):  # no such type; a time zone or a date that cannot be read back
+        pass
+    raise TypeError(f'the column label {label!r} of type {kind} cannot be saved: rename the column, for example to its str()')
+
+
+def unpacked(label):
+    if isinstance(label, list):
+        return tuple(map(unpacked, label))
+    if isinstance(label, dict):
+        (kind, parts), = label.items()
+        return LABELS[kind][1](*parts)
+    return label
+
+
+def name_of(index, own):
+    """The name of the frequency an index carries: the one pandas reads from the dates if it goes on alike for decades (h for
+    60min), else its own; a ValueError if neither does, for example for a calendar of holidays."""
+    room = pd.Timestamp.max - index[-1].tz_localize(None)  # pandas' dates end in 2262
+    steps = min(5000, room / 2 // (index[-1] - index[-2]))
+    for name in (pd.infer_freq(index), own.freqstr):
+        try:
+            if name and counts_on(index, name) and following(index, name, steps).equals(following(index, own, steps)):
+                return name
+        except ValueError:  # a name pandas writes but does not read
+            pass
+    raise ValueError(f'the dates count in steps of {own!r}, and no name of a frequency says all of that (holidays, for example): {DROP[3:]}')
+
+
+def other_reading(index, freq):
+    """A frequency that gives the same dates as the inferred one but continues differently, or None: business days up to
+    their first weekend, a weekday of the month (every third Friday) up to the first gap of five weeks."""
+    calendar = re.fullmatch(r'(\d*)(D|h|H|M|MS|ME|Q|QS|QE|A|AS|Y|YS|YE)(-\w+)?', freq)
+    if calendar:
+        count, name, anchor = calendar.groups('')
+        other = count + {'D': 'B', 'h': 'bh'}.get(name, 'B' + name) + anchor
+    elif freq.startswith('4W-') and index[0].day <= 28:
+        other = f'WOM-{(index[0].day + 6) // 7}{freq[3:]}'
+    else:
+        return None
+    return other if counts_on(index, other) else None
+
+
 def step_of(index):
     """How an index counts on: a pandas frequency for dates, a number for a count; a ValueError if it does not."""
     if isinstance(index, pd.DatetimeIndex):
         if not (index.is_monotonic_increasing and index.is_unique):
             raise ValueError('the dates must increase without repeats: sort_index(); a table with a row per date and '
                              'series needs a column per series first (pivot)')
+        if index.freq is not None and counts_on(index, index.freq):
+            return name_of(index, index.freq)
         freq = pd.infer_freq(index)
+        other = other_reading(index, freq) if freq else None
+        if other:
+            raise ValueError(f'{len(index)} dates are too few to tell steps of {freq} from steps of {other} (B: business days): '
+                             f"say which with asfreq('{other}') or asfreq('{freq}'), {DROP}")
         if freq is None:
             gaps = index[1:] - index[:-1]
             odd = index[1:][gaps != gaps.value_counts().idxmax()]
@@ -85,13 +160,13 @@ def step_of(index):
     return index[1] - index[0]
 
 
-def zone_of(index):
-    return str(index.tz) if isinstance(index, pd.DatetimeIndex) and index.tz is not None else None
+def zone_of(dates):
+    return str(dates.tz) if isinstance(dates, (pd.DatetimeIndex, pd.Timestamp)) and dates.tz is not None else None
 
 
 def counts_on(index, step):
-    """Whether an index counts on in the step of a fitted frame."""
-    if isinstance(step, str):
+    """Whether an index counts on in this step: the name of a frequency or a frequency of dates, a number of a count."""
+    if isinstance(step, (str, pd.DateOffset)):
         expected = pd.date_range(index[0], periods=len(index), freq=step) if isinstance(index, pd.DatetimeIndex) else []
         return len(expected) == len(index) and bool((index == expected).all())
     if isinstance(index, (pd.DatetimeIndex, pd.MultiIndex)) or not pd.api.types.is_numeric_dtype(index):
@@ -101,7 +176,7 @@ def counts_on(index, step):
 
 def following(index, step, steps):
     """The index of the steps after the end of this one."""
-    if isinstance(step, str):
+    if isinstance(step, (str, pd.DateOffset)):
         return pd.date_range(index[-1], periods=steps + 1, freq=step)[1:]
     return pd.Index(index[-1] + step * np.arange(1, steps + 1))
 
@@ -110,6 +185,8 @@ def calendar(index, step):
     """Calendar features [steps, features] of dates as the loaders build them; None for a count or a frequency without."""
     try:
         offset = pd.tseries.frequencies.to_offset(step) if isinstance(step, str) else None
+        if isinstance(offset, pd.offsets.Tick):
+            offset = pd.tseries.frequencies.to_offset(pd.Timedelta(offset))  # 24h: the features of days
         features = time_features_from_frequency_str(ENDS.get(type(offset), lambda: offset)().freqstr) if offset else []
     except RuntimeError:  # a frequency the library has no calendar features for, such as business hours
         features = []
@@ -158,7 +235,7 @@ class Forecaster:
         frame = table(frame)
         values = numbers(frame)
         rows, span = len(values), self.seq_len + self.pred_len
-        cut = int(rows * (1 - validation))
+        cut = int(rows * (1 - Fraction(str(validation))))  # exactly: 90 * (1 - 0.3) is a hair below 63
         if cut < span or rows - cut < self.pred_len:
             raise ValueError(f'{rows} rows are too few: training needs {span} (seq_len + pred_len) and gets {cut}, the '
                              f'held-back part needs {self.pred_len} and gets {rows - cut}; pass more rows or a smaller seq_len')
@@ -202,7 +279,9 @@ class Forecaster:
         if zone_of(frame.index) != self.zone:
             fitted = f'in the time zone {self.zone}' if self.zone else 'without a time zone'
             raise ValueError(f'the model was fitted on dates {fitted}: convert the dates of this frame to that')
-        index = following(frame.index, self.step, self.pred_len)
+        index, own = following(frame.index, self.step, self.pred_len), getattr(frame.index, 'freq', None)
+        if own is not None and counts_on(frame.index, own) and not following(frame.index, own, self.pred_len).equals(index):
+            raise ValueError(f'the model was fitted on an index in steps of {self.step}, this frame goes on in steps of {own.freqstr}')
         stamps = calendar(frame.index.append(index), self.step)
         self.model.eval()
         with torch.no_grad():
@@ -213,11 +292,12 @@ class Forecaster:
     def save(self, folder):
         """Write the fitted model to a folder. Forecaster.load reads it; so does tslib.load_model, as the folder of a run."""
         self._fitted()
+        columns = [packed(label) for label in self.columns]
         Path(folder).mkdir(parents=True, exist_ok=True)
         arguments = dict(pred_len=self.pred_len, seq_len=self.seq_len, train_epochs=self.train_epochs, patience=self.patience,
                          learning_rate=self.learning_rate, batch_size=self.batch_size, verbose=self.verbose, **self.settings)
         errors = [None if np.isnan(error) else error for error in self.validation_error]  # no NaN in a JSON file
-        kept = {'columns': self.columns, 'step': self.step, 'zone': self.zone, 'validation_error': errors, 'arguments': arguments}
+        kept = {'columns': columns, 'step': self.step, 'zone': self.zone, 'validation_error': errors, 'arguments': arguments}
         save_run(folder, self.model, self.model.args, scaling={key: value.tolist() for key, value in self.scaling.items()}, forecaster=kept)
 
     @classmethod
@@ -231,7 +311,7 @@ class Forecaster:
         kept = config['forecaster']
         self = cls(model.args.model, device=device, **kept['arguments'])
         self.model, self.step, self.zone = model, kept['step'], kept['zone']
-        self.columns = [tuple(name) if isinstance(name, list) else name for name in kept['columns']]
+        self.columns = [unpacked(label) for label in kept['columns']]
         self.validation_error = pd.Series(kept['validation_error'], index=self.columns, dtype=float)
         self.scaling = {key: np.array(value) for key, value in config['scaling'].items()}
         return self

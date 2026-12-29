@@ -1,6 +1,6 @@
 # Install
 
-You need Python 3.10 or newer.
+You need Python 3.10 or newer and PyTorch 2.3 or newer.
 
 ```bash
 pip install torch   # the build for your machine: https://pytorch.org

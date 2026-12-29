@@ -1,4 +1,5 @@
 """A run does not pay for what it does not need: loader processes for data in memory, figures that stay open."""
+import importlib.util
 import inspect
 import os
 import re
@@ -10,7 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tslib import default_args
+from tslib import default_args, list_models
 from tslib.data_provider import data_factory
 from tslib.data_provider.data_factory import data_dict, workers
 from tslib.data_provider.uea import collate_fn
@@ -62,7 +63,7 @@ def test_run_py_prints_the_count_it_uses(csv):
 
 BATCHES = """
 import hashlib, sys, torch
-from tslib import default_args
+from tslib import default_args, list_models
 from tslib.data_provider.data_factory import data_provider
 for workers in (0, 2):
     torch.manual_seed(0)
@@ -96,3 +97,81 @@ def test_the_speed_benchmark_runs():
     rows = {line.split("|")[1].strip(): line for line in done.stdout.splitlines() if line.startswith("| ")}
     numbers = [float(cell.replace(",", "")) for cell in rows["iTransformer"].split("|")[2:8]]  # two widths, three numbers each
     assert {"DLinear", "iTransformer", "0"} <= set(rows) and numbers[0] > numbers[3] > 0 and min(numbers) > 0
+    assert len(times := [float(cell) for cell in rows["0"].split("|")[2:-1]]) == 3 and min(times) >= 0  # with matplotlib the test is timed too
+
+
+def test_the_speed_benchmark_runs_without_matplotlib(tmp_path):  # the core installation; the test step of a run draws plots
+    block = "import runpy, sys; sys.modules['matplotlib'] = None; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"
+    done = subprocess.run([sys.executable, "-c", block, "benchmarks/speed.py", "--models", "DLinear", "--steps", "1", "--rows", "1000",
+                           "--workers", "0"], cwd=ROOT, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-2000:]
+    last = [cell.strip() for cell in done.stdout.splitlines()[-1].split("|")[1:-1]]
+    assert last[0] == "0" and min(map(float, last[1:3])) >= 0 and "matplotlib" in last[3]
+    assert "`plot`" in (ROOT / "docs" / "reference" / "speed.md").read_text().split("## Measure your machine")[1]
+
+
+@pytest.fixture
+def speed():
+    spec = importlib.util.spec_from_file_location("speed", ROOT / "benchmarks" / "speed.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("matplotlib", [True, False])
+def test_the_speed_benchmark_times_loader_training_and_test(speed, csv, monkeypatch, matplotlib):  # without matplotlib all but the test
+    done, find, provide = [], speed.find_spec, speed.data_provider
+
+    class Loader:
+        def __init__(self, loader):
+            self.loader = loader
+
+        def __iter__(self):
+            done.append("loader")
+            return iter(self.loader)
+
+    monkeypatch.setattr(speed, "find_spec", lambda name: find(name) if name != "matplotlib" or matplotlib else None)
+    monkeypatch.setattr(speed, "data_provider", lambda *given: (None, Loader(provide(*given)[1])))
+    for step in ("train", "test"):
+        monkeypatch.setattr(speed.Exp_Long_Term_Forecast, step, lambda self, setting, step=step: done.append(step))
+    monkeypatch.chdir(csv)
+    times = speed.run_times(0, 400)
+    assert done == ["loader", "train", "test"][:3 if matplotlib else 2] and len(times) == 3
+    assert all(float(time) >= 0 for time in times[:len(done)]) and (matplotlib or times[2] == "needs matplotlib")
+
+
+def test_the_speed_benchmark_measures_the_models_and_widths_of_its_page_by_default(speed, tmp_path, monkeypatch, capsys):
+    page = (ROOT / "docs" / "reference" / "speed.md").read_text()
+    rows = [[cell.strip() for cell in line.split("|")[1:-1]] for line in page.split("## Loading")[0].splitlines() if re.match(r"\| (?!Model)\w", line)]
+    calls = []
+    monkeypatch.setattr(speed, "step_times", lambda name, steps, **width: calls.append((name, width)) or ["1", "1", "1"])
+    monkeypatch.setattr(speed, "run_times", lambda workers, rows: calls.append((workers, rows)) or ["1", "1", "1"])
+    monkeypatch.setattr(sys, "argv", ["speed.py", "--threads", "1"])
+    monkeypatch.setattr(speed.torch, "set_num_threads", lambda count: None)
+    monkeypatch.chdir(tmp_path)  # it changes the folder
+    speed.main()
+    small = dict(d_model=64, d_ff=128)
+    assert '"small" is `d_model=64`, `d_ff=128`' in page
+    assert len(rows) == 30 and calls[:60] == [(row[0], width) for row in rows for width in ({}, small)]
+    assert calls[60:] == [(workers, 17420) for workers in (0, 2, 10)]
+    assert {row[0] for row in rows if not row[1]} == speed.TOO_LARGE  # left out at the default width, on the page as in the program
+    printed = capsys.readouterr().out
+    assert "Error" not in printed and printed.count("\n| ") == 30 + 3 + 2  # the rows and the two headings
+
+
+def test_a_model_that_is_too_large_at_the_default_width_is_not_built(speed, monkeypatch):
+    built = []
+    monkeypatch.setattr(speed, "build_model", lambda name, **given: built.append(name))
+    assert [speed.step_times(name, 1) for name in sorted(speed.TOO_LARGE)] == [["", "", ""]] * 2 and not built
+
+
+def test_the_speed_page_says_which_models_it_covers():
+    page = (ROOT / "docs" / "reference" / "speed.md").read_text()
+    measured = {name for name in re.findall(r"^\| (\w+) \|", page.split("## Loading")[0], flags=re.M) if name != "Model"}
+    source = (ROOT / "benchmarks" / "speed.py").read_text()
+    everything = set(list_models("long_term_forecast"))
+    assert len(measured) == 30 and measured < everything
+    left_out = next((line for line in page.splitlines() if line.startswith("- **Not measured")), "")
+    assert set(re.findall(r"\w+", left_out)) & everything == everything - measured
+    for text in (page, source):
+        assert not re.search("# every forecasting model[,:]", text)  # the default leaves out five
