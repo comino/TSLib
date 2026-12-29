@@ -24,14 +24,14 @@ def test_a_run_starts_no_loader_processes_unless_asked_or_its_samples_are_drawn_
     count = lambda **given: workers(default_args(**given))
     assert default_args().num_workers is None  # not given: the rule below decides
     assert count() == 0 and count(task_name="classification") == 0 and count(task_name="anomaly_detection", data="PSM") == 0
-    assert count(data="m4") == 10 and count(task_name="classification", augmentation_ratio=1) == 10  # upstream's: it decides the draws
+    assert count(data="m4") == 10 and count(task_name="classification", augmentation_ratio=1) == 10  # upstream's
     assert count(num_workers=3) == 3 and count(data="m4", num_workers=0) == 0  # asked
-    assert count(augmentation_ratio=1) == 0  # forecasting augments once, when it reads the file
+    assert count(augmentation_ratio=1) == 0
 
 
-def test_the_datasets_that_draw_per_sample_are_the_two_of_the_rule():  # as far as __getitem__ and collate_fn show it
-    draws = {name for name, dataset in data_dict.items() if re.search("rand|augment", inspect.getsource(dataset.__getitem__))}
-    assert draws == {"m4", "UEA"} and not re.search("rand|augment", inspect.getsource(collate_fn))
+def test_only_m4_draws_from_the_generator_of_the_loader_process():  # as far as __getitem__ and collate_fn show it
+    draws = {name for name, dataset in data_dict.items() if "np.random" in inspect.getsource(dataset.__getitem__)}
+    assert draws == {"m4"} and not re.search("rand|augment", inspect.getsource(collate_fn))
 
 
 def test_arguments_without_a_count_can_be_printed(capsys):

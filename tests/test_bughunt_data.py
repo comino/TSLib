@@ -118,8 +118,11 @@ def test_uea_jitter_differs_between_samples_and_epochs(tmp_path):
     # Jitter adds random noise to each sample (utils/augmentation.py jitter, arXiv 1706.00527), not one fixed offset.
     rows = [([[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]], 'a'), ([[6.0, 4.0, 5.0, 1.0, 3.0, 2.0]], 'b')]
     write_ts(tmp_path, 'Synthetic', 'TRAIN', rows)
-    data, _ = data_provider(uea_args(tmp_path, 'Synthetic', augmentation_ratio=1, jitter=True), 'TRAIN')
-    noise = [data[i][0].numpy() - data.feature_df.loc[i].values for i in (0, 1, 0)]
+    data, loader = data_provider(uea_args(tmp_path, 'Synthetic', augmentation_ratio=1, jitter=True, seq_len=6), 'TRAIN')
+    noise = []
+    for _ in range(2):
+        x, labels, _ = next(iter(loader))
+        noise += [x[labels.flatten() == i][0].numpy() - data.feature_df.loc[i].values for i in (0, 1)]
     assert np.abs(noise[0]).max() > 0
     assert not np.allclose(noise[0], noise[1]), 'two samples got the same noise'
     assert not np.allclose(noise[0], noise[2]), 'one sample got the same noise in two epochs'
