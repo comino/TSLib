@@ -137,7 +137,7 @@ def test_the_split_is_that_of_the_share_not_of_its_rounding(monkeypatch, rows, v
     frame = pd.DataFrame({"step": np.arange(float(rows))})  # 90 * (1 - 0.3) is 62.99999999999999 in floating point; 97: 67.9 is cut
     spies, seq_len = [], cut - 10 - windows + 1  # exactly enough rows for so many training windows
     monkeypatch.setattr("tslib.forecaster.build_model", lambda name, **given: spies.append(Spy(**given)) or spies[-1])
-    model = Forecaster("DLinear", seq_len=seq_len, pred_len=10, train_epochs=1, verbose=False).fit(frame, validation)
+    model = Forecaster("DLinear", seq_len=seq_len, pred_len=10, label_len=8, train_epochs=1, verbose=False).fit(frame, validation)
     starts = {mode: sorted(round(float(first * model.scaling["std"][0] + model.scaling["mean"][0]))
                            for training, x, _, _ in spies[0].calls if training is mode for first in x[:, 0, 0]) for mode in (True, False)}
     assert starts[True] == list(range(windows)) and starts[False] == list(range(cut - seq_len, rows - seq_len - 9))

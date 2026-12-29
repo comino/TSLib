@@ -63,7 +63,8 @@ def forecast(model, x, x_mark=None, y_mark=None):
     pass them if the model was trained with them. Mode (train or eval) and gradients are the caller's.
     """
     args = model.args
-    x = x.to(next((weight.dtype for weight in model.parameters()), x.dtype))  # windows scaled in double precision
+    if x.dtype == torch.float64 and any(weight.dtype != x.dtype for weight in model.parameters()):
+        x = x.float()  # a window scaled in double precision; the models normalise in single precision, half ones too
     if args.label_len > x.shape[1]:
         raise ValueError(f'label_len {args.label_len} is longer than the window of {x.shape[1]} steps')
     horizon = x.new_zeros(len(x), args.pred_len, x.shape[-1])

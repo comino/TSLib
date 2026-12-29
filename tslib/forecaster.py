@@ -3,6 +3,7 @@ import copy
 import datetime as dt
 import json
 import re
+from fractions import Fraction
 from pathlib import Path
 from time import perf_counter
 
@@ -75,14 +76,19 @@ def packed(label):
     """A column label as JSON holds it: a tuple as a list, a type JSON lacks as {type: parts}."""
     if isinstance(label, tuple):
         return [packed(part) for part in label]
-    if isinstance(label, np.generic):
-        return label.item()
+    if isinstance(label, np.generic) and label.dtype.kind in 'biufU':
+        label = label.item()
     if label is None or isinstance(label, (str, int, float)):
         return label
     kind = type(label).__name__
-    if kind not in LABELS:
-        raise TypeError(f'the column label {label!r} of type {kind} cannot be saved: rename the column, for example to its str()')
-    return {kind: LABELS[kind][0](label)}
+    try:
+        entry = {kind: LABELS[kind][0](label)}
+        back = unpacked(entry)
+        if back == label and str(getattr(back, 'tzinfo', None)) == str(getattr(label, 'tzinfo', None)):
+            return entry
+    except (KeyError, ValueError):  # no such type; a time zone or a date that cannot be read back
+        pass
+    raise TypeError(f'the column label {label!r} of type {kind} cannot be saved: rename the column, for example to its str()')
 
 
 def unpacked(label):
@@ -94,13 +100,18 @@ def unpacked(label):
     return label
 
 
-def carried(index):
-    """The frequency the index of dates carries itself, if a name says all of it (not so with holidays) and its dates follow it."""
-    try:
-        name = index.freq.freqstr if index.freq is not None else None
-        return name if name and pd.tseries.frequencies.to_offset(name) == index.freq and counts_on(index, name) else None
-    except ValueError:  # a name pandas writes but does not read
-        return None
+def name_of(index, own):
+    """The name of the frequency an index carries: the one pandas reads from the dates if it goes on alike for decades (h for
+    60min), else its own; a ValueError if neither does, for example for a calendar of holidays."""
+    room = pd.Timestamp.max - index[-1].tz_localize(None)  # pandas' dates end in 2262
+    steps = min(5000, room / 2 // (index[-1] - index[-2]))
+    for name in (pd.infer_freq(index), own.freqstr):
+        try:
+            if name and counts_on(index, name) and following(index, name, steps).equals(following(index, own, steps)):
+                return name
+        except ValueError:  # a name pandas writes but does not read
+            pass
+    raise ValueError(f'the dates count in steps of {own!r}, and no name of a frequency says all of that (holidays, for example): {DROP[3:]}')
 
 
 def other_reading(index, freq):
@@ -117,20 +128,16 @@ def other_reading(index, freq):
     return other if counts_on(index, other) else None
 
 
-def on_business_days(freq):
-    return isinstance(freq, str) and re.match(r'\d*[BbC]', freq) is not None
-
-
 def step_of(index):
     """How an index counts on: a pandas frequency for dates, a number for a count; a ValueError if it does not."""
     if isinstance(index, pd.DatetimeIndex):
         if not (index.is_monotonic_increasing and index.is_unique):
             raise ValueError('the dates must increase without repeats: sort_index(); a table with a row per date and '
                              'series needs a column per series first (pivot)')
-        freq, own = pd.infer_freq(index), carried(index)
+        if index.freq is not None and counts_on(index, index.freq):
+            return name_of(index, index.freq)
+        freq = pd.infer_freq(index)
         other = other_reading(index, freq) if freq else None
-        if own and (other or not freq):
-            return own
         if other:
             raise ValueError(f'{len(index)} dates are too few to tell steps of {freq} from steps of {other} (B: business days): '
                              f"say which with asfreq('{other}') or asfreq('{freq}'), {DROP}")
@@ -157,8 +164,8 @@ def zone_of(dates):
 
 
 def counts_on(index, step):
-    """Whether an index counts on in the step of a fitted frame."""
-    if isinstance(step, str):
+    """Whether an index counts on in this step: the name of a frequency or a frequency of dates, a number of a count."""
+    if isinstance(step, (str, pd.DateOffset)):
         expected = pd.date_range(index[0], periods=len(index), freq=step) if isinstance(index, pd.DatetimeIndex) else []
         return len(expected) == len(index) and bool((index == expected).all())
     if isinstance(index, (pd.DatetimeIndex, pd.MultiIndex)) or not pd.api.types.is_numeric_dtype(index):
@@ -168,7 +175,7 @@ def counts_on(index, step):
 
 def following(index, step, steps):
     """The index of the steps after the end of this one."""
-    if isinstance(step, str):
+    if isinstance(step, (str, pd.DateOffset)):
         return pd.date_range(index[-1], periods=steps + 1, freq=step)[1:]
     return pd.Index(index[-1] + step * np.arange(1, steps + 1))
 
@@ -177,6 +184,8 @@ def calendar(index, step):
     """Calendar features [steps, features] of dates as the loaders build them; None for a count or a frequency without."""
     try:
         offset = pd.tseries.frequencies.to_offset(step) if isinstance(step, str) else None
+        if isinstance(offset, pd.offsets.Tick):
+            offset = pd.tseries.frequencies.to_offset(pd.Timedelta(offset))  # 24h: the features of days
         features = time_features_from_frequency_str(ENDS.get(type(offset), lambda: offset)().freqstr) if offset else []
     except RuntimeError:  # a frequency the library has no calendar features for, such as business hours
         features = []
@@ -225,7 +234,7 @@ class Forecaster:
         frame = table(frame)
         values = numbers(frame)
         rows, span = len(values), self.seq_len + self.pred_len
-        cut = int(round(rows * (1 - validation), 6))  # 90 * (1 - 0.3) is a hair below 63
+        cut = int(rows * (1 - Fraction(str(validation))))  # exactly: 90 * (1 - 0.3) is a hair below 63
         if cut < span or rows - cut < self.pred_len:
             raise ValueError(f'{rows} rows are too few: training needs {span} (seq_len + pred_len) and gets {cut}, the '
                              f'held-back part needs {self.pred_len} and gets {rows - cut}; pass more rows or a smaller seq_len')
@@ -266,13 +275,12 @@ class Forecaster:
         if not counts_on(frame.index, self.step):
             raise ValueError(f'the model was fitted on an index in steps of {self.step}; the newest {self.seq_len} rows of '
                              'this frame do not count on like that')
-        own = carried(frame.index) if isinstance(frame.index, pd.DatetimeIndex) else None
-        if own and on_business_days(own) != on_business_days(self.step):  # a week from Monday to Friday counts like both
-            raise ValueError(f'the model was fitted on an index in steps of {self.step}, this frame counts in steps of {own}')
         if zone_of(frame.index) != self.zone:
             fitted = f'in the time zone {self.zone}' if self.zone else 'without a time zone'
             raise ValueError(f'the model was fitted on dates {fitted}: convert the dates of this frame to that')
-        index = following(frame.index, self.step, self.pred_len)
+        index, own = following(frame.index, self.step, self.pred_len), getattr(frame.index, 'freq', None)
+        if own is not None and counts_on(frame.index, own) and not following(frame.index, own, self.pred_len).equals(index):
+            raise ValueError(f'the model was fitted on an index in steps of {self.step}, this frame goes on in steps of {own.freqstr}')
         stamps = calendar(frame.index.append(index), self.step)
         self.model.eval()
         with torch.no_grad():
