@@ -253,14 +253,14 @@ def test_timemixer_fills_missing_values_in_place(channel_independence):
 def test_timemixer_scales_values_and_time_features_alike(seq_len, scales, method, channel_independence):
     # A scale has half the steps of the one before, rounded down as its layers are sized; its step i begins at step i * 2 ** scale.
     model = timemixer(seq_len=seq_len, down_sampling_layers=3, down_sampling_method=method, channel_independence=channel_independence)
-    seen, stamps = [], torch.rand(2, seq_len + 24, 4)
+    seen, stamps = [], torch.rand(1, seq_len + 24, 4).expand(2, -1, -1)  # which window a series' features belong to is another matter
     model.enc_embedding.register_forward_pre_hook(lambda _, inputs: seen.append(inputs))
     out = forecast(model, torch.randn(2, seq_len, 3), stamps[:, :seq_len], stamps[:, seq_len - 48:])
     out.sum().backward()
     assert out.shape == (2, 24, 3) and out.isfinite().all()
     assert [values.shape[1] for values, _ in seen] == scales
     for scale, (_, marks) in enumerate(seen):
-        assert torch.equal(marks[:2], stamps[:, :seq_len][:, ::2 ** scale][:, :scales[scale]])
+        assert torch.equal(marks, stamps[:1, :seq_len:2 ** scale][:, :scales[scale]].expand_as(marks))
 
 
 def test_a_forecaster_fits_timemixer_on_dates_with_a_window_of_odd_scales():
@@ -323,6 +323,24 @@ def test_autocorrelation_aggregates_a_series_of_one_or_two_steps(steps, training
     torch.testing.assert_close(full, constant.permute(0, 2, 3, 1))
 
 
+@pytest.mark.parametrize("training", [True, False])
+@pytest.mark.parametrize("factor", [1, 3, 5])
+@pytest.mark.parametrize("pred_len", range(1, 9))
+def test_autoformer_forecasts_short_horizons_without_start_steps(pred_len, factor, training):
+    # c * log L exceeds L where L is small (4 lags of 3 steps for c = 4); a series has no more lags than steps.
+    from tslib.layers.AutoCorrelation import AutoCorrelation
+    torch.manual_seed(0)
+    model = build_model("Autoformer", **{**SMALL, "label_len": 0, "pred_len": pred_len, "factor": factor}).train(training)
+    out = forecast(model, torch.randn(2, 96, 3))
+    out.pow(2).sum().backward()
+    assert out.shape == (2, pred_len, 3) and out.isfinite().all()
+    constant = torch.full((2, pred_len, 2, 3), 7.)
+    layer = AutoCorrelation(factor=factor, attention_dropout=0.).train(training)
+    torch.testing.assert_close(layer(constant, constant, constant, None)[0], constant)
+    full = layer.time_delay_agg_full(constant.permute(0, 2, 3, 1), torch.randn(2, 2, 3, pred_len))
+    torch.testing.assert_close(full, constant.permute(0, 2, 3, 1))
+
+
 # ---- label_len 0 ----
 
 @pytest.mark.parametrize("name", ["Autoformer", "FEDformer", "Nonstationary_Transformer"])
@@ -343,6 +361,73 @@ def test_a_decoder_without_start_steps_reads_the_encoder(name, seq_len, pred_len
     with torch.no_grad():
         out = forecast(model.eval(), x, *given)
     assert (out[0] - out[1]).abs().max() > 1e-6
+
+
+@pytest.mark.parametrize("pred_len", [1, 2])
+def test_the_wavelet_fedformer_reads_the_encoder_for_the_shortest_horizons(pred_len):
+    from tslib.models.FEDformer import Model
+    torch.manual_seed(0)
+    args = default_args(model="FEDformer", **{**SMALL, "label_len": 0, "pred_len": pred_len, "dropout": 0.})
+    x = torch.randn(2, 96, 3)
+    x = (x - x.mean(1, keepdim=True)) / x.std(1, keepdim=True, unbiased=False)  # the decoder sees equal windows
+    with torch.no_grad():
+        out = Model(args, version="Wavelets").eval()(x, None, torch.zeros(2, pred_len, 3), None)
+    assert out.shape == (2, pred_len, 3) and out.isfinite().all()
+    assert (out[0] - out[1]).abs().max() > 1e-6
+
+
+@pytest.mark.parametrize("steps", [1, 2, 3, 4])
+def test_wavelet_cross_attention_trains_on_keys_of_the_shortest_series(steps):
+    from tslib.layers.MultiWaveletCorrelation import MultiWaveletCross
+    torch.manual_seed(0)
+    layer = MultiWaveletCross(16, 16, steps, 96, modes=32, c=4, ich=16)
+    queries, keys = torch.randn(2, steps, 2, 8), torch.randn(2, 96, 2, 8, requires_grad=True)
+    out = layer(queries, keys, keys)[0]
+    out.pow(2).sum().backward()
+    assert out.shape == (2, steps, 16) and out.isfinite().all()
+    assert keys.grad is not None and keys.grad.isfinite().all() and keys.grad[:, :steps].any()
+
+
+def older_fedformer(**settings):
+    """A model as before: its decoder's frequencies are drawn from half the window and the horizon, whatever label_len."""
+    np.random.seed(0)
+    return build_model("FEDformer", **{**SMALL, "seq_len": 192, "label_len": 12, "pred_len": 64, **settings})
+
+
+@pytest.mark.parametrize("lost", ["self_attention.inner_correlation.modes", "cross_attention.inner_correlation.modes_q"])
+def test_fedformer_refuses_a_checkpoint_whose_frequencies_its_decoder_lacks(lost, tmp_path):
+    # Without start steps the decoder has 64 steps, so frequencies 0 to 32; the checkpoint's go up to 79. Skipped, they would
+    # leave a forecast that ignores part or all of what was trained.
+    model = older_fedformer(label_len=0)
+    state = older_fedformer().state_dict()
+    names = [name for name in state if name.startswith("decoder.") and name.endswith((".modes", ".modes_q"))]
+    assert len(names) == 2 and all(state[name].max() > 32 for name in names)
+    for name in names:
+        if lost not in name:
+            state[name] = torch.arange(32)
+    for strict in (True, False):  # --init loads without strict
+        with pytest.raises(RuntimeError, match="label_len 0.*train"):
+            model.load_state_dict(state, strict=strict)
+    torch.save(state, tmp_path / "checkpoint.pth")
+    save_config(tmp_path, model.args)
+    with pytest.raises(RuntimeError, match="label_len 0.*train"):
+        tslib.load_model(tmp_path)
+
+
+def test_fedformer_loads_a_checkpoint_whose_frequencies_fit():
+    state = older_fedformer().state_dict()
+    for name in state:
+        if name.startswith("decoder.") and name.endswith((".modes", ".modes_q")):
+            state[name] = torch.arange(1, 33)  # 32 is the highest of 64 steps
+    model = older_fedformer(label_len=0)
+    model.load_state_dict(state)
+    assert model.decoder.layers[0].self_attention.inner_correlation.index == list(range(1, 33))
+
+
+@pytest.mark.parametrize("settings", [dict(label_len=12), dict(label_len=0, pred_len=0, task_name="imputation")])
+def test_fedformer_elsewhere_loads_its_checkpoints(settings):
+    # With start steps the authors' decoder skips the frequencies it lacks; the other tasks never use it.
+    older_fedformer(**settings).load_state_dict(older_fedformer(**settings).state_dict())
 
 
 def test_fedformer_says_that_the_modes_of_an_older_checkpoint_are_lost(caplog):
@@ -450,3 +535,18 @@ def test_etsformer_level_takes_up_the_growth_of_the_last_step(gradients):
         added = smoothing(values, aux_values=growth) - smoothing(values)
         torch.testing.assert_close(added[:, -1], smoothing.weight.expand(3, 2, 1), atol=1e-5, rtol=0)
     torch.testing.assert_close(added[:, :-1], torch.zeros(3, 5, 2, 1), atol=1e-6, rtol=0)
+
+
+@pytest.mark.parametrize("gradients", [True, False])
+def test_etsformer_level_layer_passes_the_growth_on(gradients):
+    from tslib.layers.ETSformer_EncDec import LevelLayer
+    torch.manual_seed(0)
+    layer, growth = LevelLayer(d_model=2, c_out=2, dropout=0.).eval(), torch.zeros(3, 6, 2)
+    growth[:, -1] = 1
+    for head in (layer.growth_pred, layer.season_pred):
+        nn.init.eye_(head.weight), nn.init.zeros_(head.bias)
+    level, season = torch.randn(2, 3, 6, 2)
+    with torch.set_grad_enabled(gradients):
+        added = layer(level, growth, season) - layer(level, growth * 0, season)
+        torch.testing.assert_close(added[:, -1], layer.es.weight.expand(3, 2, 1)[..., 0], atol=1e-5, rtol=0)
+    torch.testing.assert_close(added[:, :-1], torch.zeros(3, 5, 2), atol=1e-6, rtol=0)

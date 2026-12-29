@@ -319,6 +319,9 @@ class MultiWaveletCross(nn.Module):
         else:
             v = v[:, :N, :, :]
             k = k[:, :N, :, :]
+        if N < 3:  # it would split into single steps, which have no mode here: repeat the series to 4 steps
+            q, k, v = (x.repeat(1, 4 // N, 1, 1) for x in (q, k, v))
+        steps, N = N, q.shape[1]
 
         ns = math.floor(np.log2(N))
         nl = pow(2, math.ceil(np.log2(N)))
@@ -367,7 +370,7 @@ class MultiWaveletCross(nn.Module):
             v = v + Us[i]
             v = torch.cat((v, Ud[i]), -1)
             v = self.evenOdd(v)
-        v = self.out(v[:, :N, :, :].contiguous().view(B, N, -1))
+        v = self.out(v[:, :steps, :, :].contiguous().view(B, steps, -1))
         return (v.contiguous(), None)
 
     def wavelet_transform(self, x):
