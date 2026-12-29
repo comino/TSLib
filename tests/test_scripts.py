@@ -15,6 +15,7 @@ from tslib.cli import build_parser
 from tslib.data_provider.data_factory import data_dict
 from tslib.data_provider.data_loader import Dataset_Custom
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
+from tslib.models import WPMixer
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 PARSER = build_parser()
@@ -103,6 +104,27 @@ def test_the_wpmixer_scripts_score_every_series_of_their_dataset(commands, tmp_p
         Exp_Long_Term_Forecast(args).test("run")
         scored = np.load("results/run/pred.npy")
         assert scored.shape == (1, args.pred_len, series) == np.load("results/run/true.npy").shape and np.isfinite(scored).all()
+
+
+# wavelet, level, expansion factors, stride for the horizons 96, 192, 336, 720. The authors' scripts (WPMixer repository,
+# scripts/Full_HyperSearch at 74104c9) and table 7 of the paper, which has level 3 for weather at 720
+TUNED = {
+    "ETTh1": [("db2", 2, 5, 8, 8), ("db3", 2, 5, 5, 8), ("db2", 1, 3, 3, 8), ("db2", 1, 5, 3, 8)],
+    "ETTh2": [("db2", 2, 5, 5, 8), ("db2", 3, 3, 8, 8), ("db2", 5, 5, 3, 8), ("db2", 5, 5, 5, 8)],
+    "ETTm1": [("db2", 1, 5, 3, 24), ("db3", 1, 3, 7, 24), ("db5", 1, 7, 7, 24), ("db5", 4, 3, 8, 24)],
+    "ETTm2": [("bior3.1", 1, 3, 8, 24), ("db2", 1, 3, 7, 24), ("db2", 1, 3, 5, 24), ("db2", 1, 3, 8, 24)],
+    "weather": [("db3", 2, 3, 7, 8), ("db3", 1, 3, 7, 8), ("db3", 2, 7, 7, 8), ("db2", 1, 7, 5, 8)],
+    "electricity": [("sym3", 2, 3, 5, 8), ("coif5", 3, 7, 5, 8), ("sym4", 1, 5, 7, 8), ("db2", 2, 7, 8, 8)],
+    "traffic": [("db3", 1, 3, 5, 8), ("db3", 1, 3, 5, 8), ("bior3.1", 1, 7, 7, 8), ("db3", 1, 7, 3, 8)]}
+
+
+def test_the_wpmixer_scripts_train_the_authors_tuned_models(commands):
+    built = {}
+    for args in (args for _, args in parsed(commands) if args.model == "WPMixer"):
+        core = WPMixer.Model(args).wpmixerCore
+        assert len(core.resolutionBranch) == core.level + 1
+        built[Path(args.data_path).stem, args.pred_len] = (core.wavelet_name, core.level, core.tfactor, core.dfactor, core.patch_stride)
+    assert built == {(name, horizon): run for name, runs in TUNED.items() for horizon, run in zip((96, 192, 336, 720), runs)}
 
 
 def test_scripts_that_call_other_scripts_find_them():
