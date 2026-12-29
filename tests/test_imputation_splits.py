@@ -81,6 +81,49 @@ def test_the_imputation_run_scores_every_row_of_the_test_split_and_no_other(tmp_
     assert sorted(set(rows.ravel())) == list(range(160, 200))
 
 
+@pytest.mark.parametrize('pred_len', [0, 96])
+def test_the_error_at_the_last_row_of_the_split_is_in_the_reported_metric(tmp_path, monkeypatch, pred_len):
+    # one masked value in the whole test split, its last row, 199. The table is a ramp, scaled by the mean and deviation of
+    # rows 0 to 139; the model leaves a masked value at 0, so the squared error is the scaled value's square
+    class Copy(torch.nn.Module):
+        def forward(self, x, *_):
+            return x
+
+    args = args_of(tmp_path, 'custom', 'imputation', pred_len=pred_len, batch_size=1)
+    windows = len(data_provider(args, 'test')[0])
+    monkeypatch.chdir(tmp_path)
+    exp = Exp_Imputation.__new__(Exp_Imputation)
+    exp.args, exp.device, exp.model = args, torch.device('cpu'), Copy()
+    drawn = []
+
+    def draw(shape, *_, **__):  # stands in for the random mask
+        drawn.append(torch.ones(shape))
+        drawn[-1][0, -1] = float(len(drawn) < windows)
+        return drawn[-1]
+
+    monkeypatch.setattr(torch, 'rand', draw)
+    exp.test('run')
+    scaled = (199 - 69.5) / np.arange(140).std()
+    assert len(drawn) == 25  # 40 rows, windows of 16
+    assert np.load('results/run/metrics.npy')[:2] == pytest.approx([scaled, scaled ** 2], rel=1e-5)
+
+
+@pytest.mark.parametrize('label_len', [16, 17, 48])
+@pytest.mark.parametrize('flag', ['train', 'val', 'test'])
+def test_imputation_stacks_its_batches_whatever_label_len_is(tmp_path, flag, label_len):
+    # 48 is the default; imputation reads no start tokens
+    data_set, loader = data_provider(args_of(tmp_path, 'custom', 'imputation', label_len=label_len, pred_len=4), flag)
+    try:
+        batches = list(loader)
+    except RuntimeError as error:
+        pytest.fail(f'--seq_len 16 --label_len {label_len}: {str(error)[:120]}')
+    first, end = SPLITS['custom'][flag]
+    windows = end - first - 16 + 1 - 4 * (flag == 'train')
+    assert sum(len(batch[0]) for batch in batches) == len(data_set) == windows
+    assert all(torch.equal(y[:, :16], x) for x, y, *_ in batches)  # the start tokens are the last rows of the input: here all 16
+    assert np.array_equal(rows_of(data_set), np.arange(first, first + windows)[:, None] + np.arange(16))
+
+
 @pytest.mark.parametrize('task_name, pred_len, rows, flag, held, needed', [
     ('imputation', 0, 150, 'val', 15, 16), ('imputation', 96, 75, 'test', 15, 16), ('imputation', 60, 100, 'train', 70, 76),
     ('long_term_forecast', 16, 150, 'val', 31, 32)])

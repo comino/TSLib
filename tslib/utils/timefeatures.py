@@ -23,9 +23,9 @@ from pandas.tseries.frequencies import to_offset
 
 
 def base_freq(freq):
-    """'15min', '3h' or 'H' as 't', 'h' and 'h'; every yearly name of pandas, such as 'YE-DEC' or 'YS', as 'a'."""
-    base = re.sub(r'^\d+', '', freq).lower().replace('min', 't')
-    return 'a' if re.fullmatch(r'b?[ay][es]?(-[a-z]{3})?', base) else base
+    """'15min', '3h' or 'H' as 't', 'h' and 'h'; a yearly name of pandas, such as 'YE-DEC' or 'YS', as 'a'. Takes an offset too."""
+    base = re.sub(r'^\d+', '', getattr(freq, 'freqstr', freq)).lower().replace('min', 't')
+    return 'a' if re.fullmatch(r'b?(a|as|y|ye|ys)(-(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))?', base) else base
 
 
 class TimeFeature:

@@ -1,6 +1,7 @@
 from tslib.data_provider.data_loader import Dataset_ETT_hour, Dataset_ETT_minute, Dataset_Custom, Dataset_M4, PSMSegLoader, \
     MSLSegLoader, SMAPSegLoader, SMDSegLoader, SWATSegLoader, UEAloader
 from tslib.data_provider.uea import collate_fn
+from tslib.utils.augmentation import CLASS_FLAGS
 from functools import partial
 from torch.utils.data import DataLoader
 
@@ -37,7 +38,17 @@ def workers(args):
     return 10 if args.data == 'm4' or (args.task_name == 'classification' and args.augmentation_ratio > 0) else 0
 
 
+def refuse_class_flags(args):
+    """The augmentations that average or compare classes have none outside classification."""
+    for flag in CLASS_FLAGS:
+        if args.task_name != 'classification' and args.augmentation_ratio > 0 and getattr(args, flag):
+            raise ValueError(f'--{flag} needs the classes of --task_name classification; the warps that work without, '
+                             'in forecasting and imputation on a table, are --dtwwarp and --shapedtwwarp')
+
+
 def data_provider(args, flag, normalizer=None, class_names=None):
+    if str(flag).lower() == 'train':
+        refuse_class_flags(args)
     Data = data_dict[args.data]
     timeenc = 0 if args.embed != 'timeF' else 1
 

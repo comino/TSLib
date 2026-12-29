@@ -2,6 +2,7 @@
 
 The Hugging Face hub is stubbed: it places files as hf_hub_download does (local_dir/filename) and records the requests.
 """
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,6 +16,7 @@ from tslib.data_provider import data_loader, m4
 from tslib.data_provider.data_factory import data_provider
 from tslib.data_provider.m4 import M4Meta
 from tslib.data_provider.uea import collate_fn, padding_mask
+from tslib.exp.exp_classification import Exp_Classification
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
 from tslib.layers.Embed import TimeFeatureEmbedding, time_feature_dim
 from tslib.models import TiDE
@@ -106,6 +108,42 @@ def test_a_missing_split_is_named_and_not_taken_from_the_hub(tmp_path, hub, mode
         write_ts(hub.folder / name, name, 'TEST', [[9, 9, 9]] * 5)
     with pytest.raises(FileNotFoundError, match='Heartbeat_TEST.ts'):
         uea(tmp_path, 'TEST', model_id)
+    assert hub.asked == []
+
+
+@pytest.mark.parametrize('other', [True, False])
+def test_both_splits_of_a_run_come_from_one_data_set(tmp_path, hub, other):
+    # the accuracy of a run is that of its own test split: another set in the folder above is none
+    write_ts(tmp_path / 'sets', 'Heartbeat', 'TRAIN', [[1, 2, 3], [2, 3, 5]])
+    if other:
+        write_ts(tmp_path, 'Other', 'TRAIN', [[7, 8, 9]] * 2), write_ts(tmp_path, 'Other', 'TEST', [[7, 8, 9]] * 4)
+    write_ts(hub.folder / 'sets/Heartbeat/sets', 'Heartbeat', 'TEST', [[9, 9, 9]] * 5)
+    exp = Exp_Classification.__new__(Exp_Classification)
+    exp.args = default_args(task_name='classification', data='UEA', model_id='sets/Heartbeat', root_path=str(tmp_path), num_workers=0)
+    assert len(exp._get_data('TRAIN')[0]) == 2
+    with pytest.raises(FileNotFoundError, match='sets/Heartbeat_TEST.ts'):
+        exp._get_data('TEST')
+    assert hub.asked == []
+    write_ts(tmp_path / 'sets', 'Heartbeat', 'TEST', [[4, 5, 6]] * 3)
+    assert len(exp._get_data('TEST')[0]) == 3
+
+
+@pytest.mark.parametrize('model_id', ['run7', 'Heartbeat', 'heartbeat', 'HEARTBEAT'])
+def test_a_data_set_is_one_however_its_two_files_are_capitalised(tmp_path, hub, model_id):
+    write_ts(tmp_path, 'Heartbeat', 'TRAIN', [[1, 2, 3], [2, 3, 5]]), write_ts(tmp_path, 'heartbeat', 'TEST', [[4, 5, 6]] * 3)
+    (tmp_path / 'heartbeat_TEST.ts').rename(tmp_path / 'heartbeat_test.ts')
+    assert [len(uea(tmp_path, flag, model_id)) for flag in ('TRAIN', 'TEST')] == [2, 3] and hub.asked == []
+
+
+@pytest.mark.parametrize('model_id', ['run7', 'Heartbeat'])
+@pytest.mark.parametrize('names', [['Heartbeat_TRAIN.ts', 'Heartbeat_train.ts'], ['Heartbeat_train.ts', 'Heartbeat_TRAIN.ts']])
+def test_two_files_for_one_split_are_refused_in_any_order(tmp_path, monkeypatch, hub, model_id, names):
+    # the listing is stubbed: a disk that ignores case cannot hold both files, and no disk promises an order
+    write_ts(tmp_path, 'Heartbeat', 'TRAIN', [[1, 2, 3], [2, 3, 5]])
+    listdir = os.listdir
+    monkeypatch.setattr(os, 'listdir', lambda path='.': names if Path(path) == tmp_path else listdir(path))
+    with pytest.raises(ValueError, match='Heartbeat_TRAIN.ts, Heartbeat_train.ts'):
+        uea(tmp_path, 'TRAIN', model_id)
     assert hub.asked == []
 
 
@@ -296,6 +334,24 @@ def test_every_yearly_name_has_the_one_empty_feature_the_embeddings_take(freq):
     assert TimeFeatureEmbedding(d_model=8, freq=freq)(torch.tensor(marks.T, dtype=torch.float32)).shape == (5, 8)
     configs = default_args(model='TiDE', seq_len=8, label_len=4, pred_len=4, d_model=8, d_ff=8, freq=freq)
     assert TiDE.Model(configs).feature_dim == 1
+
+
+@pytest.mark.parametrize('freq', ['h', '15min', 'D', 'B', 'W', 'ME', 'YE', 'YS'])
+def test_a_pandas_offset_is_a_frequency_as_its_name_is(freq):
+    dates = pd.date_range('2024-01-01', periods=8, freq=freq)
+    try:
+        marks = time_features(dates, freq=dates.freq)
+    except TypeError as error:
+        pytest.fail(f'time_features(dates, freq=dates.freq) stops: {error}')
+    assert np.array_equal(marks, time_features(dates, freq=dates.freqstr))
+
+
+@pytest.mark.parametrize('freq', ['YE-FOO', 'YS-ABC', 'A-XYZ', 'AE'])
+def test_an_invented_yearly_name_is_refused(freq):
+    with pytest.raises(ValueError, match='Invalid frequency'):  # pandas' own words
+        time_features(pd.date_range('2000-01-01', periods=5, freq='YS'), freq=freq)
+    with pytest.raises(KeyError):
+        time_feature_dim(freq)
 
 
 def test_the_monthly_feature_is_the_month_from_minus_to_plus_a_half():
