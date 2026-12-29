@@ -13,6 +13,7 @@ import torch
 import tslib
 from tslib import Forecaster, build_model, default_args, forecast, list_models, registry
 from tslib.forecaster import FRAME_DECIDES, RUNNER, estimate, following, step_of
+from tslib.forecaster import LABELS as LABELS_AS_WRITTEN
 from tslib.utils.timefeatures import time_features
 from tslib.utils.tools import save_config
 
@@ -321,6 +322,14 @@ def test_a_label_that_cannot_be_written_is_refused_before_anything_is(tmp_path, 
     assert not (tmp_path / "saved").exists()
 
 
+def test_a_label_that_would_come_back_as_another_is_refused(tmp_path, monkeypatch):
+    write, _ = LABELS_AS_WRITTEN["date"]
+    monkeypatch.setitem(LABELS_AS_WRITTEN, "date", (write, lambda text: dt.date(1970, 1, 1)))  # a reader with a bug
+    frame = signal(300)[0].set_axis(pd.Index([dt.date(2024, 1, 1), "load"], dtype=object), axis=1)
+    with pytest.raises(TypeError, match="column label.*rename"):
+        Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame).save(tmp_path / "saved")
+
+
 def test_a_forecaster_saved_before_labels_kept_their_type_still_loads(tmp_path):
     frame = signal(300)[0].set_axis(pd.MultiIndex.from_tuples([("north", 1), ("north", 2)]), axis=1)
     model = Forecaster("DLinear", pred_len=PRED, train_epochs=1, verbose=False).fit(frame)
@@ -454,9 +463,10 @@ def test_a_frequency_whose_name_says_too_little_continues_as_its_dates_do_or_is_
     assert small(past)[0].predict().index[0] == pd.Timestamp("2024-02-12")  # business days from here on
     months = pd.date_range("2024-01-01", periods=30, freq=pd.DateOffset(months=1))  # pandas writes its name but does not read it
     assert small(months)[0].predict().index[0] == pd.Timestamp("2026-07-01")
-    shift = pd.date_range("2024-01-01 08:00", periods=40, freq=pd.offsets.BusinessHour(start="08:00", end="16:00"))  # named "bh": 9 to 17
-    with pytest.raises(ValueError, match="reset_index"):
-        small(shift)
+    shift = pd.offsets.BusinessHour(start="08:00", end="16:00")  # named "bh": 9 to 17
+    for own in (shift, pd.DateOffset(months=1, days=1)):
+        with pytest.raises(ValueError, match="no name of a frequency.*reset_index"):
+            small(pd.date_range("2024-01-01 08:00", periods=40, freq=own))
     berlin = pd.date_range("2025-01-01", periods=200, freq="D", tz="UTC").tz_convert("Europe/Berlin")
     assert berlin.freq == "D"  # pandas keeps the name, but in summer these are no days of Berlin
     with pytest.raises(ValueError, match="tz_convert"):

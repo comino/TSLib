@@ -75,10 +75,10 @@ class Centred(torch.nn.Module):
         return ((x - mean).to(self.weight.dtype) * self.weight).to(x.dtype) + mean
 
 
-@pytest.mark.parametrize("given", [torch.float32, torch.float64])
-def test_a_window_is_not_rounded_to_half_precision(given):  # 65504 is the largest half-precision number
-    future = tslib.forecast(Centred(), torch.full((1, 8, 1), 70000, dtype=given))
-    assert future.dtype == torch.float32 and future.flatten().tolist() == [70000] * 4
+@pytest.mark.parametrize("given, seen", [(torch.float32, torch.float32), (torch.float64, torch.float32), (torch.bfloat16, torch.bfloat16)])
+def test_only_a_window_in_double_precision_is_rounded_and_only_to_single(given, seen):  # 65504 is the largest half-precision number
+    future = tslib.forecast(Centred(), torch.full((1, 8, 1), 70144, dtype=given))
+    assert future.dtype == seen and future.flatten().tolist() == [70144] * 4
 
 
 def test_the_scaling_goes_to_a_device_without_double_precision(tmp_path, monkeypatch):
