@@ -14,6 +14,7 @@ from torch.utils._python_dispatch import TorchDispatchMode
 import tslib
 from tslib import build_model, default_args, forecast
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
+from tslib.models import FEDformer
 from tslib.utils import recipe
 from tslib.utils.tools import save_config
 
@@ -428,6 +429,11 @@ def test_fedformer_loads_a_checkpoint_whose_frequencies_fit():
 def test_fedformer_elsewhere_loads_its_checkpoints(settings):
     # With start steps the authors' decoder skips the frequencies it lacks; the other tasks never use it.
     older_fedformer(**settings).load_state_dict(older_fedformer(**settings).state_dict())
+
+
+def test_a_fedformer_without_frequencies_loads_its_own_checkpoint():
+    models = [FEDformer.Model(default_args(**{**SMALL, "model": "FEDformer", "label_len": 0}), modes=0) for _ in range(2)]
+    models[1].load_state_dict(models[0].state_dict())
 
 
 def test_fedformer_says_that_the_modes_of_an_older_checkpoint_are_lost(caplog):

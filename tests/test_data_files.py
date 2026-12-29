@@ -135,6 +135,12 @@ def test_a_data_set_is_one_however_its_two_files_are_capitalised(tmp_path, hub, 
     assert [len(uea(tmp_path, flag, model_id)) for flag in ('TRAIN', 'TEST')] == [2, 3] and hub.asked == []
 
 
+def test_an_empty_root_path_is_the_working_directory(tmp_path, monkeypatch, hub):
+    write_ts(tmp_path, 'Heartbeat', 'TRAIN', [[1, 2, 3], [2, 3, 5]])
+    monkeypatch.chdir(tmp_path)
+    assert len(uea('', 'TRAIN', 'Heartbeat')) == 2 and hub.asked == []
+
+
 @pytest.mark.parametrize('model_id', ['run7', 'Heartbeat'])
 @pytest.mark.parametrize('names', [['Heartbeat_TRAIN.ts', 'Heartbeat_train.ts'], ['Heartbeat_train.ts', 'Heartbeat_TRAIN.ts']])
 def test_two_files_for_one_split_are_refused_in_any_order(tmp_path, monkeypatch, hub, model_id, names):

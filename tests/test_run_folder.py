@@ -488,6 +488,14 @@ def test_a_model_with_a_child_called_module_keeps_its_names(work, monkeypatch, b
     assert same(fresh.state_dict(), model.state_dict()) and same(started.state_dict(), model.state_dict())
 
 
+def test_the_checkpoint_of_an_averaged_model_gives_its_weights(work):  # its counter has no module. before the name
+    averaged = torch.optim.swa_utils.AveragedModel(nn.Linear(3, 3))
+    torch.save(averaged.state_dict(), 'checkpoint.pth')
+    model = nn.Linear(3, 3)
+    recipe.start(model, 'checkpoint.pth')
+    assert same(model.state_dict(), averaged.module.state_dict())
+
+
 def test_a_checkpoint_with_a_name_twice_but_for_the_prefix_loses_no_tensor(work, capsys):
     # nn.DataParallel prefixes every name: where one has none, module. belongs to the names
     mixed = {'weight': torch.full((3, 3), 1.0), 'module.weight': torch.full((3, 3), 2.0), 'module.bias': torch.full((3,), 3.0)}

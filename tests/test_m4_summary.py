@@ -102,6 +102,17 @@ def test_data_with_one_id_twice_is_refused(m4):
         scores(folder)
 
 
+def test_a_forecast_or_a_row_number_is_not_taken_for_a_number_that_is_an_id(m4):
+    folder, rewrite = m4
+    ids = pd.read_csv(folder / "M4-info.csv").M4id
+    numbers = {name: 11 - i for i, name in enumerate(ids)}  # the ids are 11, 10, ..., 0; twice the truth is 2 or 20
+    rewrite("M4-info.csv", lambda rows: rows.replace({"M4id": numbers}))
+    for group in M4Meta.seasonal_patterns:
+        rewrite(f"{group}_forecast.csv", lambda rows: rows.iloc[::-1].drop(columns="id"))
+    rewrite("submission-Naive2.csv", lambda rows: rows.set_index("id").loc[ids].reset_index(drop=True).reset_index())
+    assert scores(folder) == ({66.667}, {1.0}, {100.0})
+
+
 def test_files_without_ids_are_read_in_the_order_of_the_data(m4):
     folder, rewrite = m4
     for group in M4Meta.seasonal_patterns:
@@ -131,9 +142,10 @@ def test_a_file_whose_ids_lack_a_series_is_refused_whatever_their_header(m4, nam
 
 
 @pytest.mark.parametrize("name", ["submission-Naive2.csv", "Weekly_forecast.csv"])
-def test_a_file_with_the_ids_of_other_data_is_refused(m4, name):  # as many rows, but none of these series
+@pytest.mark.parametrize("header", ["series", "id"])
+def test_a_file_with_the_ids_of_other_data_is_refused(m4, name, header):  # as many rows, but none of these series
     folder, rewrite = m4
-    rewrite(name, lambda rows: rows.assign(id="other " + rows.id))
+    rewrite(name, lambda rows: rows.assign(id="other " + rows.id).rename(columns={"id": header}))
     with pytest.raises(ValueError, match=f"{name}.*id"):
         scores(folder)
 

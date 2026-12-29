@@ -136,6 +136,15 @@ def test_switches_that_need_classes_are_refused_on_m4_and_anomaly_detection(tmp_
     with pytest.raises(ValueError, match=f'--{flag} .*classification'):
         load(1)
     assert len(load(0)[0]) and len(load(1, 'test')[0])  # not asked to augment; the test split never is
+    args['is_training'] = 0  # a test alone reads the training data too: for M4's history, for the anomaly threshold
+    assert len(load(1)[0])
+
+
+def test_anomaly_detection_needs_no_augmentation_arguments(tmp_path):
+    write_anomaly(tmp_path, ANOMALY['PSM'], rows=30)
+    args = default_args(data='PSM', root_path=str(tmp_path), num_workers=0, task_name='anomaly_detection', seq_len=5)
+    del args.augmentation_ratio
+    assert len(data_provider(args, 'train')[0])
 
 
 def test_dtwwarp_follows_the_earlier_window(tmp_path):

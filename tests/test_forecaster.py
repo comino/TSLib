@@ -442,6 +442,12 @@ def small(index, seq_len=4, pred_len=1, name="DLinear", **settings):
     return Forecaster(name, seq_len=seq_len, pred_len=pred_len, train_epochs=1, verbose=False, **settings).fit(frame), frame
 
 
+@pytest.mark.parametrize("zone", [None, "UTC", "Europe/Berlin"])
+def test_an_offset_of_one_hour_is_the_hourly_frequency(zone):
+    index = pd.date_range("2024-01-01", periods=31, freq=pd.DateOffset(hours=1), tz=zone)
+    assert small(index[:30])[0].predict().index[0] == index[30]
+
+
 @pytest.mark.parametrize("freq, hour", [("D", 12), ("24h", 13)])  # the clocks go forward in the night to March 31
 def test_days_and_24_hours_part_at_a_clock_change_after_the_fit(tmp_path, freq, hour):
     index = pd.date_range("2024-03-22 12:00", periods=10, freq=freq, tz="Europe/Berlin")
