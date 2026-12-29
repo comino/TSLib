@@ -16,6 +16,8 @@
 
 ## Quick Start
 
+You need Python 3.10 or newer and PyTorch 2.3 or newer:
+
 ```bash
 pip install torch   # the build for your platform: https://pytorch.org
 pip install "git+https://github.com/comino/TSLib.git"

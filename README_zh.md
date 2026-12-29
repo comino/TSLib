@@ -9,6 +9,8 @@ TSLib 是一个面向深度学习研究者的开源库，特别适用于深度�
 
 ## 快速开始
 
+需要 Python 3.10 或更高版本、PyTorch 2.3 或更高版本：
+
 ```bash
 pip install torch   # the build for your platform: https://pytorch.org
 pip install "git+https://github.com/comino/TSLib.git"
