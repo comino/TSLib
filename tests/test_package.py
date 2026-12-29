@@ -55,3 +55,36 @@ def test_the_command_line_starts_as_a_module_without_a_warning(tmp_path):
                           env={**os.environ, "PYTHONPATH": str(ROOT)}, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-2000:]
     assert "--task_name" in done.stdout
+
+
+def test_the_image_imports_tslib_from_any_folder(tmp_path):
+    """The folder layout of the Dockerfile, built here from its WORKDIR, ENV and COPY lines; the image itself is not built."""
+    lines = re.findall(r"^(WORKDIR|ENV|COPY) (.+)$", (ROOT / "Dockerfile").read_text(), flags=re.M)
+    image = lambda path: str(tmp_path / path.lstrip("/"))
+    workdir = next(value for word, value in lines if word == "WORKDIR")
+    assert ("COPY", ". .") in lines  # the repository goes into the work folder
+    shutil.copytree(ROOT / "tslib", Path(image(workdir)) / "tslib")
+    path = next(value for word, value in lines if word == "ENV" and value.startswith("PYTHONPATH=")).removeprefix("PYTHONPATH=")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(image(part) for part in path.split(":") if part.startswith("/"))}
+    done = subprocess.run([sys.executable, "-c", "import tslib; print(tslib.__file__)"], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.strip().startswith(image(workdir))
+
+
+def pins(name):
+    return dict(re.findall(r"^([\w-]+)==([\w.]+)", (ROOT / name).read_text(), flags=re.M))
+
+
+def test_the_python_the_pages_name_can_install_the_pinned_requirements():
+    from importlib import metadata
+
+    from packaging.specifiers import SpecifierSet
+    pages = {name: re.findall(pattern, (ROOT / name).read_text()) for name, pattern in {
+        "tutorial/TimesNet_tutorial.ipynb": r"Install Python (3\.\d+)", "docs/research/index.md": r"python=(3\.\d+)",
+        "requirements.txt": r"Python (3\.\d+)"}.items()}
+    asked = {name: metadata.metadata(name)["Requires-Python"] for name, version in pins("requirements.txt").items()
+             if pins("requirements-test.txt").get(name) == version == metadata.version(name)}  # the pins this suite runs on
+    assert {"numpy", "scipy", "pandas"} <= set(asked)
+    assert not {(page, python, name) for page, named in pages.items() for python in named for name in asked
+                if python not in SpecifierSet(asked[name] or "")}
+    assert all(len(named) == 1 for named in pages.values()), pages

@@ -11,14 +11,19 @@ import pandas as pd
 import pytest
 import torch
 
-from tests.test_scripts import known
+from tests.test_scripts import PARSER, problem
 from tools.gen_docs import PAGES
 from tslib import build_model, default_args, forecast, list_models, load_model
-from tslib.registry import MODELS
+from tslib.data_provider.data_factory import data_dict
+from tslib.data_provider.m4 import M4Meta
+from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
+from tslib.registry import ALL, MODELS
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 MARKDOWN = sorted(DOCS.rglob("*.md"))
+PAGES_WITH_COMMANDS = [*MARKDOWN, ROOT / "README.md", ROOT / "README_zh.md", ROOT / "CONTRIBUTING.md"]
+OPTIONS = [option for action in PARSER._actions for option in action.option_strings]
 
 
 def blocks(page, language):
@@ -75,18 +80,60 @@ def test_the_model_of_the_own_model_page_runs_as_an_experiment_calls_it(tmp_path
     assert model(torch.randn(2, 96, 7), None, torch.zeros(2, 72, 7), None).shape == (2, 24, 7)
 
 
-def commands():
-    return [line.split("#")[0] for page in MARKDOWN for block in blocks(page, "bash") for line in block.splitlines()
+def commands(text):
+    """The arguments of every run.py call in the bash blocks of a page."""
+    lines = [line for block in re.findall(r"^```bash\n(.*?)^```", text, flags=re.M | re.S) for line in block.splitlines()]
+    return [shlex.split(re.split(r"run\.py|tslib\.cli", line, maxsplit=1)[1].rstrip("\\"), comments=True) for line in lines
             if "run.py" in line or "tslib.cli" in line]
 
 
 def test_the_commands_of_the_pages_are_run_pys():
-    assert len(commands()) >= 3
-    for command in commands():
-        arguments = re.split(r"run\.py|tslib\.cli", command, maxsplit=1)[1]
-        assert all(known(flag) for flag in re.findall(r"\s(--?[A-Za-z_]\w*)", arguments)), command
-        model, task = (re.search(rf"--{flag}\s+(\S+)", arguments).group(1) for flag in ("model", "task_name"))
-        assert model == "MyModel" or task in MODELS[model].tasks, command
+    calls = [words for page in PAGES_WITH_COMMANDS for words in commands(page.read_text())]
+    assert len(calls) >= 8
+    for words in calls:
+        assert problem(words) is None, (problem(words), words)
+        args = PARSER.parse_args(words)
+        assert args.model == "MyModel" or args.task_name in MODELS[args.model].tasks, words
+        assert args.data in data_dict, words
+
+
+@pytest.mark.parametrize("flag", ["--warmup_steps", "--clip_grad", "--data", "--model_id"])  # on the lines 5, 6, 2 and 1 of the call
+def test_a_typo_in_a_command_of_a_page_is_seen_on_every_line_of_it(flag):
+    text = (DOCS / "research" / "training.md").read_text()
+    command = next(block for block in blocks(DOCS / "research" / "training.md", "bash") if flag in block)
+    assert not any(map(problem, commands(text)))
+    assert any(map(problem, commands(text.replace(command, command.replace(f"{flag} ", f"{flag}z ")))))
+
+
+def test_the_flags_named_in_the_text_of_the_pages_exist():
+    flags = {(page.name, flag) for page in PAGES_WITH_COMMANDS for flag in re.findall(r"`(--\w+)", page.read_text())}
+    speed = re.findall(r"add_argument\('(--\w+)'", (ROOT / "benchmarks" / "speed.py").read_text())
+    assert len(flags) > 30
+    assert not {(page, flag) for page, flag in flags if problem([flag]) and "unrecognized" in problem([flag])
+                and flag not in OPTIONS and not (page == "speed.md" and flag in speed)}
+
+
+def test_the_walkthrough_of_every_task_runs_the_five_experiments():
+    page = (DOCS / "research" / "reproduce.md").read_text()
+    calls = [PARSER.parse_args(words) for words in commands(page)]
+    assert [args.task_name for args in calls] == list(ALL)  # as its numbered headings announce
+
+
+def test_the_short_term_command_of_the_walkthrough_trains_and_forecasts_m4(tmp_path):
+    page = (DOCS / "research" / "reproduce.md").read_text()
+    words = commands(page)[1]
+    assert PARSER.parse_args(words).data == "m4"
+    pattern, folder = PARSER.parse_args(words).seasonal_patterns, tmp_path / "dataset" / "m4"
+    folder.mkdir(parents=True)  # the three files of the dataset, with 20 series
+    rng, horizon = np.random.default_rng(0), M4Meta.horizons_map[pattern]
+    pd.DataFrame({"M4id": [f"X{n}" for n in range(20)], "SP": pattern, "Frequency": 1, "Horizon": horizon}).to_csv(folder / "M4-info.csv")
+    for name, length in (("training.npz", 20 * horizon), ("test.npz", horizon)):
+        with open(folder / name, "wb") as file:
+            np.save(file, 100 + rng.normal(size=(20, length)))
+    done = subprocess.run([sys.executable, str(ROOT / "run.py"), *words, "--num_workers", "0"], cwd=tmp_path, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-2000:]
+    written = pd.read_csv(next(tmp_path.glob("m4_results/*/*_forecast.csv")))  # where the page's table says
+    assert written.shape == (20, horizon + 1)
 
 
 def csv_run(tmp_path, target=None):  # the page's command on a file like its example, with the fewest rows it names
@@ -129,6 +176,38 @@ def test_the_csv_page_says_how_the_data_is_scaled_and_ordered(tmp_path):
     np.testing.assert_allclose(true[0, :, -1], (test[:24] - train.mean()) / train.std(), atol=1e-4)
 
 
+def trained_on_ett(tmp_path, monkeypatch, **given):
+    """The file's frame, load_model of a run on it, and the first window of the run's test split."""
+    monkeypatch.chdir(tmp_path)
+    rows = 14400  # the ETT loaders cut at fixed rows: 12, 4 and 4 months
+    columns = ["HUFL", "HULL", "MUFL", "MULL", "LUFL", "LULL", "OT"]
+    frame = pd.DataFrame(np.random.default_rng(0).normal(size=(rows, 7)) + 10 * np.arange(7), columns=columns)  # each at its own level
+    frame.insert(0, "date", pd.date_range("2016-07-01", periods=rows, freq="h"))
+    frame.to_csv("ETTh1.csv", index=False)
+    args = default_args(model="DLinear", root_path="./", data_path="ETTh1.csv", seq_len=48, label_len=24, pred_len=24, train_epochs=1,
+                        batch_size=512, **given)
+    run = Exp_Long_Term_Forecast(args)
+    run.train("run")
+    return frame, load_model("checkpoints/run"), run._get_data("test")[0][0][0]
+
+
+@pytest.mark.parametrize("data", ["ETTh1", "custom"])
+@pytest.mark.parametrize("features", ["M", "MS", "S"])
+@pytest.mark.parametrize("target", ["HUFL", "OT"])
+def test_a_window_built_as_the_save_page_says_is_what_the_run_read(tmp_path, monkeypatch, data, features, target):
+    count = 1 if features == "S" else 7
+    frame, model, window = trained_on_ett(tmp_path, monkeypatch, data=data, features=features, target=target, enc_in=count, dec_in=count,
+                                          c_out=count)
+    page = (DOCS / "use" / "save.md").read_text()
+    rule = next((block for block in blocks(DOCS / "use" / "save.md", "text") if "series = " in block),
+                "series = [name for name in frame.columns if name not in ('date', model.args.target) and features != 'S'] + [model.args.target]")
+    names = {"frame": frame, "model": model, "features": features}
+    exec(rule, names)
+    first = 12 * 30 * 24 + 4 * 30 * 24 if data == "ETTh1" else len(frame) - int(len(frame) * 0.2)
+    ours = torch.tensor(frame[names["series"]].to_numpy()[first - 48:first], dtype=torch.float32)
+    np.testing.assert_allclose((ours - model.scaling["mean"]) / model.scaling["std"], window, atol=1e-4)
+
+
 CALLS = {  # the calls of the pages "Your first forecast" and "Other tasks"
     "long_term_forecast": (dict(pred_len=24), lambda model, x: forecast(model, x), (2, 24, 3)),
     "imputation": (dict(pred_len=0, label_len=0), lambda model, x: model(x, None, None, None, torch.ones_like(x)), (2, 96, 3)),
@@ -167,6 +246,32 @@ def test_the_install_page_names_the_extras_and_the_python_of_the_package():
     table = page[page.index("| Extra | For |"):]
     assert set(re.findall(r"`(\w+)`", table.split("\n\n")[0])) == set(project["optional-dependencies"])
     assert f"Python {project['requires-python'].removeprefix('>=')} or newer" in page
+
+
+def slug(heading):  # as GitHub makes an anchor of a heading
+    return re.sub(r"[^\w\- ]", "", re.sub(r"\[([^]]*)\]\([^)]*\)", r"\1", heading).strip().lower()).replace(" ", "-")
+
+
+@pytest.mark.parametrize("page", ["README.md", "README_zh.md", "CONTRIBUTING.md"])
+def test_every_link_of_the_readmes_into_the_repository_leads_somewhere(page):
+    links = re.findall(r"\]\(([^)\s]+)\)", (ROOT / page).read_text())
+    site = "https://comino.github.io/TSLib/"
+    dead, checked = [], 0
+    for link in links:
+        path, _, anchor = link.partition("#")
+        if path.startswith(site):  # a page of docs/
+            name = path.removeprefix(site).strip("/")
+            target = next((file for file in (DOCS / f"{name}.md", DOCS / name / "index.md") if file.is_file()), None)
+        elif "://" in path:
+            continue
+        else:
+            target = ROOT / (path or page)
+        checked += 1
+        if target is None or not target.exists():
+            dead.append(link)
+        elif anchor and anchor not in map(slug, re.findall(r"^#+ (.+)$", target.read_text(), flags=re.M)):
+            dead.append(link)
+    assert checked and not dead
 
 
 @pytest.mark.parametrize("path", PAGES)

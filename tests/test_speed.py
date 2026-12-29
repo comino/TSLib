@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tslib import default_args
+from tslib import default_args, list_models
 from tslib.data_provider import data_factory
 from tslib.data_provider.data_factory import data_dict, workers
 from tslib.data_provider.uea import collate_fn
@@ -62,7 +62,7 @@ def test_run_py_prints_the_count_it_uses(csv):
 
 BATCHES = """
 import hashlib, sys, torch
-from tslib import default_args
+from tslib import default_args, list_models
 from tslib.data_provider.data_factory import data_provider
 for workers in (0, 2):
     torch.manual_seed(0)
@@ -96,3 +96,32 @@ def test_the_speed_benchmark_runs():
     rows = {line.split("|")[1].strip(): line for line in done.stdout.splitlines() if line.startswith("| ")}
     numbers = [float(cell.replace(",", "")) for cell in rows["iTransformer"].split("|")[2:8]]  # two widths, three numbers each
     assert {"DLinear", "iTransformer", "0"} <= set(rows) and numbers[0] > numbers[3] > 0 and min(numbers) > 0
+
+
+def test_the_speed_benchmark_runs_without_matplotlib(tmp_path):  # the core installation; the test step of a run draws plots
+    block = "import runpy, sys; sys.modules['matplotlib'] = None; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"
+    done = subprocess.run([sys.executable, "-c", block, "benchmarks/speed.py", "--models", "DLinear", "--steps", "1", "--rows", "1000",
+                           "--workers", "0"], cwd=ROOT, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-2000:]
+    last = [cell.strip() for cell in done.stdout.splitlines()[-1].split("|")[1:-1]]
+    assert last[0] == "0" and min(map(float, last[1:3])) >= 0 and "matplotlib" in last[3]
+    assert "`plot`" in (ROOT / "docs" / "reference" / "speed.md").read_text().split("## Measure your machine")[1]
+
+
+def test_the_speed_page_says_which_models_it_covers():
+    page = (ROOT / "docs" / "reference" / "speed.md").read_text()
+    measured = {name for name in re.findall(r"^\| (\w+) \|", page.split("## Loading")[0], flags=re.M) if name != "Model"}
+    source = (ROOT / "benchmarks" / "speed.py").read_text()
+    everything = set(list_models("long_term_forecast"))
+    assert len(measured) == 30 and measured < everything
+    left_out = next((line for line in page.splitlines() if line.startswith("- **Not measured")), "")
+    assert set(re.findall(r"\w+", left_out)) & everything == everything - measured
+    for text in (page, source):
+        assert not re.search("# every forecasting model[,:]", text)  # the default leaves out five
+
+
+def test_the_speed_benchmark_measures_the_models_of_its_page_by_default():
+    page = (ROOT / "docs" / "reference" / "speed.md").read_text()
+    done = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, 'benchmarks'); import speed; print(*speed.MODELS)"], cwd=ROOT,
+                          capture_output=True, text=True)
+    assert set(done.stdout.split()) == set(re.findall(r"^\| (\w+) \|", page.split("## Loading")[0], flags=re.M)) - {"Model"}

@@ -73,7 +73,8 @@ def test_scripts_size_a_model_for_the_series_of_its_dataset(commands):
         series = SERIES[args.data if args.data in SERIES else args.data_path]
         inside = 1 if args.features == "S" else series
         outside = {inside, 1} if args.features == "MS" else {inside}  # MS: all series or the target alone
-        for argument, fits in (("enc_in", {inside}), ("dec_in", {inside}), ("c_out", outside)):
+        decoder = [("dec_in", {inside})] if "forecast" in args.task_name else []  # the other tasks build none
+        for argument, fits in [("enc_in", {inside}), *decoder, ("c_out", outside)]:
             if reads(args.model, argument) and (args.model, argument) != ("TiDE", "c_out"):  # TiDE's decoder width
                 checked += 1
                 if getattr(args, argument) not in fits:
