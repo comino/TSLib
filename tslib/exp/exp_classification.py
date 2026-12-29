@@ -1,7 +1,7 @@
 from tslib.data_provider.data_factory import data_provider
 from tslib.exp.exp_basic import Exp_Basic
 from tslib.utils.auxiliary import with_auxiliary
-from tslib.utils.tools import EarlyStopping, adjust_learning_rate, cal_accuracy, save_config
+from tslib.utils.tools import EarlyStopping, adjust_learning_rate, cal_accuracy, load_weights
 import torch
 import torch.nn as nn
 from torch import optim
@@ -94,12 +94,11 @@ class Exp_Classification(Exp_Basic):
         path = os.path.join(self.args.checkpoints, setting)
         if not os.path.exists(path):
             os.makedirs(path)
-        save_config(path, self.args, train_data)
 
         time_now = time.time()
 
         train_steps = len(train_loader)
-        early_stopping = EarlyStopping(patience=self.args.patience, verbose=True)
+        early_stopping = EarlyStopping(patience=self.args.patience, verbose=True, args=self.args, data=train_data)
 
         model_optim = self._select_optimizer()
         criterion = self._select_criterion()
@@ -149,7 +148,7 @@ class Exp_Classification(Exp_Basic):
                 break
 
         best_model_path = path + '/' + 'checkpoint.pth'
-        self.model.load_state_dict(torch.load(best_model_path, map_location=self.device))
+        load_weights(self.model, best_model_path, self.device)
 
         return self.model
 
@@ -157,7 +156,7 @@ class Exp_Classification(Exp_Basic):
         test_data, test_loader = self._get_data(flag='TEST')
         if test:
             print('loading model')
-            self.model.load_state_dict(torch.load(os.path.join(self.args.checkpoints, setting, 'checkpoint.pth'), map_location=self.device))
+            load_weights(self.model, os.path.join(self.args.checkpoints, setting, 'checkpoint.pth'), self.device)
 
         preds = []
         trues = []

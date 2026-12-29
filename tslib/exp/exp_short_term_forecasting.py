@@ -2,7 +2,7 @@ from tslib.data_provider.data_factory import data_provider
 from tslib.data_provider.m4 import M4Meta
 from tslib.exp.exp_basic import Exp_Basic
 from tslib.utils.auxiliary import with_auxiliary
-from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, save_config
+from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, load_weights
 from tslib.utils.losses import mape_loss, mase_loss, smape_loss
 from tslib.utils.m4_summary import M4Summary
 import torch
@@ -58,12 +58,11 @@ class Exp_Short_Term_Forecast(Exp_Basic):
         path = os.path.join(self.args.checkpoints, setting)
         if not os.path.exists(path):
             os.makedirs(path)
-        save_config(path, self.args, train_data)
 
         time_now = time.time()
 
         train_steps = len(train_loader)
-        early_stopping = EarlyStopping(patience=self.args.patience, verbose=True)
+        early_stopping = EarlyStopping(patience=self.args.patience, verbose=True, args=self.args, data=train_data)
 
         model_optim = self._select_optimizer()
         criterion = self._select_criterion(self.args.loss)
@@ -124,7 +123,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
             adjust_learning_rate(model_optim, epoch + 1, self.args)
 
         best_model_path = path + '/' + 'checkpoint.pth'
-        self.model.load_state_dict(torch.load(best_model_path, map_location=self.device))
+        load_weights(self.model, best_model_path, self.device)
 
         return self.model
 
@@ -147,7 +146,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
             for i in range(len(id_list) - 1):
                 outputs[id_list[i]:id_list[i + 1], :, :] = self.model(x[id_list[i]:id_list[i + 1]], None,
                                                                       dec_inp[id_list[i]:id_list[i + 1]],
-                                                                      None).detach().cpu()
+                                                                      None)[:, -self.args.pred_len:].detach().cpu()
             f_dim = -1 if self.args.features == 'MS' else 0
             outputs = outputs[:, -self.args.pred_len:, f_dim:]
             pred = outputs
@@ -169,7 +168,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
 
         if test:
             print('loading model')
-            self.model.load_state_dict(torch.load(os.path.join(self.args.checkpoints, setting, 'checkpoint.pth'), map_location=self.device))
+            load_weights(self.model, os.path.join(self.args.checkpoints, setting, 'checkpoint.pth'), self.device)
 
         folder_path = './test_results/' + setting + '/'
         if not os.path.exists(folder_path):
@@ -186,7 +185,8 @@ class Exp_Short_Term_Forecast(Exp_Basic):
             id_list = np.append(id_list, B)
             for i in range(len(id_list) - 1):
                 outputs[id_list[i]:id_list[i + 1], :, :] = self.model(x[id_list[i]:id_list[i + 1]], None,
-                                                                      dec_inp[id_list[i]:id_list[i + 1]], None)
+                                                                      dec_inp[id_list[i]:id_list[i + 1]],
+                                                                      None)[:, -self.args.pred_len:]
 
                 if id_list[i] % 1000 == 0:
                     print(id_list[i])
@@ -199,7 +199,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
             trues = y
             x = x.detach().cpu().numpy()
 
-            for i in range(0, preds.shape[0], preds.shape[0] // 10):
+            for i in range(0, preds.shape[0], max(1, preds.shape[0] // 10)):
                 gt = np.concatenate((x[i, :, 0], trues[i]), axis=0)
                 pd = np.concatenate((x[i, :, 0], preds[i, :, 0]), axis=0)
                 visual(gt, pd, os.path.join(folder_path, str(i) + '.pdf'))
@@ -214,7 +214,6 @@ class Exp_Short_Term_Forecast(Exp_Basic):
         forecasts_df = pandas.DataFrame(preds[:, :, 0], columns=[f'V{i + 1}' for i in range(self.args.pred_len)])
         forecasts_df.index = test_loader.dataset.ids[:preds.shape[0]]
         forecasts_df.index.name = 'id'
-        forecasts_df.set_index(forecasts_df.columns[0], inplace=True)
         forecasts_df.to_csv(folder_path + self.args.seasonal_patterns + '_forecast.csv')
 
         print(self.args.model)

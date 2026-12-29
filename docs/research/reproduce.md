@@ -21,7 +21,7 @@ The weights of every run are in `./checkpoints/<run name>/checkpoint.pth`. The n
 | Long-term forecasting, imputation | a line in `result_long_term_forecast.txt` or `result_imputation.txt`; `metrics.npy`, `pred.npy`, `true.npy` in `./results/<run name>/` |
 | Anomaly detection | a line in `result_anomaly_detection.txt` |
 | Classification | `./results/<run name>/result_classification.txt` |
-| Short-term forecasting (M4) | forecasts in `./m4_results/<model>/`; the scores are printed once all six seasonal patterns have run |
+| Short-term forecasting (M4) | forecasts in `./m4_results/<model>/`, one row per series with its `id`; the scores are printed once all six seasonal patterns have run |
 
 ## One epoch of every task
 

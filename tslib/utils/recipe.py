@@ -2,8 +2,9 @@
 import math
 import os
 
-import torch
-from torch import nn, optim
+from torch import optim
+
+from tslib.utils.tools import load_weights
 
 OFF = dict(optim='adam', weight_decay=None, no_decay_norm_bias=False, warmup_steps=0, lr_min=0.0, clip_grad=None, init=None,
            report=False)
@@ -31,9 +32,10 @@ def check(args, offered):
     wrong = {'weight_decay': args.optim != 'adamw' and 'needs --optim adamw: its decay is the decoupled one',
              'no_decay_norm_bias': args.optim != 'adamw' and 'needs --optim adamw',
              'warmup_steps': args.lradj not in PER_STEP and 'needs --lradj constant or warmup_cosine',
-             'lr_min': args.lradj != 'warmup_cosine' and 'needs --lradj warmup_cosine',
+             'lr_min': (args.lradj != 'warmup_cosine' and 'needs --lradj warmup_cosine')
+                       or (not math.isfinite(args.lr_min) and 'must be a finite number'),
              'init': not os.path.isfile(args.init or '') and f'{args.init!r}: no such file',
-             'clip_grad': args.clip_grad is not None and args.clip_grad <= 0 and 'must be above 0'}
+             'clip_grad': args.clip_grad is not None and not args.clip_grad > 0 and 'must be above 0'}
     training = [name for name in flags if name not in ('report', 'run_seed', 'deterministic')]
     if training and not args.is_training:
         raise ValueError(f'{", ".join(training)}: only a training reads this, and --is_training 0 trains nothing')
@@ -78,9 +80,6 @@ def schedule(args, steps):
 
 def start(model, path):
     """Load a checkpoint's weights into the model where the names match, and say which names did not."""
-    state = torch.load(path, map_location='cpu', weights_only=True)
-    state = {name.removeprefix('module.'): weights for name, weights in state.items()}
-    inner = model.module if isinstance(model, nn.DataParallel) else model
-    missing, unused = inner.load_state_dict(state, strict=False)
+    state, (missing, unused) = load_weights(model, path, strict=False)
     print(f'--init {path}: {len(state) - len(unused)} tensors loaded; not in the file: {", ".join(missing) or "none"}; '
           f'not in the model: {", ".join(unused) or "none"}')

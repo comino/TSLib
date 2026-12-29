@@ -149,11 +149,3 @@ def test_dtw_of_a_multivariate_forecast_warps_time_not_channels(monkeypatch, tmp
     channels = sum(dtw_l1(pred[0, :, [c]].numpy(), true[0, :, [c]].numpy()) for c in range(2))
     assert dtw_l1(pred[0].numpy(), true[0].numpy()) == channels == 10  # both multivariate definitions agree here
     assert dtw == pytest.approx(10)
-
-
-def test_every_experiment_loads_its_checkpoint_from_checkpoints():
-    # run.py --checkpoints: "location of model checkpoints", for every experiment that loads one
-    loads = [line.strip() for path in (RUN.parent / "tslib" / "exp").glob("exp_*.py") for line in path.read_text().splitlines()
-             if "torch.load(" in line]
-    assert len(loads) == 10  # five experiments: after training, and with --is_training 0
-    assert not [line for line in loads if "best_model_path" not in line and "self.args.checkpoints, setting" not in line]

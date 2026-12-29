@@ -6,6 +6,7 @@ from pathlib import Path
 import torch
 
 from tslib import registry
+from tslib.utils.tools import load_weights, sha256
 
 
 def default_args(**overrides):
@@ -79,6 +80,11 @@ def load_model(folder, device='cpu'):
     that scaled nothing this way (M4). A model whose constructor reads the training data (Koopa) needs that data
     in place again.
     """
+    return load_run(folder, device)[0]
+
+
+def load_run(folder, device='cpu'):
+    """load_model's model and the config.json it was read with."""
     folder = Path(folder)
     if not (folder / 'checkpoint.pth').exists():
         raise FileNotFoundError(f'{folder} is not the folder of a run: it has no checkpoint.pth')
@@ -86,13 +92,17 @@ def load_model(folder, device='cpu'):
         raise FileNotFoundError(f'{folder} has no config.json: runs write it since load_model exists; '
                                 'for an older run use build_model with its arguments')
     config = json.loads((folder / 'config.json').read_text())
-    known = set(vars(default_args())) - {'model', 'use_gpu', 'device'} | {'num_class'}  # the rest is the experiment's
-    model = build_model(config['args']['model'], **{key: value for key, value in config['args'].items() if key in known})
-    weights = torch.load(folder / 'checkpoint.pth', map_location='cpu', weights_only=True)
-    model.load_state_dict({key.removeprefix('module.'): value for key, value in weights.items()})  # a multi GPU run
+    with open(folder / 'checkpoint.pth', 'rb') as weights:
+        if config.get('checkpoint_sha256') not in (None, sha256(weights)):  # older runs did not record it
+            raise ValueError(f'{folder}: checkpoint.pth is not the one that config.json was written with. A save was '
+                             'interrupted, or another run or program wrote into the folder, so the arguments and the '
+                             'scaling may be of another model. Train again, or use build_model with the arguments of the weights')
+        known = set(vars(default_args())) - {'model', 'use_gpu', 'device'} | {'num_class'}  # the rest is the experiment's
+        model = build_model(config['args']['model'], **{key: value for key, value in config['args'].items() if key in known})
+        load_weights(model, weights)
     scaling = config['scaling']
     model.scaling = scaling and {key: torch.tensor(value, dtype=torch.float32, device=device) for key, value in scaling.items()}
-    return model.to(device).eval()
+    return model.to(device).eval(), config
 
 
 from tslib.forecaster import Forecaster  # noqa: E402 (it builds on the functions above)
