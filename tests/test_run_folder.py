@@ -21,6 +21,7 @@ from tslib.exp.exp_imputation import Exp_Imputation
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
 from tslib.exp.exp_short_term_forecasting import Exp_Short_Term_Forecast
 from tslib.utils import recipe
+from tslib.utils.auxiliary import Auxiliary
 from tslib.utils.tools import EarlyStopping, dotdict, load_weights, save_config
 
 EXPERIMENTS = {'long_term_forecast': Exp_Long_Term_Forecast, 'short_term_forecast': Exp_Short_Term_Forecast,
@@ -272,11 +273,13 @@ def test_two_overlapping_saves_never_pair_the_weights_of_one_with_the_scaling_of
 
 
 @writers
-def test_a_model_read_while_another_is_saved_has_its_own_scaling(work, monkeypatch, kind):
+@pytest.mark.parametrize('older', [False, True], ids=['', 'older config'])
+def test_a_model_read_while_another_is_saved_has_its_own_scaling(work, monkeypatch, kind, older):
     folder, first, second = two_writers(kind)
     second()
     thousand = pair(folder)
     first()
+    older and forget_the_pairing(folder)
     ten, loads = pair(folder), json.loads
 
     def slow(text, *args, **kwargs):  # the reader has read config.json, then the other model is saved
@@ -292,6 +295,7 @@ def test_a_model_read_while_another_is_saved_has_its_own_scaling(work, monkeypat
     if kind == 'forecaster':
         frame = pd.read_csv('ten/data.csv', index_col='date', parse_dates=True)
         first()
+        older and forget_the_pairing(folder)
         with monkeypatch.context() as patch:
             patch.setattr(json, 'loads', slow)
             try:
@@ -484,6 +488,20 @@ def test_a_model_with_a_child_called_module_keeps_its_names(work, monkeypatch, b
     assert same(fresh.state_dict(), model.state_dict()) and same(started.state_dict(), model.state_dict())
 
 
+def test_a_checkpoint_with_a_name_twice_but_for_the_prefix_loses_no_tensor(work, capsys):
+    # nn.DataParallel prefixes every name: where one has none, module. belongs to the names
+    mixed = {'weight': torch.full((3, 3), 1.0), 'module.weight': torch.full((3, 3), 2.0), 'module.bias': torch.full((3,), 3.0)}
+    torch.save(mixed, 'checkpoint.pth')
+    with pytest.raises(RuntimeError, match='module.weight'):
+        load_weights(nn.Linear(3, 3), 'checkpoint.pth')
+    model = nn.Linear(3, 3)
+    fresh = model.bias.detach().clone()
+    recipe.start(model, 'checkpoint.pth')  # --init loads what matches and names the rest
+    assert torch.equal(model.weight, mixed['weight']) and torch.equal(model.bias, fresh)
+    told = capsys.readouterr().out
+    assert '1 tensors loaded' in told and 'module.weight' in told and 'module.bias' in told
+
+
 @every_task
 def test_a_checkpoint_of_another_model_is_refused(work, task):
     experiment(task).train('run')
@@ -574,3 +592,26 @@ def test_a_training_batch_without_a_masked_value_does_not_count(work, monkeypatc
     exp.train('run')
     assert 'Train Loss: 4.0000000 Vali Loss: 4.0000000 Test Loss: 4.0000000' in capsys.readouterr().out
     assert len(steps) == 1, 'a batch without an error moved the optimizer'
+
+
+def test_a_skipped_batch_leaves_no_loss_of_its_own_to_the_next(work, monkeypatch):
+    # a model with a routing loss keeps one per GPU until a step uses them. Two windows, one per GPU; then one window
+    class Routed(Shift):
+        def __init__(self):
+            super().__init__()
+            self.auxiliary, self.router = Auxiliary(), nn.Parameter(torch.zeros(2))
+
+        def forward(self, x, *_):
+            if self.training:
+                self.auxiliary.update({f'cuda:{gpu}': self.router[gpu] * 1.0 for gpu in range(len(x))})
+            return x * 0 + self.by
+    exp = bare(Exp_Imputation, Routed(), task_name='imputation', learning_rate=0.0, train_epochs=1)
+    Masks(monkeypatch, [False, True, True, True])
+    batches = [(torch.randn(size, 4, 2), None, torch.zeros(size, 4, 1), None) for size in (2, 1)]
+    exp._get_data = lambda flag: (None, batches if flag == 'train' else batches[1:])
+    grads, step = [], torch.optim.Adam.step
+    monkeypatch.setattr(torch.optim.Adam, 'step', lambda self, *args, **kwargs: (
+        grads.append(exp.model.router.grad.tolist()), step(self, *args, **kwargs))[1])
+    exp.train('run')
+    assert grads == [[1.0, 0.0]], 'the step used the loss of the skipped batch'
+    assert not exp.model.auxiliary

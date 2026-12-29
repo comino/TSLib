@@ -226,7 +226,7 @@ def twice_the_last_value(pattern):  # an experiment whose model forecasts that
     return exp
 
 
-@pytest.mark.parametrize('count, plots', [(1, 1), (9, 9), (10, 10), (25, 13)])  # 25: every second one, as before
+@pytest.mark.parametrize('count, plots', [(1, 1), (9, 9), (10, 10), (19, 19), (25, 13)])  # from 20 on every second one
 def test_m4_tests_any_number_of_series_and_writes_each_forecast_with_its_id(work, count, plots):
     ids, last = write_m4(['Yearly'], count)
     twice_the_last_value('Yearly').test('run')
