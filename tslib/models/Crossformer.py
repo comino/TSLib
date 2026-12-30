@@ -7,15 +7,18 @@ from tslib.layers.Embed import PatchEmbedding
 from tslib.layers.SelfAttention_Family import AttentionLayer, FullAttention, TwoStageAttentionLayer
 from tslib.models.PatchTST import FlattenHead
 from tslib.layers.StandardNorm import observed
+from tslib.utils.revision import Corrected
 
 
 from math import ceil
 
 
-class Model(nn.Module):
+class Model(Corrected):
     """
     Paper link: https://openreview.net/pdf?id=vSVLM2j9eie
     """
+    corrected = 'windows and horizons that are no multiple of 12 steps are filled up as in the authors\' code'
+
     def __init__(self, configs):
         super(Model, self).__init__()
         self.enc_in = configs.enc_in
@@ -31,9 +34,12 @@ class Model(nn.Module):
         self.in_seg_num = self.pad_in_len // self.seg_len
         self.out_seg_num = ceil(self.in_seg_num / (self.win_size ** (configs.e_layers - 1)))
         self.head_nf = configs.d_model * self.out_seg_num
+        self.pad_front = nn.ReplicationPad1d((self.pad_in_len - configs.seq_len, 0))
+        if self.pad_in_len == configs.seq_len and ('forecast' not in self.task_name or self.pad_out_len == configs.pred_len):
+            self.corrected = None  # nothing to fill up
 
         # Embedding
-        self.enc_value_embedding = PatchEmbedding(configs.d_model, self.seg_len, self.seg_len, self.pad_in_len - configs.seq_len, 0)
+        self.enc_value_embedding = PatchEmbedding(configs.d_model, self.seg_len, self.seg_len, 0, 0)
         self.enc_pos_embedding = nn.Parameter(
             torch.randn(1, configs.enc_in, self.in_seg_num, configs.d_model))
         self.pre_norm = nn.LayerNorm(configs.d_model)
@@ -82,7 +88,7 @@ class Model(nn.Module):
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         # embedding
-        x_enc, n_vars = self.enc_value_embedding(x_enc.permute(0, 2, 1))
+        x_enc, n_vars = self.enc_value_embedding(self.pad_front(x_enc.permute(0, 2, 1)))
         x_enc = rearrange(x_enc, '(b d) seg_num d_model -> b d seg_num d_model', d = n_vars)
         x_enc += self.enc_pos_embedding
         x_enc = self.pre_norm(x_enc)
@@ -95,7 +101,7 @@ class Model(nn.Module):
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
         x_enc = observed(x_enc, mask)
         # embedding
-        x_enc, n_vars = self.enc_value_embedding(x_enc.permute(0, 2, 1))
+        x_enc, n_vars = self.enc_value_embedding(self.pad_front(x_enc.permute(0, 2, 1)))
         x_enc = rearrange(x_enc, '(b d) seg_num d_model -> b d seg_num d_model', d=n_vars)
         x_enc += self.enc_pos_embedding
         x_enc = self.pre_norm(x_enc)
@@ -107,7 +113,7 @@ class Model(nn.Module):
 
     def anomaly_detection(self, x_enc):
         # embedding
-        x_enc, n_vars = self.enc_value_embedding(x_enc.permute(0, 2, 1))
+        x_enc, n_vars = self.enc_value_embedding(self.pad_front(x_enc.permute(0, 2, 1)))
         x_enc = rearrange(x_enc, '(b d) seg_num d_model -> b d seg_num d_model', d=n_vars)
         x_enc += self.enc_pos_embedding
         x_enc = self.pre_norm(x_enc)
@@ -118,7 +124,7 @@ class Model(nn.Module):
 
     def classification(self, x_enc, x_mark_enc):
         # embedding
-        x_enc, n_vars = self.enc_value_embedding(x_enc.permute(0, 2, 1))
+        x_enc, n_vars = self.enc_value_embedding(self.pad_front(x_enc.permute(0, 2, 1)))
 
         x_enc = rearrange(x_enc, '(b d) seg_num d_model -> b d seg_num d_model', d=n_vars)
         x_enc += self.enc_pos_embedding
@@ -134,7 +140,7 @@ class Model(nn.Module):
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':
             dec_out = self.forecast(x_enc, x_mark_enc, x_dec, x_mark_dec)
-            return dec_out[:, -self.pred_len:, :]  # [B, L, D]
+            return dec_out[:, :self.pred_len, :]  # [B, L, D]
         if self.task_name == 'imputation':
             dec_out = self.imputation(x_enc, x_mark_enc, x_dec, x_mark_dec, mask)
             return dec_out  # [B, L, D]
