@@ -121,7 +121,7 @@ def test_tsmixer_starts_as_keras_dense_layers():  # Glorot uniform: up to sqrt(6
     for layer in (layer for layer in build("TSMixer", d_model=64).modules() if isinstance(layer, torch.nn.Linear)):
         bound = math.sqrt(6 / (layer.in_features + layer.out_features))
         assert 0.95 * bound < layer.weight.abs().max() <= bound and not layer.bias.any()
-        assert layer.weight.std() == pytest.approx(bound / math.sqrt(3), rel=0.1)
+        assert layer.weight.std().item() == pytest.approx(bound / math.sqrt(3), rel=0.1)
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
