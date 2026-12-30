@@ -22,7 +22,7 @@ class Model(nn.Module):
         outputs = []
         for i in range(x_enc.shape[-1]):
             quantiles, output = self.model.forecast(x_enc[...,i], prediction_length=self.pred_len)
-            outputs.append(output)
+            outputs.append(output.reshape(-1, self.pred_len))  # one step comes without its axis
         dec_out = torch.stack(outputs, dim=-1).to(x_enc.device)
         return dec_out
 

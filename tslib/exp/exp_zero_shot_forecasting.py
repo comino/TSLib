@@ -1,10 +1,12 @@
 from tslib.data_provider.data_factory import data_provider
+from tslib.data_provider.m4 import M4Meta
 from tslib.exp.exp_basic import Exp_Basic
 from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, in_units, check_width
 from tslib.utils.metrics import metric
 import torch
 import torch.nn as nn
 from torch import optim
+from torch.utils.data import DataLoader
 import os
 import time
 import warnings
@@ -20,6 +22,8 @@ class Exp_Zero_Shot_Forecast(Exp_Basic):
         super(Exp_Zero_Shot_Forecast, self).__init__(args)
 
     def _build_model(self):
+        if self.args.data == 'm4':  # M4 fixes the horizon, as in the short-term experiment
+            self.args.pred_len = self.args.label_len = M4Meta.horizons_map[self.args.seasonal_patterns]
         model = self.model_dict[self.args.model](self.args).float()
 
         if self.args.use_multi_gpu and self.args.use_gpu:
@@ -28,7 +32,16 @@ class Exp_Zero_Shot_Forecast(Exp_Basic):
 
     def _get_data(self, flag):
         data_set, data_loader = data_provider(self.args, flag)
+        if self.args.data == 'm4':  # its loader cuts windows inside the held-out steps and fills them up with zeros
+            history = data_provider(self.args, 'train')[0].timeseries
+            data_loader = DataLoader([self._m4_window(*series) for series in zip(history, data_set.timeseries)])
         return data_set, data_loader
+
+    def _m4_window(self, history, held_out):
+        """The end of a series, as long as it is up to seq_len, and the steps held out after it."""
+        x = history[-self.args.seq_len:, None]
+        y = np.concatenate([history[-self.args.label_len:], held_out])[:, None]
+        return x, y, np.ones_like(x), np.ones_like(y)
 
     def _select_optimizer(self):
         model_optim = optim.Adam(self.model.parameters(), lr=self.args.learning_rate)
