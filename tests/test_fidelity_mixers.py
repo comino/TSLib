@@ -205,22 +205,27 @@ def test_multipatchformer_learns_a_scale_and_a_shift_per_channel_around_the_wind
 
 # --- MICN: wanghq21/MICN models/embed.py and models/local_global.py at 370c69b
 
+@pytest.mark.parametrize("task, steps", [("long_term_forecast", 120), ("short_term_forecast", 120), ("imputation", 96)])  # with the horizon or without
 @pytest.mark.parametrize("embed", ["timeF", "fixed", "learned"])
-def test_micn_embeds_values_and_time_features_with_a_bias(embed, monkeypatch):
+def test_micn_embeds_values_and_time_features_with_a_bias(embed, task, steps, monkeypatch):
     monkeypatch.setattr(F, "dropout", fixed_dropout)
-    model, seen = build("MICN", embed=embed, dropout=0.3).train(), []
+    model, seen = build("MICN", task_name=task, pred_len=steps - 96, embed=embed, dropout=0.3).train(), []
     parts = model.dec_embedding
     value, time = parts.value_embedding.tokenConv, parts.temporal_embedding
     layers = [value, time.embed] if embed == "timeF" else [value]  # a table of the hours and days has none
     assert all(layer.bias is not None for layer in layers)
     parts.register_forward_hook(lambda _, inputs, out: seen.append((*inputs, out)))
-    marks = torch.rand(8, 120, 4) if embed == "timeF" else torch.ones(8, 120, 4)
+    marks = torch.rand(8, steps, 4) if embed == "timeF" else torch.randint(1, 7, (8, steps, 4)).float()
     with torch.no_grad():
         for layer in layers:
             layer.bias.uniform_(-1, 1)
-        forecast(model, windows(), marks[:, :96], marks)
+        if task == "imputation":
+            model(windows(), marks, None, None, torch.ones(8, 96, 3))  # as the experiment calls it
+        else:
+            forecast(model, windows(), marks[:, :96], marks)
         (x, mark, out), = seen
-        angle = torch.arange(120.0)[:, None] / 10000 ** (torch.arange(0, 16, 2) / 16)
+        assert mark is not None and torch.equal(mark, marks)
+        angle = torch.arange(float(steps))[:, None] / 10000 ** (torch.arange(0, 16, 2) / 16)
         position = torch.stack([angle.sin(), angle.cos()], -1).flatten(1)
         values = F.conv1d(F.pad(x.transpose(1, 2), (1, 1), mode="circular"), value.weight, value.bias).transpose(1, 2)
         times = F.linear(mark, time.embed.weight, time.embed.bias) if embed == "timeF" else time(mark)
@@ -232,6 +237,24 @@ def test_the_feed_forward_of_micn_starts_as_the_authors():  # Glorot uniform: up
     for layer in (part for mic in build("MICN", d_model=64, d_layers=2).conv_trans.mic for part in (mic.conv1, mic.conv2)):
         assert 0.95 * bound < layer.weight.abs().max() <= bound and not layer.bias.any()
         assert layer.weight.std().item() == pytest.approx(bound / math.sqrt(3), rel=0.1)
+
+
+@pytest.mark.parametrize("steps", [48, 49, 96, 97, 100])
+@pytest.mark.parametrize("task", ["imputation", "anomaly_detection", "classification"])
+def test_the_global_convolution_of_micn_spans_the_steps_that_come_in(task, steps):
+    # no horizon is appended in these tasks, so --pred_len, 96 by default, changes nothing
+    def run(pred_len):
+        model, seen = build("MICN", task_name=task, seq_len=steps, pred_len=pred_len, num_class=2).eval(), []
+        for down, local in zip(model.conv_trans.mic[0].conv, model.conv_trans.mic[0].isometric_conv, strict=True):
+            for layer in (down, local):
+                layer.register_forward_hook(lambda *call: seen.append(call[2].shape[-1]))
+        mark = torch.ones(8, steps) if task == "classification" else None
+        with torch.no_grad():
+            out = model(windows(steps=steps), mark, None, None, torch.ones(8, steps, 3))
+        assert seen == [steps // 12 + 1] * 2 + [steps // 16 + 1] * 2  # one value for each downsampled step
+        return out
+
+    assert torch.equal(run(96), run(0))
 
 
 def test_micn_drops_out_after_each_tanh_and_in_the_feed_forward(monkeypatch):
