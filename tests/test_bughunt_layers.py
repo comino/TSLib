@@ -141,15 +141,6 @@ def test_temporal_embedding_uses_the_minute_for_freq_15min():
     assert not torch.equal(out[0, 0], out[0, 1]), "00:00 and 00:45 get the same embedding"
 
 
-def test_fourier_block_loads_a_checkpoint_from_before_the_modes_were_saved():
-    # CHANGELOG, Speed and Tools: checkpoints written by upstream's code keep loading
-    np.random.seed(0)
-    block = FourierBlock(8, 8, n_heads=2, seq_len=32, modes=4, mode_select_method='random')
-    older = {name: value for name, value in block.state_dict().items() if name.startswith('weights')}
-    assert len(older) == 2
-    block.load_state_dict(older)
-
-
 def test_masked_standardize_takes_mean_and_deviation_over_the_observed_steps():
     # imputation: a masked step has no value (exp_imputation passes 0 and the mask), so it counts in neither statistic
     x = torch.tensor([[[1.0, 0.0], [0.0, 0.0], [3.0, 0.0], [0.0, 0.0]]])  # the second series has no observed step

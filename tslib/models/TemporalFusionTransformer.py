@@ -1,8 +1,9 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from tslib.layers.Embed import DataEmbedding, TemporalEmbedding, time_feature_dim
+from tslib.layers.Embed import TemporalEmbedding, time_feature_dim
 from tslib.utils.timefeatures import base_freq
+from tslib.utils.revision import Corrected
 from torch import Tensor
 from typing import Optional
 from collections import namedtuple
@@ -65,21 +66,22 @@ class TFTEmbedding(nn.Module):
         self.static_len = len(self.static_pos)
         self.observed_len = len(self.observed_pos)
 
-        self.static_embedding = nn.ModuleList([DataEmbedding(1,configs.d_model,dropout=configs.dropout) for _ in range(self.static_len)]) \
+        # one linear map per variable, the same at every step: the LSTM supplies the order
+        self.static_embedding = nn.ModuleList([nn.Linear(1, configs.d_model) for _ in range(self.static_len)]) \
             if self.static_len else None
-        self.observed_embedding = nn.ModuleList([DataEmbedding(1,configs.d_model,dropout=configs.dropout) for _ in range(self.observed_len)])
+        self.observed_embedding = nn.ModuleList([nn.Linear(1, configs.d_model) for _ in range(self.observed_len)])
         self.known_embedding = TFTTemporalEmbedding(configs.d_model, configs.embed, configs.freq) \
             if configs.embed != 'timeF' else TFTTimeFeatureEmbedding(configs.d_model, configs.embed, configs.freq)
 
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         if self.static_len:
             # static_input: [B,C,d_model]
-            static_input = torch.stack([embed(x_enc[:,:1,self.static_pos[i]].unsqueeze(-1), None).squeeze(1) for i, embed in enumerate(self.static_embedding)], dim=-2)
+            static_input = torch.stack([embed(x_enc[:,0,self.static_pos[i]].unsqueeze(-1)) for i, embed in enumerate(self.static_embedding)], dim=-2)
         else:
             static_input = None
 
         # observed_input: [B,T,C,d_model]
-        observed_input = torch.stack([embed(x_enc[:,:,self.observed_pos[i]].unsqueeze(-1), None) for i, embed in enumerate(self.observed_embedding)], dim=-2)
+        observed_input = torch.stack([embed(x_enc[:,:,self.observed_pos[i]].unsqueeze(-1)) for i, embed in enumerate(self.observed_embedding)], dim=-2)
 
         x_mark = torch.cat([x_mark_enc, x_mark_dec[:,-self.pred_len:,:]], dim=-2)
         # known_input: [B,T,C,d_model]
@@ -160,7 +162,7 @@ class VariableSelectionNetwork(nn.Module):
 class StaticCovariateEncoder(nn.Module):
     def __init__(self, d_model, static_len, dropout=0.0):
         super(StaticCovariateEncoder, self).__init__()
-        self.static_vsn = VariableSelectionNetwork(d_model, static_len) if static_len else None
+        self.static_vsn = VariableSelectionNetwork(d_model, static_len, dropout=dropout) if static_len else None
         self.grns = nn.ModuleList([GRN(d_model, d_model, dropout=dropout) for _ in range(4)])
 
     def forward(self, static_input):
@@ -250,7 +252,9 @@ class TemporalFusionDecoder(nn.Module):
         return self.out_projection(out)
 
 
-class Model(nn.Module):
+class Model(Corrected):
+    corrected = 'its series are embedded by one linear map per value'
+
     def __init__(self, configs):
         super(Model, self).__init__()
         self.configs = configs
@@ -265,9 +269,9 @@ class Model(nn.Module):
         self.known_len = get_known_len(configs.embed, configs.freq)
 
         self.embedding = TFTEmbedding(configs)
-        self.static_encoder = StaticCovariateEncoder(configs.d_model, self.static_len)
-        self.history_vsn = VariableSelectionNetwork(configs.d_model, self.observed_len + self.known_len)
-        self.future_vsn = VariableSelectionNetwork(configs.d_model, self.known_len)
+        self.static_encoder = StaticCovariateEncoder(configs.d_model, self.static_len, dropout=configs.dropout)
+        self.history_vsn = VariableSelectionNetwork(configs.d_model, self.observed_len + self.known_len, dropout=configs.dropout)
+        self.future_vsn = VariableSelectionNetwork(configs.d_model, self.known_len, dropout=configs.dropout)
         self.temporal_fusion_decoder = TemporalFusionDecoder(configs)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):

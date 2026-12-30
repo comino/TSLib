@@ -1,14 +1,17 @@
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from tslib.layers.Pyraformer_EncDec import Encoder
 from tslib.layers.StandardNorm import observed
+from tslib.utils.revision import Corrected
 
 
-class Model(nn.Module):
+class Model(Corrected):
     """ 
     Pyraformer: Pyramidal attention to reduce complexity
     Paper link: https://openreview.net/pdf?id=0EXmFzUn5I
     """
+    corrected = 'its attention has the residual, dropout and LayerNorm, and a forecast reads the first future time features'
 
     def __init__(self, configs, window_size=[4,4], inner_size=5):
         """
@@ -22,7 +25,7 @@ class Model(nn.Module):
 
         if self.task_name == 'short_term_forecast':
             window_size = [2,2]
-        self.encoder = Encoder(configs, window_size, inner_size)
+        self.encoder = Encoder(configs, window_size, inner_size, extra='forecast' in self.task_name)
 
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':
             self.projection = nn.Linear(
@@ -36,8 +39,18 @@ class Model(nn.Module):
             self.projection = nn.Linear(
                 (len(window_size)+1)*self.d_model * configs.seq_len, configs.num_class)
 
+    def encode_forecast(self, x_enc, x_mark_enc, x_mark_dec):
+        """The code of a step of zeros behind the window, which carries the first future time features."""
+        x_enc = F.pad(x_enc, (0, 0, 0, 1))
+        if x_mark_enc is not None:
+            if x_mark_dec is None:
+                raise ValueError('Pyraformer reads the time features of the window and of the horizon, or none: '
+                                 'tslib.forecast(model, x, x_mark, y_mark)')
+            x_mark_enc = torch.cat([x_mark_enc, x_mark_dec[:, -self.pred_len:][:, :1]], dim=1)
+        return self.encoder(x_enc, x_mark_enc)[:, -1, :]
+
     def long_forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
-        enc_out = self.encoder(x_enc, x_mark_enc)[:, -1, :]
+        enc_out = self.encode_forecast(x_enc, x_mark_enc, x_mark_dec)
         dec_out = self.projection(enc_out).view(
             enc_out.size(0), self.pred_len, -1)
         return dec_out
@@ -49,7 +62,7 @@ class Model(nn.Module):
         std_enc = torch.sqrt(torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5).detach()  # B x 1 x E
         x_enc = x_enc / std_enc
 
-        enc_out = self.encoder(x_enc, x_mark_enc)[:, -1, :]
+        enc_out = self.encode_forecast(x_enc, x_mark_enc, x_mark_dec)
         dec_out = self.projection(enc_out).view(
             enc_out.size(0), self.pred_len, -1)
         

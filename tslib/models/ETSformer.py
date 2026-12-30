@@ -1,14 +1,15 @@
 import torch
 import torch.nn as nn
-from tslib.layers.Embed import DataEmbedding
-from tslib.layers.ETSformer_EncDec import EncoderLayer, Encoder, DecoderLayer, Decoder, Transform
+from tslib.layers.ETSformer_EncDec import ETSEmbedding, EncoderLayer, Encoder, DecoderLayer, Decoder, Transform
 from tslib.layers.StandardNorm import observed
+from tslib.utils.revision import Corrected
 
 
-class Model(nn.Module):
+class Model(Corrected):
     """
     Paper link: https://arxiv.org/abs/2202.01381
     """
+    corrected = 'its input embedding is a causal convolution, without positions and time features'
 
     def __init__(self, configs):
         super(Model, self).__init__()
@@ -23,8 +24,7 @@ class Model(nn.Module):
         assert configs.e_layers == configs.d_layers, "Encoder and decoder layers must be equal"
 
         # Embedding
-        self.enc_embedding = DataEmbedding(configs.enc_in, configs.d_model, configs.embed, configs.freq,
-                                           configs.dropout)
+        self.enc_embedding = ETSEmbedding(configs.enc_in, configs.d_model, configs.dropout)
 
         # Encoder
         self.encoder = Encoder(
@@ -57,7 +57,7 @@ class Model(nn.Module):
         with torch.no_grad():
             if self.training:
                 x_enc = self.transform.transform(x_enc)
-        res = self.enc_embedding(x_enc, x_mark_enc)
+        res = self.enc_embedding(x_enc)
         level, growths, seasons = self.encoder(res, x_enc, attn_mask=None)
 
         growth, season = self.decoder(growths, seasons)
@@ -66,21 +66,21 @@ class Model(nn.Module):
 
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
         x_enc = observed(x_enc, mask)
-        res = self.enc_embedding(x_enc, x_mark_enc)
+        res = self.enc_embedding(x_enc)
         level, growths, seasons = self.encoder(res, x_enc, attn_mask=None)
         growth, season = self.decoder(growths, seasons)
         preds = level[:, -1:] + growth + season
         return preds
 
     def anomaly_detection(self, x_enc):
-        res = self.enc_embedding(x_enc, None)
+        res = self.enc_embedding(x_enc)
         level, growths, seasons = self.encoder(res, x_enc, attn_mask=None)
         growth, season = self.decoder(growths, seasons)
         preds = level[:, -1:] + growth + season
         return preds
 
     def classification(self, x_enc, x_mark_enc):
-        res = self.enc_embedding(x_enc, None)
+        res = self.enc_embedding(x_enc)
         _, growths, seasons = self.encoder(res, x_enc, attn_mask=None)
 
         growths = torch.sum(torch.stack(growths, 0), 0)[:, :self.seq_len, :]

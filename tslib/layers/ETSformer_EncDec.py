@@ -25,6 +25,19 @@ class Transform:
         return x + (torch.randn(x.size(-1)).to(x.device) * self.sigma)
 
 
+class ETSEmbedding(nn.Module):
+    """A causal convolution: a step is embedded from itself and the two before."""
+
+    def __init__(self, c_in, d_model, dropout=0.1):
+        super().__init__()
+        self.conv = nn.Conv1d(c_in, d_model, kernel_size=3, bias=False)
+        self.dropout = nn.Dropout(dropout)
+        nn.init.kaiming_normal_(self.conv.weight)
+
+    def forward(self, x):
+        return self.dropout(self.conv(F.pad(x.transpose(1, 2), (2, 0))).transpose(1, 2))
+
+
 def conv1d_fft(f, g, dim=-1):
     N = f.size(dim)
     M = g.size(dim)

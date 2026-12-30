@@ -14,6 +14,7 @@ from torch.utils._python_dispatch import TorchDispatchMode
 import tslib
 from tslib import build_model, default_args, forecast
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
+from tslib.layers.FourierCorrelation import FourierBlock
 from tslib.models import FEDformer
 from tslib.utils import recipe
 from tslib.utils.tools import save_config
@@ -389,59 +390,19 @@ def test_wavelet_cross_attention_trains_on_keys_of_the_shortest_series(steps):
     assert keys.grad is not None and keys.grad.isfinite().all() and keys.grad[:, :steps].any()
 
 
-def older_fedformer(**settings):
-    """A model as before: its decoder's frequencies are drawn from half the window and the horizon, whatever label_len."""
+@pytest.mark.parametrize("settings", [dict(label_len=12), dict(label_len=0), dict(label_len=0, pred_len=0, task_name="imputation")])
+def test_fedformer_loads_the_frequencies_of_its_checkpoints(settings):
     np.random.seed(0)
-    return build_model("FEDformer", **{**SMALL, "seq_len": 192, "label_len": 12, "pred_len": 64, **settings})
-
-
-@pytest.mark.parametrize("lost", ["self_attention.inner_correlation.modes", "cross_attention.inner_correlation.modes_q"])
-def test_fedformer_refuses_a_checkpoint_whose_frequencies_its_decoder_lacks(lost, tmp_path):
-    # Without start steps the decoder has 64 steps, so frequencies 0 to 32; the checkpoint's go up to 79. Skipped, they would
-    # leave a forecast that ignores part or all of what was trained.
-    model = older_fedformer(label_len=0)
-    state = older_fedformer().state_dict()
-    names = [name for name in state if name.startswith("decoder.") and name.endswith((".modes", ".modes_q"))]
-    assert len(names) == 2 and all(state[name].max() > 32 for name in names)
-    for name in names:
-        if lost not in name:
-            state[name] = torch.arange(32)
-    for strict in (True, False):  # --init loads without strict
-        with pytest.raises(RuntimeError, match="label_len 0.*train"):
-            model.load_state_dict(state, strict=strict)
-    torch.save(state, tmp_path / "checkpoint.pth")
-    save_config(tmp_path, model.args)
-    with pytest.raises(RuntimeError, match="label_len 0.*train"):
-        tslib.load_model(tmp_path)
-
-
-def test_fedformer_loads_a_checkpoint_whose_frequencies_fit():
-    state = older_fedformer().state_dict()
-    for name in state:
-        if name.startswith("decoder.") and name.endswith((".modes", ".modes_q")):
-            state[name] = torch.arange(1, 33)  # 32 is the highest of 64 steps
-    model = older_fedformer(label_len=0)
-    model.load_state_dict(state)
-    assert model.decoder.layers[0].self_attention.inner_correlation.index == list(range(1, 33))
-
-
-@pytest.mark.parametrize("settings", [dict(label_len=12), dict(label_len=0, pred_len=0, task_name="imputation")])
-def test_fedformer_elsewhere_loads_its_checkpoints(settings):
-    # With start steps the authors' decoder skips the frequencies it lacks; the other tasks never use it.
-    older_fedformer(**settings).load_state_dict(older_fedformer(**settings).state_dict())
+    trained, fresh = (build_model("FEDformer", **{**SMALL, "seq_len": 192, "pred_len": 80, **settings}) for _ in range(2))
+    drawn = [[module.index for module in model.modules() if isinstance(module, FourierBlock)] for model in (trained, fresh)]
+    assert drawn[0] != drawn[1]
+    fresh.load_state_dict(trained.state_dict())
+    assert [module.index for module in fresh.modules() if isinstance(module, FourierBlock)] == drawn[0]
 
 
 def test_a_fedformer_without_frequencies_loads_its_own_checkpoint():
     models = [FEDformer.Model(default_args(**{**SMALL, "model": "FEDformer", "label_len": 0}), modes=0) for _ in range(2)]
     models[1].load_state_dict(models[0].state_dict())
-
-
-def test_fedformer_says_that_the_modes_of_an_older_checkpoint_are_lost(caplog):
-    model = build_model("FEDformer", **SMALL)
-    model.load_state_dict(model.state_dict())
-    assert "cannot be recovered" not in caplog.text
-    model.load_state_dict({name: value for name, value in model.state_dict().items() if "modes" not in name})
-    assert "cannot be recovered" in caplog.text
 
 
 @pytest.mark.parametrize("seq_len, pred_len", [(96, 1), (192, 2), (336, 4), (96, 24)])
