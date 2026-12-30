@@ -448,15 +448,52 @@ def test_fedformer_refuses_a_checkpoint_whose_frequencies_its_decoder_lacks(lost
         tslib.load_model(tmp_path)
 
 
-def test_fedformer_loads_a_checkpoint_whose_frequencies_fit():
-    state = fedformer().state_dict()
+def fitting(state, queries):
+    """The state with decoder frequencies that 64 steps have, 0 to 32."""
     for name in state:
         if name.startswith("decoder.") and name.endswith((".modes", ".modes_q")):
-            state[name] = torch.arange(1, 33)  # 32 is the highest of 64 steps
+            state[name] = queries if name.endswith("_q") else torch.arange(1, 33)
+    return state
+
+
+def test_fedformer_loads_a_checkpoint_whose_frequencies_fit():
+    queries = torch.tensor([0, *range(2, 33)])
     model = fedformer(label_len=0)
-    model.load_state_dict(state)
+    model.load_state_dict(fitting(fedformer().state_dict(), queries))
     assert model.decoder.layers[0].self_attention.inner_correlation.index == list(range(1, 33))
-    assert model.decoder.layers[0].cross_attention.inner_correlation.index_q == list(range(1, 33))
+    assert model.decoder.layers[0].cross_attention.inner_correlation.index_q == queries.tolist()
+
+
+def test_fedformer_without_start_steps_refuses_queries_without_frequency_0(tmp_path):
+    # Without start steps and time features the queries are constant: with these the forecast would know the window by its mean alone.
+    model, state = fedformer(label_len=0), fitting(fedformer().state_dict(), torch.arange(1, 33))
+    before = {name: value.clone() for name, value in model.state_dict().items()}
+    for strict in (True, False):
+        with pytest.raises(RuntimeError, match="modes_q.*not read the window"):
+            model.load_state_dict(state, strict=strict)
+        assert all(torch.equal(value, before[name]) for name, value in model.state_dict().items())
+    torch.save(state, tmp_path / "checkpoint.pth")
+    save_config(tmp_path, model.args)
+    with pytest.raises(RuntimeError, match="modes_q.*not read the window"):
+        tslib.load_model(tmp_path)
+
+
+def test_fedformer_with_few_decoder_steps_reads_the_window_or_is_refused():
+    # Two decoder steps have the frequencies 0 and 1, but the authors draw from half the window and the horizon: 32 of 0 to 47.
+    refused, x = [], torch.randn(2, 192, 3)
+    for seed in range(60):
+        np.random.seed(seed)
+        torch.manual_seed(0)
+        try:
+            model = build_model("FEDformer", **{**SMALL, "seq_len": 192, "label_len": 1, "pred_len": 1, "dropout": 0.})
+        except ValueError as error:
+            assert "not read the window" in str(error) and "label_len" in str(error)
+            refused.append(seed)
+            continue
+        forecast(model, x).square().sum().backward()
+        gradient = model.enc_embedding.value_embedding.tokenConv.weight.grad
+        assert gradient is not None and gradient.any(), f"NumPy seed {seed}"
+    assert 44 in refused and len(refused) < 20  # about one draw in ten has neither
 
 
 def test_a_fedformer_without_frequencies_loads_its_own_checkpoint():

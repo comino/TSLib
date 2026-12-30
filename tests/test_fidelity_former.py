@@ -287,6 +287,31 @@ def test_etsformer_drops_values_of_its_embedding():
     torch.testing.assert_close(out, kept * 2 * expected)
 
 
+@pytest.fixture
+def cuda_transforms(monkeypatch):
+    """Under mixed precision CUDA's Fourier transforms take what they get, and 16 bits only for lengths that are a power of two.
+    The CPU's autocast widens them by itself; this refuses as CUDA does."""
+    plain = torch.fft.rfft
+
+    def rfft(values, *args, **kwargs):
+        assert values.dtype not in (torch.float16, torch.bfloat16), "cuFFT only supports dimensions whose sizes are powers of two"
+        return plain(values, *args, **kwargs)
+    monkeypatch.setattr(torch.fft, "rfft", rfft)
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("task", TASKS)
+def test_etsformer_trains_in_mixed_precision(task, dtype, cuda_transforms):
+    model = build("ETSformer", task, dropout=0., e_layers=2, d_layers=2)
+    x = torch.randn(2, 24, 3)
+    with torch.autocast("cpu", dtype=dtype):  # stands in for CUDA's
+        out = run(model, x)
+    out.float().pow(2).sum().backward()
+    assert model.enc_embedding.conv.weight.grad.any()
+    assert all(weight.grad.isfinite().all() for weight in model.parameters() if weight.grad is not None)
+    torch.testing.assert_close(out.float(), run(model, x), rtol=0, atol=0.05)
+
+
 # ---- FEDformer: MAZiqing/FEDformer c0f6b97 ----
 
 @pytest.mark.parametrize("task", TASKS)
@@ -443,7 +468,7 @@ def test_tft_drops_before_every_gate_of_its_residual_networks(tft):
     before, gated = {}, {}
     for name, network in networks.items():
         network.lin_i.register_forward_hook(lambda *given, name=name: before.update({name: given[2]}))
-        network.gate.register_forward_pre_hook(lambda _, given, name=name: gated.update({name: given[0]}))
+        network.gate.glu.register_forward_pre_hook(lambda _, given, name=name: gated.update({name: given[0]}))
     inputs = windows(tft)
     forecast(tft.train(), *inputs)
     # jointly: 3; one by one: 2 static, 3 + 4 past, 4 future; 4 static contexts; 2 in the decoder
@@ -454,3 +479,166 @@ def test_tft_drops_before_every_gate_of_its_residual_networks(tft):
         torch.testing.assert_close(gated[name], kept * before[name] / 0.75)
     forecast(tft.eval(), *inputs)
     assert all(torch.equal(gated[name], before[name]) for name in networks)
+
+
+def test_tft_drops_around_its_lstm_and_its_attention():
+    # apply_gating_layer(lstm_layer, ..., self.dropout_rate) and the same for the attention's output, which has had a dropout of
+    # its own; Dropout(self.dropout)(head) for every head, here one. The gate behind the last network has none.
+    model, seen = build("TemporalFusionTransformer", enc_in=7, n_heads=1, dropout=0.5), {}
+    decoder = model.temporal_fusion_decoder
+    for lstm in (decoder.history_encoder, decoder.future_encoder):
+        lstm.register_forward_hook(lambda _, given, out: (torch.ones_like(out[0]), out[1]))
+    decoder.attention.qkv_linears.register_forward_hook(lambda _, given, out: torch.ones_like(out))
+    decoder.attention.register_forward_hook(lambda _, given, out: torch.ones_like(out))
+    decoder.position_wise_grn.register_forward_hook(lambda _, given, out: torch.ones_like(out))
+    for name, layer in (("lstm", decoder.gate_after_lstm.glu), ("head", decoder.attention.out_projection),
+                        ("attention", decoder.gate_after_attention.glu), ("last", decoder.gate_final.glu)):
+        layer.register_forward_pre_hook(lambda _, given, name=name: seen.update({name: given[0]}))
+    inputs = windows(model)
+    forecast(model.train(), *inputs)
+    assert torch.equal(seen.pop("last"), torch.ones(2, 8, 16))
+    for name, value in seen.items():
+        assert 0.3 < (value != 0).float().mean() < 0.7, name
+        torch.testing.assert_close(value, 2 * (value != 0).float())
+    forecast(model.eval(), *inputs)
+    for name, value in seen.items():
+        torch.testing.assert_close(value, torch.ones_like(value))
+
+
+def test_tft_gates_every_selection_weight_by_itself():
+    # gated_residual_network with an output_size: Dense(output_size) on the inputs, both layers of the gate from the hidden size to
+    # the output's, their sum normalised, nothing behind it; the context's map has no bias, and the static selection no context
+    model = build("TemporalFusionTransformer", enc_in=7, d_model=8)
+    joint, x, context = model.history_vsn.joint_grn, torch.randn(2, 5, 11 * 8), torch.randn(2, 8)
+    shapes = [tuple(layer.weight.shape) for layer in (joint.project_a, joint.gate.glu.fc1, joint.gate.glu.fc2)]
+    assert shapes == [(11, 88), (11, 8), (11, 8)] and joint.lin_c.bias is None
+    hidden = joint.lin_i(F.elu(joint.lin_a(x) + joint.lin_c(context)[:, None]))
+    gated = joint.gate.glu.fc1(hidden) * joint.gate.glu.fc2(hidden).sigmoid()
+    torch.testing.assert_close(joint(x, context), F.layer_norm(joint.project_a(x) + gated, (11,), eps=1e-3))
+
+
+def test_tft_reads_static_covariates_as_they_are(tft):
+    # get_tft_embeddings: regular_inputs[:, 0, i:i + 1]. Within a window they are constant: its own scaling would leave 0.
+    x, x_mark, y_mark = (values[:1].repeat(2, *[1] * (values.dim() - 1)) for values in windows(tft))
+    x[:, :, 0], x[0, :, 3], x[1, :, 3] = 4, 2, 9
+    seen, layer = record(tft.static_encoder, [], inputs=True), tft.embedding.static_embedding[0]
+    with torch.no_grad():
+        out = forecast(tft, x, x_mark, y_mark)
+        torch.testing.assert_close(seen[0][0][1, 0] - seen[0][0][0, 0], 7 * layer.weight[:, 0])
+    assert (out[0, :, [4, 1, 2]] - out[1, :, [4, 1, 2]]).abs().max() > 1e-4  # the static ones tell the two windows apart
+
+
+def test_tft_starts_from_keras_values():
+    # Keras: Dense with a Glorot uniform kernel and a bias of zero, Embedding uniform within 0.05, LayerNormalization with
+    # epsilon 1e-3, LSTM with a Glorot uniform kernel [d, 4 d], an orthogonal recurrent one and one bias, zero but for the forget gate's one.
+    # The attention's queries and keys are a Dense of d_model / n_heads for every head, the values one for all.
+    model = build("TemporalFusionTransformer", enc_in=7, d_model=64, n_heads=4, embed="learned")
+    kernels = [(layer.weight, *layer.weight.shape) for name, layer in model.named_modules()
+               if isinstance(layer, nn.Linear) and not name.endswith("qkv_linears")]
+    kernels += [(part, 16, 64) for part in model.temporal_fusion_decoder.attention.qkv_linears.weight.split(16)]
+    for lstm in (model.temporal_fusion_decoder.history_encoder, model.temporal_fusion_decoder.future_encoder):
+        kernels.append((lstm.weight_ih_l0, 4 * 64, 64))
+        torch.testing.assert_close(lstm.weight_hh_l0.T @ lstm.weight_hh_l0, torch.eye(64), atol=1e-5, rtol=0)
+        forget = torch.zeros(4 * 64)
+        forget[64:128] = 1
+        assert torch.equal(lstm.bias_ih_l0, forget)
+        assert not lstm.bias_hh_l0.any() and not lstm.bias_hh_l0.requires_grad  # PyTorch's second bias would double its steps
+    for kernel, size, inputs in kernels:
+        bound = (6 / (size + inputs)) ** 0.5
+        assert kernel.abs().max() <= bound and kernel.std().item() == pytest.approx(bound / 3 ** 0.5, rel=3 / kernel.numel() ** 0.5)
+    assert not any(layer.bias.any() for layer in model.modules() if isinstance(layer, nn.Linear) and layer.bias is not None)
+    assert {layer.eps for layer in model.modules() if isinstance(layer, nn.LayerNorm)} == {1e-3}
+    tables = [layer.weight for layer in model.modules() if isinstance(layer, nn.Embedding)]
+    assert len(tables) == 4 and all(0.04 < table.abs().max() <= 0.05 for table in tables)
+
+
+def authors_tft(model, x, x_mark, y_mark, dropout):
+    """libs/tft_model.py, get_tft_embeddings and _build_base_graph, from the weights alone. Its inputs are scaled per window, its
+    output back; the order in which the variables are numbered and flattened differs from the authors', which only permutes weights."""
+    a, p, positions = model.args, dict(model.named_parameters()), model.embedding
+    scaled = [x.mean(1, keepdim=True), (x.var(1, keepdim=True, unbiased=False) + 1e-5).sqrt()]
+    dense = lambda name, values: F.linear(values, p[name + ".weight"], p[name + ".bias"])
+
+    def gate(name, values, skip, rate=True):  # apply_gating_layer, add_and_norm
+        values = dropout(values) if rate else values
+        total = skip + dense(name + ".glu.fc1", values) * dense(name + ".glu.fc2", values).sigmoid()
+        return F.layer_norm(total, total.shape[-1:], p[name + ".layer_norm.weight"], p[name + ".layer_norm.bias"], 1e-3)
+
+    def network(name, values, context=None, project=False):  # gated_residual_network
+        hidden = dense(name + ".lin_a", values)
+        hidden = hidden if context is None else hidden + context @ p[name + ".lin_c.weight"].T
+        return gate(name + ".gate", dense(name + ".lin_i", F.elu(hidden)), dense(name + ".project_a", values) if project else values)
+
+    def select(name, values, context=None):  # static_combine_and_mask, lstm_combine_and_mask; values [..., variable, d]
+        weights = network(name + ".joint_grn", values.flatten(-2), context, project=True).softmax(-1)
+        return sum(weights[..., i, None] * network(f"{name}.variable_grns.{i}", values[..., i, :]) for i in range(values.shape[-2]))
+
+    def lstm(name, values, h, c):
+        out = []
+        for step in values.unbind(1):
+            i, f, g, o = (step @ p[name + ".weight_ih_l0"].T + p[name + ".bias_ih_l0"] + h @ p[name + ".weight_hh_l0"].T).chunk(4, -1)
+            c = f.sigmoid() * c + i.sigmoid() * g.tanh()
+            h = o.sigmoid() * c.tanh()
+            out.append(h)
+        return torch.stack(out, 1), h, c
+
+    embed = lambda name, columns: torch.stack([dense(f"embedding.{name}.{i}", column[..., None]) for i, column in enumerate(columns)], -2)
+    selection = enrichment = None
+    h = c = x.new_zeros(len(x), a.d_model)
+    if positions.static_pos:
+        static = select("static_encoder.static_vsn", embed("static_embedding", [x[:, 0, i] for i in positions.static_pos]))
+        selection, c, h, enrichment = (network(f"static_encoder.grns.{i}", static) for i in range(4))
+        selection, enrichment = selection[:, None], enrichment[:, None]
+    observed = embed("observed_embedding", ((x - scaled[0]) / scaled[1])[..., positions.observed_pos].unbind(-1))
+    marks = torch.cat([x_mark, y_mark[:, -a.pred_len:]], 1)
+    if a.embed == "timeF":
+        known = embed("known_embedding.embed", marks.unbind(-1))
+    else:
+        known = torch.stack([p[f"embedding.known_embedding.{name}_embed.weight"][marks[..., i].long()]
+                             for i, name in enumerate(("month", "day", "weekday", "hour"))], -2)
+    past = select("history_vsn", torch.cat([observed, known[:, :a.seq_len]], -2), selection)
+    future = select("future_vsn", known[:, a.seq_len:], selection)
+
+    decoder = "temporal_fusion_decoder."
+    history, h, c = lstm(decoder + "history_encoder", past, h, c)
+    ahead, _, _ = lstm(decoder + "future_encoder", future, h, c)
+    temporal = gate(decoder + "gate_after_lstm", torch.cat([history, ahead], 1), torch.cat([past, future], 1))
+    enriched = network(decoder + "enrichment_grn", temporal, enrichment)
+    parts = [enriched @ part.T for part in p[decoder + "attention.qkv_linears.weight"].split(a.d_model // a.n_heads)]
+    later = 1 - torch.ones(enriched.shape[1], enriched.shape[1], dtype=x.dtype).tril()
+    heads = []
+    for q, k in zip(parts[:a.n_heads], parts[a.n_heads:-1]):  # one layer of values, the last part, for all heads
+        scores = q @ k.mT / (a.d_model // a.n_heads) ** 0.5 - 1e9 * later
+        heads.append(dropout(scores.softmax(-1) @ parts[-1]))
+    attention = dropout(sum(heads) / a.n_heads @ p[decoder + "attention.out_projection.weight"].T)
+    out = network(decoder + "position_wise_grn", gate(decoder + "gate_after_attention", attention, enriched))
+    out = gate(decoder + "gate_final", out, temporal, rate=False)
+    return dense(decoder + "out_projection", out)[:, a.seq_len:] * scaled[1] + scaled[0]
+
+
+@pytest.mark.parametrize("training", [False, True])
+@pytest.mark.parametrize("settings", [dict(data="mixed", enc_in=5, n_heads=4), dict(data="mixed", enc_in=5, embed="learned", d_model=8),
+                                      dict(data="ETTh1", enc_in=7, n_heads=1), dict(data="ETTm1", enc_in=7, freq="t", d_model=8)])
+def test_tft_forecasts_and_learns_as_the_authors(tft, settings, training, monkeypatch):
+    model = build("TemporalFusionTransformer", dropout=0.25, **settings).double().train(training)
+    weights = {name: weight for name, weight in model.named_parameters() if weight.requires_grad}
+    for weight in weights.values():
+        nn.init.normal_(weight, std=0.4)
+    curve = lambda values: values + 0.3 * torch.sin(3 * values)  # in the place of every dropout, the same in both
+    monkeypatch.setattr(nn.Dropout, "forward", lambda layer, values: curve(values) if layer.training and layer.p else values)
+    x, x_mark, y_mark = windows(model)
+    if model.args.freq == "t":
+        x_mark, y_mark = (torch.cat([marks, marks[..., :1] ** 2], -1) for marks in (x_mark, y_mark))
+    if model.args.embed == "learned":
+        x_mark, y_mark = (((marks + 0.5) * 7).floor() for marks in (x_mark, y_mark))
+    x = x.double().cumsum(1)
+    marks = x_mark.double(), y_mark.double()
+    out, expected = forecast(model, x, *marks), authors_tft(model, x, *marks, curve if training else lambda values: values)
+    torch.testing.assert_close(out, expected, rtol=1e-9, atol=1e-10)
+    share = torch.randn_like(out)
+    learned, wanted = (torch.autograd.grad((values * share).sum(), weights.values(), allow_unused=True) for values in (out, expected))
+    for name, gradient, reference in zip(weights, learned, wanted):
+        assert (gradient is None) == (reference is None), name
+        if gradient is not None:
+            torch.testing.assert_close(gradient, reference, rtol=1e-7, atol=1e-9, msg=lambda text: f"{name}: {text}")
+    assert "data" in settings and (settings["data"] != "mixed" or None not in learned)
