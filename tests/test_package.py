@@ -50,7 +50,7 @@ def test_the_wheel_holds_only_tslib_and_forecasts_outside_the_repository(tmp_pat
     needed = [Requirement(line.split(": ", 1)[1]) for line in metadata.splitlines() if line.startswith("Requires-Dist: ")]
     for python in PYTHONS:
         core = {rule.name: str(rule.specifier) for rule in needed if applies(rule, python)}  # installed without any extra
-        assert set(core) == {"torch", "numpy", "pandas", "scikit-learn", "scipy", "einops"} and core["torch"] and core["einops"], python
+        assert set(core) == {"torch", "numpy", "pandas", "scikit-learn", "scipy", "threadpoolctl", "einops"} and core["torch"] and core["einops"], python
     wheel.extractall(tmp_path / "site")
     (tmp_path / "elsewhere").mkdir()
     done = run(f"import sys\nsys.path.insert(0, {str(tmp_path / 'site')!r})\n" + USE
