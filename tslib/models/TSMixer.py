@@ -4,6 +4,14 @@ import torch.nn as nn
 from tslib.utils.revision import Corrected
 
 
+def dense(n_in, n_out):
+    """A linear layer that starts as the authors' (Keras's Dense)."""
+    layer = nn.Linear(n_in, n_out)
+    nn.init.xavier_uniform_(layer.weight)
+    nn.init.zeros_(layer.bias)
+    return layer
+
+
 class Norm(nn.Module):
     """The paper's 2D normalisation: each step of each channel over the batch, as the authors' Keras layer computes it.
     Unlike BatchNorm1d it keeps the variance over n, not n - 1, and takes a batch of one window."""
@@ -35,17 +43,17 @@ class ResBlock(nn.Module):
 
         self.norm1 = Norm(configs)
         self.temporal = nn.Sequential(
-            nn.Linear(configs.seq_len, configs.d_model),
+            dense(configs.seq_len, configs.seq_len),
             nn.ReLU(),
-            nn.Linear(configs.d_model, configs.seq_len),
             nn.Dropout(configs.dropout)
         )
 
         self.norm2 = Norm(configs)
         self.channel = nn.Sequential(
-            nn.Linear(configs.enc_in, configs.d_model),
+            dense(configs.enc_in, configs.d_model),
             nn.ReLU(),
-            nn.Linear(configs.d_model, configs.enc_in),
+            nn.Dropout(configs.dropout),
+            dense(configs.d_model, configs.enc_in),
             nn.Dropout(configs.dropout)
         )
 
@@ -58,7 +66,7 @@ class ResBlock(nn.Module):
 
 
 class Model(Corrected):
-    corrected = 'its blocks normalise before each MLP'
+    corrected = "its blocks have the authors' normalisation, single layer over time and dropouts"
 
     def __init__(self, configs):
         super(Model, self).__init__()
@@ -67,7 +75,7 @@ class Model(Corrected):
         self.model = nn.ModuleList([ResBlock(configs)
                                     for _ in range(configs.e_layers)])
         self.pred_len = configs.pred_len
-        self.projection = nn.Linear(configs.seq_len, configs.pred_len)
+        self.projection = dense(configs.seq_len, configs.pred_len)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
 

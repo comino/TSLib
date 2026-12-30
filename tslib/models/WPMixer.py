@@ -241,6 +241,7 @@ class WPMixerCore(nn.Module):
                                                                 patch_len=self.patch_len,
                                                                 patch_stride=self.patch_stride) for i in
                                                range(len(self.input_w_dim))])
+        self.revin = Normalize(self.channel, affine=True)
 
     def forward(self, xL):
         '''
@@ -252,7 +253,7 @@ class WPMixerCore(nn.Module):
         -------
         xT : Prediction time series: [Batch, prediction_length, output_channel]
         '''
-        x = xL.transpose(1, 2)  # [batch, channel, look_back_length]
+        x = self.revin(xL, 'norm').transpose(1, 2)  # [batch, channel, look_back_length]
 
         # xA: approximation coefficient series,
         # xD: detail coefficient series
@@ -269,13 +270,14 @@ class WPMixerCore(nn.Module):
 
         y = self.Decomposition_model.inv_transform(yA, yD)
         y = y.transpose(1, 2)
-        xT = y[:, -self.pred_length:, :]  # decomposition output is always even, but pred length can be odd
+        y = y[:, -self.pred_length:, :]  # decomposition output is always even, but pred length can be odd
+        xT = self.revin(y, 'denorm')
 
         return xT
 
 
 class Model(Corrected):
-    corrected = 'each wavelet branch normalises its series'
+    corrected = 'the window and each wavelet series are normalised with a learned scale and shift'
 
     def __init__(self, args, tfactor=None, dfactor=None, wavelet=None, level=None, stride=None, no_decomposition=False,
                  embedding_dropout=None):
@@ -316,19 +318,8 @@ class Model(Corrected):
                                        use_amp=self.args.use_amp)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, batch_y_mark):
-        # Normalization
-        means = x_enc.mean(1, keepdim=True).detach()
-        x_enc = x_enc - means
-        stdev = torch.sqrt(torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5)
-        x_enc /= stdev
-
         pred = self.wpmixerCore(x_enc)
-        pred = pred[:, :, -self.args.c_out:]
-
-        # De-Normalization
-        dec_out = pred * (stdev[:, 0, -self.args.c_out:].unsqueeze(1).repeat(1, self.args.pred_len, 1))
-        dec_out = dec_out + (means[:, 0, -self.args.c_out:].unsqueeze(1).repeat(1, self.args.pred_len, 1))
-        return dec_out
+        return pred[:, :, -self.args.c_out:]
 
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':
