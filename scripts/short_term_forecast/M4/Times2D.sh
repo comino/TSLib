@@ -50,7 +50,7 @@ python -u run.py \
   --patch_length 48 32 16 6 3 \
   --loss 'SMAPE' \
   --train_epochs 100 \
-  --patience 1 \
+  --patience 10 \
   --batch_size 128 \
   --learning_rate 0.0001 \
   --des 'Exp' \

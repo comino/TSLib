@@ -20,12 +20,15 @@ python -u run.py --task_name long_term_forecast --is_training 1 --model_id mine 
 | `--no_decay_norm_bias` | No decay on parameters with one dimension: biases and normalisation weights. |
 | `--lradj constant` | The learning rate stays at `--learning_rate`. |
 | `--lradj warmup_cosine` | The rate follows half a cosine from `--learning_rate` down to `--lr_min` (default 0) at the last step. |
-| `--warmup_steps 500` | With either of the two: the rate first rises linearly, reaching `--learning_rate` at step 500. |
+| `--lradj TST` | One cycle, as the code of PatchTST, TimeMixer and Times2D trains: PyTorch's `OneCycleLR`, from a 25th of `--learning_rate` up to it and down to almost nothing. Adam's first beta moves against it, from 0.95 to 0.85 and back. Also for M4. |
+| `--pct_start 0.2` | With `TST`: the share of the steps over which the rate rises. Left out, it is PyTorch's default, 0.3. |
+| `--lradj segrnn` | The schedule of SegRNN's code: a 25th of the rate in the first epoch, the rate in the next three, then a fifth less with every epoch. |
+| `--warmup_steps 500` | With `constant` or `warmup_cosine`: the rate first rises linearly, reaching `--learning_rate` at step 500. |
 | `--clip_grad 1.0` | Scales a gradient whose norm is above 1.0 down to that norm, before every step. |
 | `--init path/checkpoint.pth` | Starts from the weights of a checkpoint; the optimizer starts fresh. |
 
-The two schedules count optimizer steps, not epochs: a run has `--train_epochs` × batches-per-epoch steps, and the
-cosine ends at the last of them. Early stopping (`--patience`) can end a run before that; raise `--patience` if the
+These schedules count optimizer steps, not epochs: a run has `--train_epochs` × batches-per-epoch steps, and the
+cosine and the one cycle end at the last of them. Early stopping (`--patience`) can end a run before that; raise `--patience` if the
 schedule should run to its end. With `--use_amp`, a step that mixed precision skips because its gradients overflow does
 not count: the warmup keeps its length, and the run ends that many steps before the end of the schedule.
 
@@ -39,9 +42,10 @@ error: a model built for 7 series does not take the input layer of one built for
 ## What refuses these flags
 
 - The other five tasks: their experiments do not have this recipe, and a flag that changed nothing would be worse
-  than an error.
+  than an error. M4 is the exception for `--lradj TST` with `--pct_start`.
 - Combinations that would change nothing: `--weight_decay` without `--optim adamw`, `--warmup_steps` with a
-  schedule per epoch, `--lr_min` without `--lradj warmup_cosine`, any training flag with `--is_training 0`, and a `--warmup_steps`
+  schedule per epoch, `--lr_min` without `--lradj warmup_cosine`, `--pct_start` without `--lradj TST`, any training flag with `--is_training 0`
+  (except `--lradj TST` and `segrnn`: the shipped scripts name them, and the same command tests the model), and a `--warmup_steps`
   that leaves the schedule no room (for `warmup_cosine` at least two steps after it). `--init` must name a file.
 
 Mixed precision (`--use_amp`) with `--clip_grad` is written but was never run: it needs a CUDA device.

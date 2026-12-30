@@ -115,7 +115,7 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                 model_optim.zero_grad()
                 if rate:
                     for group in model_optim.param_groups:
-                        group['lr'] = rate(updates)
+                        group.update(rate(updates))
                 batch_x = batch_x.float().to(self.device)
                 batch_y = batch_y.float().to(self.device)
                 batch_x_mark = batch_x_mark.float().to(self.device)

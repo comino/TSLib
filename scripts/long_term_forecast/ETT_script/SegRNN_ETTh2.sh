@@ -20,7 +20,12 @@ python -u run.py \
   --enc_in 7 \
   --d_model 512 \
   --dropout 0.5 \
-  --learning_rate 0.0001 \
+  --learning_rate 0.0002 \
   --des 'Exp' \
-  --itr 1
+  --itr 1 \
+  --label_len 0 \
+  --batch_size 256 \
+  --train_epochs 30 \
+  --patience 10 \
+  --lradj segrnn
 done

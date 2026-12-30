@@ -12,19 +12,21 @@ python -u run.py \
   --data custom \
   --features M \
   --seq_len 96 \
-  --label_len 96 \
+  --label_len 48 \
   --pred_len 96 \
   --enc_in 862 \
   --e_layers 3 \
   --n_heads 4 \
-  --d_model 64 \
-  --d_ff 64 \
+  --d_model 1024 \
+  --d_ff 2024 \
   --dropout 0.5 \
   --patch_length 48 32 16 6 3 \
   --des 'Exp' \
   --itr 1 \
-  --train_epochs 100 \
-  --patience 10
+  --train_epochs 50 \
+  --patience 5 \
+  --batch_size 16 \
+  --lradj TST
 
 
 python -u run.py \
@@ -37,19 +39,21 @@ python -u run.py \
   --data custom \
   --features M \
   --seq_len 96 \
-  --label_len 96 \
+  --label_len 48 \
   --pred_len 192 \
   --enc_in 862 \
   --e_layers 3 \
   --n_heads 4 \
-  --d_model 64 \
-  --d_ff 64 \
+  --d_model 1024 \
+  --d_ff 2024 \
   --dropout 0.5 \
   --patch_length 48 32 16 6 3 \
   --des 'Exp' \
   --itr 1 \
-  --train_epochs 100 \
-  --patience 10
+  --train_epochs 50 \
+  --patience 5 \
+  --batch_size 16 \
+  --lradj TST
 
 
 python -u run.py \
@@ -62,19 +66,21 @@ python -u run.py \
   --data custom \
   --features M \
   --seq_len 96 \
-  --label_len 96 \
+  --label_len 48 \
   --pred_len 336 \
   --enc_in 862 \
   --e_layers 3 \
   --n_heads 4 \
-  --d_model 64 \
-  --d_ff 64 \
+  --d_model 1024 \
+  --d_ff 2024 \
   --dropout 0.5 \
   --patch_length 48 32 16 6 3 \
   --des 'Exp' \
   --itr 1 \
-  --train_epochs 100 \
-  --patience 10
+  --train_epochs 50 \
+  --patience 5 \
+  --batch_size 16 \
+  --lradj TST
 
 
 python -u run.py \
@@ -87,16 +93,18 @@ python -u run.py \
   --data custom \
   --features M \
   --seq_len 96 \
-  --label_len 96 \
+  --label_len 48 \
   --pred_len 720 \
   --enc_in 862 \
   --e_layers 3 \
   --n_heads 4 \
-  --d_model 64 \
-  --d_ff 64 \
+  --d_model 1024 \
+  --d_ff 2024 \
   --dropout 0.5 \
   --patch_length 48 32 16 6 3 \
   --des 'Exp' \
   --itr 1 \
-  --train_epochs 100 \
-  --patience 10
+  --train_epochs 50 \
+  --patience 5 \
+  --batch_size 16 \
+  --lradj TST

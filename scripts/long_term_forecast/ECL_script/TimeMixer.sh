@@ -41,7 +41,9 @@ python -u run.py \
   --patience $patience \
   --down_sampling_layers $down_sampling_layers \
   --down_sampling_method avg \
-  --down_sampling_window $down_sampling_window
+  --down_sampling_window $down_sampling_window \
+  --lradj TST \
+  --pct_start 0.2
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -71,7 +73,9 @@ python -u run.py \
   --patience $patience \
   --down_sampling_layers $down_sampling_layers \
   --down_sampling_method avg \
-  --down_sampling_window $down_sampling_window
+  --down_sampling_window $down_sampling_window \
+  --lradj TST \
+  --pct_start 0.2
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -101,7 +105,9 @@ python -u run.py \
   --patience $patience \
   --down_sampling_layers $down_sampling_layers \
   --down_sampling_method avg \
-  --down_sampling_window $down_sampling_window
+  --down_sampling_window $down_sampling_window \
+  --lradj TST \
+  --pct_start 0.2
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -131,4 +137,6 @@ python -u run.py \
   --patience $patience \
   --down_sampling_layers $down_sampling_layers \
   --down_sampling_method avg \
-  --down_sampling_window $down_sampling_window
+  --down_sampling_window $down_sampling_window \
+  --lradj TST \
+  --pct_start 0.2

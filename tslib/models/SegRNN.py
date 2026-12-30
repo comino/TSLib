@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from tslib.layers.Autoformer_EncDec import series_decomp
-from tslib.layers.StandardNorm import observed
+from tslib.layers.StandardNorm import Normalize, observed
 
 
 class Model(nn.Module):
@@ -36,8 +36,11 @@ class Model(nn.Module):
         )
         self.rnn = nn.GRU(input_size=self.d_model, hidden_size=self.d_model, num_layers=1, bias=True,
                               batch_first=True, bidirectional=False)
-        self.pos_emb = nn.Parameter(torch.randn(self.seg_num_y, self.d_model // 2))
-        self.channel_emb = nn.Parameter(torch.randn(self.enc_in, self.d_model // 2))
+        self.channel_id = getattr(configs, 'channel_id', 1) != 0
+        self.norm = Normalize(self.enc_in) if getattr(configs, 'revin', 0) else None
+        self.pos_emb = nn.Parameter(torch.randn(self.seg_num_y, self.d_model // 2 if self.channel_id else self.d_model))
+        if self.channel_id:
+            self.channel_emb = nn.Parameter(torch.randn(self.enc_in, self.d_model // 2))
 
         self.predict = nn.Sequential(
             nn.Dropout(self.dropout),
@@ -56,8 +59,11 @@ class Model(nn.Module):
         batch_size = x.size(0)
 
         # normalization and permute     b,s,c -> b,c,s
-        seq_last = x[:, -1:, :].detach()
-        x = (x - seq_last).permute(0, 2, 1) # b,c,s
+        if self.norm:
+            x = self.norm(x, 'norm').permute(0, 2, 1)
+        else:
+            seq_last = x[:, -1:, :].detach()
+            x = (x - seq_last).permute(0, 2, 1) # b,c,s
 
         # segment and embedding    b,c,s -> bc,n,w -> bc,n,d
         x = self.valueEmbedding(x.reshape(-1, self.seg_num_x, self.seg_len))
@@ -68,10 +74,10 @@ class Model(nn.Module):
         # m,d//2 -> 1,m,d//2 -> c,m,d//2
         # c,d//2 -> c,1,d//2 -> c,m,d//2
         # c,m,d -> cm,1,d -> bcm, 1, d
-        pos_emb = torch.cat([
-            self.pos_emb.unsqueeze(0).repeat(self.enc_in, 1, 1),
-            self.channel_emb.unsqueeze(1).repeat(1, self.seg_num_y, 1)
-        ], dim=-1).view(-1, 1, self.d_model).repeat(batch_size,1,1)
+        pos_emb = self.pos_emb.unsqueeze(0).repeat(self.enc_in, 1, 1)
+        if self.channel_id:
+            pos_emb = torch.cat([pos_emb, self.channel_emb.unsqueeze(1).repeat(1, self.seg_num_y, 1)], dim=-1)
+        pos_emb = pos_emb.view(-1, 1, self.d_model).repeat(batch_size,1,1)
 
         _, hy = self.rnn(pos_emb, hn.repeat(1, 1, self.seg_num_y).view(1, -1, self.d_model)) # bcm,1,d  1,bcm,d
 
@@ -79,8 +85,8 @@ class Model(nn.Module):
         y = self.predict(hy).view(-1, self.enc_in, self.pred_len)
 
         # permute and denorm
-        y = y.permute(0, 2, 1) + seq_last
-        return y
+        y = y.permute(0, 2, 1)
+        return self.norm(y, 'denorm') if self.norm else y + seq_last
 
     def forecast(self, x_enc):
         # Encoder

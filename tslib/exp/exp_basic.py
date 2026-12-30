@@ -11,7 +11,7 @@ import pkgutil
 # All models will be automatically detected and can be used by specifying their names.
 
 class Exp_Basic(object):
-    RECIPE = False  # the experiment trains with tslib.utils.recipe
+    RECIPE = False  # True: the experiment trains with tslib.utils.recipe; a name: only with this schedule of it
 
     def __init__(self, args):
         self.args = args

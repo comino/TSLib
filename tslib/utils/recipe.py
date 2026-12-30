@@ -7,9 +7,11 @@ from torch import optim
 from tslib.utils.tools import load_weights
 
 OFF = dict(optim='adam', weight_decay=None, no_decay_norm_bias=False, warmup_steps=0, lr_min=0.0, clip_grad=None, init=None,
-           report=False)
+           report=False, pct_start=0.3)
 LATER = dict(lradj='type1', run_seed=None, deterministic=False, is_training=1)  # other fields that arguments built by hand may lack
-PER_EPOCH, PER_STEP = ('type1', 'type2', 'type3', 'cosine'), ('constant', 'warmup_cosine')
+PER_EPOCH, WARM = ('type1', 'type2', 'type3', 'cosine'), ('constant', 'warmup_cosine')
+AUTHORS = ('TST', 'segrnn')  # the schedules of models' own repositories, for the scripts that repeat their experiments
+PER_STEP = WARM + AUTHORS
 
 
 def asked(args):
@@ -19,24 +21,29 @@ def asked(args):
 
 
 def check(args, offered):
-    """Refuse what would be ignored or cannot work; `offered`: the experiment trains with the recipe.
+    """Refuse what would be ignored or cannot work; `offered`: the experiment trains with the recipe, or only with this schedule.
     Arguments built by hand get the fields they lack (a dotdict answers None for those), switched off."""
     for name, off in {**OFF, **LATER}.items():
         if getattr(args, name, None) is None:
             setattr(args, name, off)
-    if offered and args.is_training and args.lradj not in PER_EPOCH + PER_STEP:  # where training reads it
+    if offered is True and args.is_training and args.lradj not in PER_EPOCH + PER_STEP:  # where training reads it
         raise ValueError(f'--lradj {args.lradj}: not one of {", ".join(PER_EPOCH + PER_STEP)}')
     flags = asked(args)
-    if flags and not offered:
-        raise ValueError(f'{", ".join(flags)}: only long_term_forecast offers this, not {args.task_name}')
+    refused = [name for name in flags if offered != args.lradj or name not in ('lradj', 'pct_start')]
+    if refused and offered is not True:
+        raise ValueError(f'{", ".join(refused)}: only long_term_forecast offers this, not {args.task_name}')
     wrong = {'weight_decay': args.optim != 'adamw' and 'needs --optim adamw: its decay is the decoupled one',
              'no_decay_norm_bias': args.optim != 'adamw' and 'needs --optim adamw',
-             'warmup_steps': args.lradj not in PER_STEP and 'needs --lradj constant or warmup_cosine',
+             'warmup_steps': args.lradj not in WARM and 'needs --lradj constant or warmup_cosine',
+             'pct_start': (args.lradj != 'TST' and 'needs --lradj TST')
+                          or (not 0 <= args.pct_start <= 1 and 'must be a share, from 0 to 1'),
              'lr_min': (args.lradj != 'warmup_cosine' and 'needs --lradj warmup_cosine')
                        or (not math.isfinite(args.lr_min) and 'must be a finite number'),
              'init': not os.path.isfile(args.init or '') and f'{args.init!r}: no such file',
              'clip_grad': args.clip_grad is not None and not args.clip_grad > 0 and 'must be above 0'}
     training = [name for name in flags if name not in ('report', 'run_seed', 'deterministic')]
+    if args.lradj in AUTHORS:  # a shipped script with --is_training 0 tests its model
+        training = [name for name in training if name not in ('lradj', 'pct_start')]
     if training and not args.is_training:
         raise ValueError(f'{", ".join(training)}: only a training reads this, and --is_training 0 trains nothing')
     for name in flags:
@@ -58,10 +65,35 @@ def optimizer(model, args):
     return optim.AdamW(weights, lr=args.learning_rate, **decay)
 
 
+def one_cycle(top, pct_start, steps):
+    """PyTorch's OneCycleLR(max_lr=top, pct_start=pct_start, total_steps=steps): the rate rises from top / 25 and falls to
+    top / 250000, each along half a cosine, and Adam's first beta moves against it, 0.95 to 0.85 and back."""
+    peak, last = pct_start * steps - 1, steps - 1
+
+    def settings(step):
+        low, done = (top / 25, step / peak) if step < peak else (top / 25e4, 1 - (step - peak) / ((last - peak) or 1))
+        near = (1 - math.cos(math.pi * done)) / 2  # 0 at the ends, 1 at the peak
+        return {'lr': low + (top - low) * near, 'betas': (0.95 - 0.1 * near, 0.999)}
+    return settings
+
+
+def segrnn(top, epoch_steps):
+    """The schedule of SegRNN's repository, its `type3`: the rate for three epochs, then times 0.8 per epoch. It creates a OneCycleLR
+    and never steps it, which leaves the first epoch at top / 25 and Adam's first beta at 0.95."""
+    def settings(step):
+        epoch = step // epoch_steps
+        return {'lr': top * 0.8 ** max(0, epoch - 3) if epoch else top / 25, 'betas': (0.95, 0.999)}
+    return settings
+
+
 def schedule(args, steps):
-    """The learning rate of each of a run's `steps` optimizer steps (counted from 0), or None for a schedule per epoch."""
+    """What each of a run's `steps` optimizer steps (counted from 0) sets in the optimizer, or None for a schedule per epoch."""
     if args.lradj not in PER_STEP:
         return None
+    if args.lradj == 'TST':
+        return one_cycle(args.learning_rate, args.pct_start, steps)
+    if args.lradj == 'segrnn':
+        return segrnn(args.learning_rate, steps // args.train_epochs)
     warm, top = args.warmup_steps, args.learning_rate
     room = steps - 2 if args.lradj == 'warmup_cosine' else steps  # a cosine needs two steps to go from top to lr_min
     if warm > room:
@@ -70,11 +102,11 @@ def schedule(args, steps):
 
     def rate(step):
         if step < warm:
-            return top * (step + 1) / warm
+            return {'lr': top * (step + 1) / warm}
         if args.lradj == 'constant':
-            return top
+            return {'lr': top}
         done = min(1.0, (step - warm) / max(1, steps - warm - 1))
-        return args.lr_min + (top - args.lr_min) * (1 + math.cos(math.pi * done)) / 2
+        return {'lr': args.lr_min + (top - args.lr_min) * (1 + math.cos(math.pi * done)) / 2}
     return rate
 
 

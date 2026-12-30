@@ -32,7 +32,9 @@ python -u run.py \
   --itr 1 \
   --train_epochs 100 \
   --batch_size 128 \
-  --learning_rate 0.0001
+  --learning_rate 0.0001 \
+  --patience 10 \
+  --lradj TST
 
 
 python -u run.py \
@@ -60,7 +62,9 @@ python -u run.py \
   --itr 1 \
   --train_epochs 100 \
   --batch_size 128 \
-  --learning_rate 0.0001
+  --learning_rate 0.0001 \
+  --patience 10 \
+  --lradj TST
 
 
 python -u run.py \
@@ -88,7 +92,9 @@ python -u run.py \
   --itr 1 \
   --train_epochs 100 \
   --batch_size 128 \
-  --learning_rate 0.0001
+  --learning_rate 0.0001 \
+  --patience 10 \
+  --lradj TST
 
 
 python -u run.py \
@@ -116,4 +122,6 @@ python -u run.py \
   --itr 1 \
   --train_epochs 100 \
   --batch_size 128 \
-  --learning_rate 0.0001
+  --learning_rate 0.0001 \
+  --patience 10 \
+  --lradj TST

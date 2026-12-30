@@ -80,6 +80,9 @@ def build_parser():
                         help='TimeMixer: down sampling method, only support avg, max, conv')
     parser.add_argument('--seg_len', type=int, default=96,
                         help='the length of segmen-wise iteration of SegRNN')
+    parser.add_argument('--channel_id', type=int, default=1, help='SegRNN: 1: the position code also names the series, 0: only the segment')
+    parser.add_argument('--revin', type=int, default=0,
+                        help='SegRNN: 1: standardise each window, 0: subtract its last value')
 
     # optimization
     parser.add_argument('--num_workers', type=int, default=None,
@@ -94,7 +97,9 @@ def build_parser():
     parser.add_argument('--loss', type=str, default='MSE', help='loss function')
     parser.add_argument('--lradj', type=str, default='type1',
                         help='learning rate schedule. Per epoch: type1 (halves), type2, type3, cosine. '
-                             'Per optimizer step, long-term forecasting only: constant, warmup_cosine')
+                             'Per optimizer step, long-term forecasting only: constant, warmup_cosine, '
+                             'TST (one cycle, as the code of PatchTST, TimeMixer and Times2D; also on M4), segrnn (that of SegRNN)')
+    parser.add_argument('--pct_start', type=float, default=0.3, help='with --lradj TST: share of the steps over which the rate rises')
     parser.add_argument('--use_amp', action='store_true', help='use automatic mixed precision training', default=False)
 
     # training recipe of long-term forecasting; without these a run trains as upstream's
@@ -192,6 +197,16 @@ def build_parser():
     parser.add_argument('--dfactor', type=int, default=5, help='WPMixer: expansion factor of the embedding mixer')
     parser.add_argument('--embedding_dropout', type=float, default=None,
                         help='WPMixer: dropout after the patch embedding (default: the value of --dropout)')
+
+    # Koopa
+    parser.add_argument('--dynamic_dim', type=int, default=128, help='Koopa: dimension of the Koopman embedding')
+    parser.add_argument('--hidden_dim', type=int, default=64, help='Koopa: width of the encoders and decoders')
+    parser.add_argument('--hidden_layers', type=int, default=2, help='Koopa: layers of the encoders and decoders')
+    parser.add_argument('--num_blocks', type=int, default=3, help='Koopa: number of blocks')
+    parser.add_argument('--koopa_seg_len', type=int, default=None,
+                        help='Koopa: segment length (default: the horizon, or half the window if the horizon is not shorter than it)')
+    parser.add_argument('--multistep', action='store_true', default=False,
+                        help='Koopa: one operator for the whole horizon instead of one per segment')
 
     # TimeFilter
     parser.add_argument('--alpha', type=float, default=0.1, help='KNN for Graph Construction')
