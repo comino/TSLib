@@ -86,7 +86,7 @@ def pins(name):
 
 
 ASKED = {  # what the pinned packages that this suite does not install ask for, from PyPI
-    ("timesfm", "1.3.0"): ">=3.10,<3.12", ("jax", "0.8.1"): ">=3.11", ("tirex-ts", "1.3.0"): ">=3.11", ("chronos-forecasting", "2.2.1"): ">=3.10",
+    ("timesfm", "3.0.2"): ">=3.10", ("jax", "0.8.1"): ">=3.11", ("tirex-ts", "1.3.0"): ">=3.11", ("chronos-forecasting", "2.2.1"): ">=3.10",
     ("jaxtyping", "0.3.4"): ">=3.10"}
 
 
@@ -99,7 +99,18 @@ def test_the_python_the_pages_name_is_the_one_the_pinned_requirements_install_on
                  if pins("requirements-test.txt").get(name) == version == metadata.version(name)}
     assert {"numpy", "scipy", "pandas"} <= {name for name, _ in installed} and set(ASKED) <= set(pinned.items())
     fits = lambda python: all(SpecifierSet(asked or "").contains(python) for asked in (ASKED | installed).values())
-    assert [python for python in PYTHONS if fits(python)] == ["3.11"]
+    assert [python for python in PYTHONS if fits(python)] == ["3.11", "3.12", "3.13"]
+    assert "Python 3.11 to 3.13" in (ROOT / "requirements.txt").read_text() and "Python 3.11, 3.12 or 3.13" in (ROOT / "docs/research/index.md").read_text()
+
+
+@pytest.mark.parametrize("name, broken, works", [
+    ("timesfm", ["1.2.9", "1.3.0"], "3.0.2"),  # TimesFM_2p5_200M_torch and ForecastConfig came with 2.0.0 (the wheels on PyPI)
+    ("transformers", ["5.0.0", "5.27.1"], "4.57.3")])  # TimeMoE and Sundial forecast NaN on 5.27.1
+def test_the_pretrained_models_get_a_version_they_run_on(name, broken, works):
+    import tomllib
+    extra, = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["optional-dependencies"][name]
+    for asked in (Requirement(extra).specifier, SpecifierSet(f"=={pins('requirements.txt')[name]}")):
+        assert works in asked and not [version for version in broken if version in asked]
 
 
 @pytest.mark.parametrize("python", PYTHONS)
