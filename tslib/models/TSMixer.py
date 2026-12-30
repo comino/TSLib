@@ -1,10 +1,28 @@
 import torch.nn as nn
+import torch.nn.functional as F
+
+from tslib.utils.revision import Corrected
+
+
+class Norm(nn.BatchNorm1d):
+    """The paper's 2D normalisation: each step of each channel over the batch, with the authors' (Keras's) constants."""
+
+    def __init__(self, configs):
+        super(Norm, self).__init__(configs.seq_len * configs.enc_in, eps=1e-3, momentum=0.01)
+
+    def forward(self, x):
+        # x: [B, L, D]
+        flat = x.flatten(1)
+        if self.training and len(x) == 1:  # one window has no batch statistics: the running ones serve
+            return F.batch_norm(flat, self.running_mean, self.running_var, self.weight, self.bias, eps=self.eps).view(x.shape)
+        return super(Norm, self).forward(flat).view(x.shape)
 
 
 class ResBlock(nn.Module):
     def __init__(self, configs):
         super(ResBlock, self).__init__()
 
+        self.norm1 = Norm(configs)
         self.temporal = nn.Sequential(
             nn.Linear(configs.seq_len, configs.d_model),
             nn.ReLU(),
@@ -12,6 +30,7 @@ class ResBlock(nn.Module):
             nn.Dropout(configs.dropout)
         )
 
+        self.norm2 = Norm(configs)
         self.channel = nn.Sequential(
             nn.Linear(configs.enc_in, configs.d_model),
             nn.ReLU(),
@@ -21,13 +40,15 @@ class ResBlock(nn.Module):
 
     def forward(self, x):
         # x: [B, L, D]
-        x = x + self.temporal(x.transpose(1, 2)).transpose(1, 2)
-        x = x + self.channel(x)
+        x = x + self.temporal(self.norm1(x).transpose(1, 2)).transpose(1, 2)
+        x = x + self.channel(self.norm2(x))
 
         return x
 
 
-class Model(nn.Module):
+class Model(Corrected):
+    corrected = 'its blocks normalise before each MLP'
+
     def __init__(self, configs):
         super(Model, self).__init__()
         self.task_name = configs.task_name

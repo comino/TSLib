@@ -5,6 +5,7 @@ from tslib.layers.Autoformer_EncDec import series_decomp, series_decomp_multi
 import torch.nn.functional as F
 from tslib.layers.Conv_Blocks import PointwiseConv1d
 from tslib.layers.StandardNorm import observed
+from tslib.utils.revision import Corrected
 
 
 class MIC(nn.Module):
@@ -39,7 +40,6 @@ class MIC(nn.Module):
         # feedforward network
         self.conv1 = PointwiseConv1d(in_channels=feature_size, out_channels=feature_size * 4, kernel_size=1)
         self.conv2 = PointwiseConv1d(in_channels=feature_size * 4, out_channels=feature_size, kernel_size=1)
-        self.norm1 = nn.LayerNorm(feature_size)
         self.norm2 = nn.LayerNorm(feature_size)
 
         self.norm = torch.nn.LayerNorm(feature_size)
@@ -81,8 +81,8 @@ class MIC(nn.Module):
             mg = torch.cat((mg, multi[i].unsqueeze(1)), dim=1)
         mg = self.merge(mg.permute(0, 3, 1, 2)).squeeze(-2).permute(0, 2, 1)
 
-        y = self.norm1(mg)
-        y = self.conv2(self.conv1(y.transpose(-1, 1))).transpose(-1, 1)
+        y = self.drop(F.relu(self.conv1(mg.transpose(-1, 1))))
+        y = self.conv2(y).transpose(-1, 1)
 
         return self.norm2(mg + y)
 
@@ -105,10 +105,12 @@ class SeasonalPrediction(nn.Module):
         return self.projection(dec)
 
 
-class Model(nn.Module):
+class Model(Corrected):
     """
     Paper link: https://openreview.net/pdf?id=zt53IDUR1U
     """
+    corrected = 'the feed-forward layers have their ReLU and dropout, and no norm before them'
+
     def __init__(self, configs, conv_kernel=[12, 16]):
         """
         conv_kernel: downsampling and upsampling convolution kernel_size
