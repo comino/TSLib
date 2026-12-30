@@ -8,10 +8,11 @@ import pytest
 import torch
 from torch import nn
 
-from tests.test_bughunt_exp import bare
+from tests.test_bughunt_exp import Level, bare
 from tslib import default_args, forecast
 from tslib.data_provider.m4 import M4Meta
 from tslib.exp.exp_anomaly_detection import Exp_Anomaly_Detection
+from tslib.exp.exp_imputation import Exp_Imputation
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
 from tslib.exp.exp_short_term_forecasting import Exp_Short_Term_Forecast
 from tslib.exp.exp_zero_shot_forecasting import Exp_Zero_Shot_Forecast
@@ -31,6 +32,19 @@ class Output(nn.Module):
 
     def forward(self, x, *_):
         return self.out(x)
+
+
+# --- which weights a run keeps ------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize('Exp, task', [(Exp_Long_Term_Forecast, 'long_term_forecast'), (Exp_Imputation, 'imputation'),
+                                       (Exp_Anomaly_Detection, 'anomaly_detection')])
+def test_a_run_keeps_the_weights_that_are_best_on_the_validation_split(work, Exp, task):
+    # training drives the one weight, the level of the output, by about 1 per epoch past the validation level to the test level
+    levels = {'train': 9., 'val': 2., 'test': 3.}
+    exp = bare(Exp, Level(lambda w, x: w.expand_as(x)), task_name=task, seq_len=4, label_len=2, pred_len=2, mask_rate=1.0,
+               train_epochs=3, learning_rate=1.0, lradj='type3')  # type3: the rate stays for three epochs
+    exp._get_data = lambda flag: (None, [[torch.full((1, 4, 1), levels[flag])] * (2 if task == 'anomaly_detection' else 4)])
+    assert exp.train('run').w.item() == pytest.approx(2, abs=0.3)
 
 
 # --- anomaly detection ------------------------------------------------------------------------------------------------
@@ -98,6 +112,17 @@ def test_a_step_at_the_threshold_is_no_anomaly(machine):  # solver.py: test_ener
     labels = np.concatenate([np.arange(40)[i:i + 8] >= 30 for i in range(33)])
     told = re.search(r'Accuracy : ([\d.]+)', (machine[2] / 'result_anomaly_detection.txt').read_text()).group(1)
     assert float(told) == pytest.approx(1 - labels.mean(), abs=1e-4), 'all steps would be anomalies, or some'
+
+
+def test_an_alarm_in_an_event_finds_all_of_it(work):
+    # point adjustment, solver.py of the Anomaly Transformer: one alarm marks every step of its event, a false alarm only itself
+    rows = {'train': torch.zeros(1, 8, 1), 'test': torch.tensor([0., 0, 3, 0, 0, 0, 0, 3]).reshape(1, 8, 1)}
+    events = torch.tensor([0, 1, 1, 1, 0, 1, 1, 0]).reshape(1, 8, 1)  # the first one is found, the second one missed
+    exp = bare(Exp_Anomaly_Detection, Output(torch.zeros_like), task_name='anomaly_detection', anomaly_ratio=25)
+    exp._get_data = lambda flag: (None, [(rows[flag], events)])
+    exp.test('run')
+    told = [float(number) for number in re.findall(r' : ([\d.]+)', (work / 'result_anomaly_detection.txt').read_text())]
+    assert told == pytest.approx([5 / 8, 3 / 4, 3 / 5, 2 / 3], abs=1e-4)  # accuracy, precision, recall, F: 3 of 5 steps, 1 false
 
 
 def test_the_protocol_page_names_the_threshold():
@@ -244,6 +269,17 @@ def test_m4_scores_the_files_the_experiment_wrote(capsys):
     scores = {name: {float(number) for number in re.findall(r'(?<![\w.])\d+\.\d+', line)}
               for name, line in re.findall(r'^(smape|mape|owa): (.*)$', printed, flags=re.M)}
     assert scores == {'smape': {66.667}, 'mape': {100.0}, 'owa': {1.0}}  # 200 * t / 3t, 100 * t / t, as good as Naive2
+
+
+def test_the_m4_decoder_reads_the_end_of_the_input_window_and_no_target(work):  # as in the authors' experiments
+    write_m4(['Yearly'], 6)
+    exp, seen = Exp_Short_Term_Forecast(m4_args()), []
+    exp.model = Level(lambda w, x: w.expand(len(x), 6, 1))
+    exp.model.register_forward_pre_hook(lambda model, inputs: seen.append((model.training, inputs[0], inputs[2])))
+    exp.train('run')
+    assert {training for training, _, _ in seen} == {True, False}
+    for _, window, decoder in seen:
+        assert torch.equal(decoder, torch.cat([window[:, -6:], torch.zeros(len(window), 6, 1)], dim=1)) and window[:, -6:].all()
 
 
 @pytest.mark.parametrize('pattern, horizon', [('Hourly', 48), ('Weekly', 13), ('Yearly', 6)])
