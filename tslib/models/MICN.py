@@ -120,15 +120,17 @@ class Model(Corrected):
         """
         super(Model, self).__init__()
 
+        # the steps the convolutions see: only a forecast appends its horizon to the window
+        steps = configs.seq_len + (configs.pred_len if 'forecast' in configs.task_name else 0)
         decomp_kernel = []  # kernel of decomposition operation
         isometric_kernel = []  # kernel of isometric convolution
         for ii in conv_kernel:
             if ii % 2 == 0:  # the kernel of decomposition operation must be odd
                 decomp_kernel.append(ii + 1)
-                isometric_kernel.append((configs.seq_len + configs.pred_len + ii) // ii)
+                isometric_kernel.append((steps + ii) // ii)
             else:
                 decomp_kernel.append(ii)
-                isometric_kernel.append((configs.seq_len + configs.pred_len + ii - 1) // ii)
+                isometric_kernel.append((steps + ii - 1) // ii)
 
         self.task_name = configs.task_name
         self.pred_len = configs.pred_len
@@ -183,7 +185,7 @@ class Model(Corrected):
         seasonal_init_enc, trend = self.decomp_multi(x_enc)
 
         # embedding
-        dec_out = self.dec_embedding(seasonal_init_enc, x_mark_dec)
+        dec_out = self.dec_embedding(seasonal_init_enc, x_mark_enc)
         dec_out = self.conv_trans(dec_out)
         dec_out = dec_out + trend
         return dec_out
