@@ -37,6 +37,13 @@ class Exp_Imputation(Exp_Basic):
         criterion = nn.MSELoss()
         return criterion
 
+    def _hide(self, batch_x):
+        """The input with 0 where a value is missing, the mask that says so to the model, and which values the loss compares: the
+        hidden ones. A gap of the file is missing too, but nobody knows its value."""
+        hidden = torch.rand(batch_x.shape).to(self.device) <= self.args.mask_rate
+        gaps = batch_x.isnan()
+        return batch_x.masked_fill(hidden | gaps, 0), (~(hidden | gaps)).float(), hidden & ~gaps
+
     def vali(self, vali_data, vali_loader, criterion):
         total_loss = []
         self.model.eval()
@@ -45,17 +52,7 @@ class Exp_Imputation(Exp_Basic):
                 batch_x = batch_x.float().to(self.device)
                 batch_x_mark = batch_x_mark.float().to(self.device)
 
-                # random mask
-                B, T, N = batch_x.shape
-                """
-                B = batch size
-                T = seq len
-                N = number of features
-                """
-                mask = torch.rand((B, T, N)).to(self.device)
-                mask[mask <= self.args.mask_rate] = 0  # masked
-                mask[mask > self.args.mask_rate] = 1  # remained
-                inp = batch_x.masked_fill(mask == 0, 0)
+                inp, mask, scored = self._hide(batch_x)
 
                 outputs = self.model(inp, batch_x_mark, None, None, mask)
 
@@ -64,16 +61,15 @@ class Exp_Imputation(Exp_Basic):
 
                 # add support for MS
                 batch_x = batch_x[:, :, f_dim:]
-                mask = mask[:, :, f_dim:]
+                scored = scored[:, :, f_dim:]
 
-                if not (mask == 0).any():  # nothing to impute: no error, not NaN
+                if not scored.any():  # nothing to impute: no error, not NaN
                     continue
 
                 pred = outputs.detach()
                 true = batch_x.detach()
-                mask = mask.detach()
 
-                loss = criterion(pred[mask == 0], true[mask == 0])
+                loss = criterion(pred[scored], true[scored])
                 total_loss.append(loss.item())
         total_loss = np.average(total_loss)
         self.model.train()
@@ -109,15 +105,11 @@ class Exp_Imputation(Exp_Basic):
                 batch_x = batch_x.float().to(self.device)
                 batch_x_mark = batch_x_mark.float().to(self.device)
 
-                # random mask
-                B, T, N = batch_x.shape
-                mask = torch.rand((B, T, N)).to(self.device)
-                mask[mask <= self.args.mask_rate] = 0  # masked
-                mask[mask > self.args.mask_rate] = 1  # remained
+                inp, mask, scored = self._hide(batch_x)
                 f_dim = -1 if self.args.features == 'MS' else 0
-                if not (mask[:, :, f_dim:] == 0).any():  # nothing to impute; before the model, which may keep a loss for the step
+                scored = scored[:, :, f_dim:]
+                if not scored.any():  # nothing to impute; before the model, which may keep a loss for the step
                     continue
-                inp = batch_x.masked_fill(mask == 0, 0)
 
                 outputs = self.model(inp, batch_x_mark, None, None, mask)
 
@@ -125,9 +117,8 @@ class Exp_Imputation(Exp_Basic):
 
                 # add support for MS
                 batch_x = batch_x[:, :, f_dim:]
-                mask = mask[:, :, f_dim:]
 
-                loss = criterion(outputs[mask == 0], batch_x[mask == 0])
+                loss = criterion(outputs[scored], batch_x[scored])
                 train_loss.append(loss.item())
 
                 if (i + 1) % 100 == 0:
@@ -154,9 +145,7 @@ class Exp_Imputation(Exp_Basic):
                 break
             adjust_learning_rate(model_optim, epoch + 1, self.args)
 
-        best_model_path = path + '/' + 'checkpoint.pth'
-        load_weights(self.model, best_model_path, self.device)
-
+        early_stopping.restore(self.model)
         return self.model
 
     def test(self, setting, test=0):
@@ -167,7 +156,7 @@ class Exp_Imputation(Exp_Basic):
 
         preds = []
         trues = []
-        masks = []
+        scores = []
         folder_path = './test_results/' + setting + '/'
         if not os.path.exists(folder_path):
             os.makedirs(folder_path)
@@ -178,12 +167,7 @@ class Exp_Imputation(Exp_Basic):
                 batch_x = batch_x.float().to(self.device)
                 batch_x_mark = batch_x_mark.float().to(self.device)
 
-                # random mask
-                B, T, N = batch_x.shape
-                mask = torch.rand((B, T, N)).to(self.device)
-                mask[mask <= self.args.mask_rate] = 0  # masked
-                mask[mask > self.args.mask_rate] = 1  # remained
-                inp = batch_x.masked_fill(mask == 0, 0)
+                inp, mask, scored = self._hide(batch_x)
 
                 # imputation
                 outputs = self.model(inp, batch_x_mark, None, None, mask)
@@ -201,17 +185,15 @@ class Exp_Imputation(Exp_Basic):
                 true = batch_x.detach().cpu().numpy()
                 preds.append(pred)
                 trues.append(true)
-                masks.append(mask.detach().cpu())
+                scores.append(scored[:, :, f_dim:].cpu())
 
                 if i % 20 == 0:
-                    filled = true[0, :, -1].copy()
-                    filled = filled * mask[0, :, -1].detach().cpu().numpy() + \
-                             pred[0, :, -1] * (1 - mask[0, :, -1].detach().cpu().numpy())
+                    filled = np.where(mask[0, :, -1].cpu().numpy() == 1, true[0, :, -1], pred[0, :, -1])
                     visual(true[0, :, -1], filled, os.path.join(folder_path, str(i) + '.pdf'))
 
         preds = np.concatenate(preds, 0)
         trues = np.concatenate(trues, 0)
-        masks = np.concatenate(masks, 0)
+        scores = np.concatenate(scores, 0)
         print('test shape:', preds.shape, trues.shape)
 
         # result save
@@ -219,7 +201,7 @@ class Exp_Imputation(Exp_Basic):
         if not os.path.exists(folder_path):
             os.makedirs(folder_path)
 
-        mae, mse, rmse, mape, mspe = metric(preds[masks == 0], trues[masks == 0])
+        mae, mse, rmse, mape, mspe = metric(preds[scores], trues[scores])
         print('mse:{}, mae:{}'.format(mse, mae))
         f = open("result_imputation.txt", 'a')
         f.write(setting + "  \n")

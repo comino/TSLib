@@ -18,6 +18,8 @@ warnings.filterwarnings('ignore')
 
 
 class Exp_Short_Term_Forecast(Exp_Basic):
+    LOSSES = ('MSE', 'MAPE', 'MASE', 'SMAPE')
+
     def __init__(self, args):
         super(Exp_Short_Term_Forecast, self).__init__(args)
 
@@ -122,9 +124,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
 
             adjust_learning_rate(model_optim, epoch + 1, self.args)
 
-        best_model_path = path + '/' + 'checkpoint.pth'
-        load_weights(self.model, best_model_path, self.device)
-
+        early_stopping.restore(self.model)
         return self.model
 
     def vali(self, train_loader, vali_loader, criterion):

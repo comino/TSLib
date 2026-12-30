@@ -96,6 +96,7 @@ class EarlyStopping:
         self.early_stop = False
         self.val_loss_min = np.inf
         self.delta = delta
+        self.best = None
 
     def __call__(self, val_loss, model, path):
         score = -val_loss
@@ -116,7 +117,16 @@ class EarlyStopping:
         if self.verbose:
             print(f'Validation loss decreased ({self.val_loss_min:.6f} --> {val_loss:.6f}).  Saving model ...')
         save_run(path, model, self.args, self.data)
+        self.best = model.state_dict()
+        for name, weight in self.best.items():
+            self.best[name] = weight.to('cpu', copy=True)
         self.val_loss_min = val_loss
+
+    def restore(self, model):
+        """Give the model its best weights back. Not from the folder: a run of the same name may have written there since."""
+        if self.best is None:
+            raise ValueError('nothing was trained: pass --train_epochs of at least 1, or --is_training 0 to test a saved model')
+        model.load_state_dict(self.best)
 
 
 class dotdict(dict):

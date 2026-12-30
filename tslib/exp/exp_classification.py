@@ -147,9 +147,7 @@ class Exp_Classification(Exp_Basic):
                 print("Early stopping")
                 break
 
-        best_model_path = path + '/' + 'checkpoint.pth'
-        load_weights(self.model, best_model_path, self.device)
-
+        early_stopping.restore(self.model)
         return self.model
 
     def test(self, setting, test=0):
