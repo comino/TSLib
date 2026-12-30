@@ -24,7 +24,7 @@ A training step and a forecast for 32 windows of 96 steps and 7 series, 96 steps
 | MambaSimple |  |  |  | 153,536 | 28,499 | 223 |
 | MultiPatchFormer | 16,394,368 | 245 | 105 | 209,280 | 11 | 3.1 |
 | Nonstationary_Transformer | 10,589,895 | 692 | 220 | 170,951 | 81 | 28 |
-| PAttn | 1,650,272 | 163 | 41 | 91,680 | 5.5 | 1.5 |
+| PAttn | 1,648,224 | 163 | 41 | 91,424 | 5.5 | 1.5 |
 | PatchTST | 6,909,024 | 242 | 77 | 142,560 | 9.5 | 2.7 |
 | Pyraformer | 7,615,008 | 439 | 124 | 202,640 | 48 | 12 |
 | SCINet | 48,672 | 24 | 5.7 | 48,672 | 23 | 5.6 |
