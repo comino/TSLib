@@ -40,7 +40,7 @@ class SavedModes(nn.Module):
 
 
 # ########## fourier layer #############
-class FourierBlock(SavedModes):
+class FourierBlock(nn.Module):
     index = property(lambda self: self.modes.tolist())
 
     def __init__(self, in_channels, out_channels, n_heads, seq_len, modes=0, mode_select_method='random'):
@@ -97,7 +97,7 @@ class FourierBlock(SavedModes):
         return (x, None)
 
 # ########## Fourier Cross Former ####################
-class FourierCrossAttention(SavedModes):
+class FourierCrossAttention(nn.Module):
     index_q = property(lambda self: self.modes_q.tolist())
     index_kv = property(lambda self: self.modes_kv.tolist())
 
@@ -164,7 +164,7 @@ class FourierCrossAttention(SavedModes):
         # perform attention mechanism on frequency domain
         xqk_ft = (self.compl_mul1d("bhex,bhey->bhxy", xq_ft_, xk_ft_))
         if self.activation == 'tanh':
-            xqk_ft = torch.complex(xqk_ft.real.tanh(), xqk_ft.imag.tanh())
+            xqk_ft = xqk_ft.tanh()
         elif self.activation == 'softmax':
             xqk_ft = torch.softmax(abs(xqk_ft), dim=-1)
             xqk_ft = torch.complex(xqk_ft, torch.zeros_like(xqk_ft))

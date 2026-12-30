@@ -440,7 +440,7 @@ class FourierCrossAttentionW(nn.Module):
             xk_ft_[:, :, :, i] = xk_ft[:, :, :, j]
         xqk_ft = (self.compl_mul1d("bhex,bhey->bhxy", xq_ft_, xk_ft_))
         if self.activation == 'tanh':
-            xqk_ft = torch.complex(xqk_ft.real.tanh(), xqk_ft.imag.tanh())
+            xqk_ft = xqk_ft.tanh()
         elif self.activation == 'softmax':
             xqk_ft = torch.softmax(abs(xqk_ft), dim=-1)
             xqk_ft = torch.complex(xqk_ft, torch.zeros_like(xqk_ft))

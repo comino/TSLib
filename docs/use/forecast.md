@@ -22,7 +22,7 @@ future = model.predict()                                              # [24, 2]:
 - **It scales** each series, and turns the forecast back into your units.
 - **It holds back the newest fifth** of the steps and does not train on them. Training stops when the error there has not improved for three epochs, and the best weights are kept. `fit(frame, validation=0.1)` holds back less.
 - **It tells you how good the model is.** `model.validation_error` holds, for each series, the error on the held-back steps relative to repeating the last known value (not a number for a series that stands still there). Below 1 the model beats that; near or above 1 it has learned little. Here `load` is far below 1, and `price` is near 1: it is a random walk, and nothing forecasts that better than its last value.
-- **It passes the calendar on.** With dates as index, a model that reads calendar features gets the hour, weekday and so on of every step. DLinear and PatchTST read the values only.
+- **It passes the calendar on.** With dates as index, a model that reads calendar features gets the hour, weekday and so on of every step. DLinear, ETSformer and PatchTST read the values only.
 
 ## Your data
 
@@ -87,5 +87,6 @@ ahead = prediction[0] * std + mean                         # [24, 3], back in yo
 ```
 
 Some models can use calendar features of each step. Pass them as `forecast(model, x, x_mark, y_mark)`; without them the call above is enough. The exception is TemporalFusionTransformer: it needs both.
+Pyraformer takes both or none: it reads the first step of the horizon next to the window.
 
 Next: [choose a model](choose.md).

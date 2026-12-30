@@ -86,27 +86,34 @@ class EncoderLayer(nn.Module):
             FullAttention(mask_flag=True, factor=0,
                           attention_dropout=dropout, output_attention=False),
             d_model, n_head)
+        self.normalize_before = normalize_before
+        self.layer_norm = nn.LayerNorm(d_model, eps=1e-6)
+        self.dropout = nn.Dropout(dropout)
         self.pos_ffn = PositionwiseFeedForward(
             d_model, d_inner, dropout=dropout, normalize_before=normalize_before)
 
     def forward(self, enc_input, slf_attn_mask=None):
         attn_mask = RegularMask(slf_attn_mask)
+        query = self.layer_norm(enc_input) if self.normalize_before else enc_input
         enc_output, _ = self.slf_attn(
-            enc_input, enc_input, enc_input, attn_mask=attn_mask)
+            query, enc_input, enc_input, attn_mask=attn_mask)
+        enc_output = self.dropout(enc_output) + enc_input
+        if not self.normalize_before:
+            enc_output = self.layer_norm(enc_output)
         enc_output = self.pos_ffn(enc_output)
         return enc_output
 
 
 class Encoder(nn.Module):
-    """ A encoder model with self attention mechanism. """
+    """ A encoder model with self attention mechanism; its input has `extra` steps behind the window. """
 
-    def __init__(self, configs, window_size, inner_size):
+    def __init__(self, configs, window_size, inner_size, extra=0):
         super().__init__()
 
         d_bottleneck = configs.d_model//4
 
         self.mask, self.all_size = get_mask(
-            configs.seq_len, window_size, inner_size)
+            configs.seq_len + extra, window_size, inner_size)
         self.indexes = refer_points(self.all_size, window_size)
         self.layers = nn.ModuleList([
             EncoderLayer(configs.d_model, configs.d_ff, configs.n_heads, dropout=configs.dropout,

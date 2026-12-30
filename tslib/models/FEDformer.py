@@ -1,19 +1,21 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from tslib.layers.Embed import DataEmbedding
+from tslib.layers.Embed import DataEmbedding_wo_pos
 from tslib.layers.AutoCorrelation import AutoCorrelationLayer
 from tslib.layers.FourierCorrelation import FourierBlock, FourierCrossAttention
 from tslib.layers.MultiWaveletCorrelation import MultiWaveletCross, MultiWaveletTransform
 from tslib.layers.Autoformer_EncDec import Encoder, Decoder, EncoderLayer, DecoderLayer, my_Layernorm, series_decomp
 from tslib.layers.StandardNorm import observed
+from tslib.utils.revision import Corrected
 
 
-class Model(nn.Module):
+class Model(Corrected):
     """
     FEDformer performs the attention mechanism on frequency domain and achieved O(N) complexity
     Paper link: https://proceedings.mlr.press/v162/zhou22g.html
     """
+    corrected = 'no positional encodings, and the complex tanh in the cross-attention'
 
     def __init__(self, configs, version='fourier', mode_select='random', modes=32):
         """
@@ -38,10 +40,11 @@ class Model(nn.Module):
 
         # Decomp
         self.decomp = series_decomp(configs.moving_avg)
-        self.enc_embedding = DataEmbedding(configs.enc_in, configs.d_model, configs.embed, configs.freq,
-                                           configs.dropout)
-        self.dec_embedding = DataEmbedding(configs.dec_in, configs.d_model, configs.embed, configs.freq,
-                                           configs.dropout)
+        # the series-wise attention is sequential itself: the authors leave the positions out
+        self.enc_embedding = DataEmbedding_wo_pos(configs.enc_in, configs.d_model, configs.embed, configs.freq,
+                                                  configs.dropout)
+        self.dec_embedding = DataEmbedding_wo_pos(configs.dec_in, configs.d_model, configs.embed, configs.freq,
+                                                  configs.dropout)
 
         if self.version == 'Wavelets':
             encoder_self_att = MultiWaveletTransform(ich=configs.d_model, L=1, base='legendre')
@@ -121,15 +124,6 @@ class Model(nn.Module):
             self.act = F.gelu
             self.dropout = nn.Dropout(configs.dropout)
             self.projection = nn.Linear(configs.d_model * configs.seq_len, configs.num_class)
-
-    def _load_from_state_dict(self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs):
-        # with start steps the authors' decoder skips the frequencies it lacks, in training as in the forecast
-        if 'forecast' in self.task_name and self.label_len == 0:
-            for name, modes in state_dict.items():
-                if name.startswith(prefix + 'decoder.') and name.endswith(('.modes', '.modes_q')) and (modes > self.pred_len // 2).any():
-                    error_msgs.append(f'{name} holds frequencies up to {modes.max()}, but with label_len 0 the decoder has '
-                                      f'{self.pred_len} steps, so none above {self.pred_len // 2}: train the model again')
-        super()._load_from_state_dict(state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         # decomp init
