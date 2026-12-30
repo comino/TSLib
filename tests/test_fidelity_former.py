@@ -552,6 +552,13 @@ def test_tft_starts_from_keras_values():
     assert len(tables) == 4 and all(0.04 < table.abs().max() <= 0.05 for table in tables)
 
 
+def test_tft_keeps_the_sinusoids_of_fixed_calendar_embeddings():
+    model = build("TemporalFusionTransformer", enc_in=7, d_model=8, embed="fixed")
+    angles = torch.arange(24)[:, None] / 10000 ** (torch.arange(0, 8, 2) / 8)
+    table = torch.stack([angles.sin(), angles.cos()], -1).flatten(1)
+    torch.testing.assert_close(model.embedding.known_embedding.hour_embed.emb.weight, table, atol=1e-5, rtol=0)
+
+
 def authors_tft(model, x, x_mark, y_mark, dropout):
     """libs/tft_model.py, get_tft_embeddings and _build_base_graph, from the weights alone. Its inputs are scaled per window, its
     output back; the order in which the variables are numbered and flattened differs from the authors', which only permutes weights."""

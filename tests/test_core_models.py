@@ -488,6 +488,7 @@ def test_fedformer_with_few_decoder_steps_reads_the_window_or_is_refused():
             model = build_model("FEDformer", **{**SMALL, "seq_len": 192, "label_len": 1, "pred_len": 1, "dropout": 0.})
         except ValueError as error:
             assert "not read the window" in str(error) and "label_len" in str(error)
+            assert int(str(error).split("lowest one drawn is ")[1].split(":")[0]) > 1  # 1 is the highest it has
             refused.append(seed)
             continue
         forecast(model, x).square().sum().backward()
