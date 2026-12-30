@@ -46,7 +46,7 @@ def conv1d_fft(f, g, dim=-1):
     fast_len = next_fast_len(N + M - 1)
 
     F_f = rfft(f, fast_len, dim=dim)
-    F_g = rfft(g, fast_len, dim=dim)
+    F_g = fft.rfft(g, fast_len, dim=dim)  # made from weights, so never of 16 bits
 
     F_fg = F_f * F_g.conj()
     out = fft.irfft(F_fg, fast_len, dim=dim)
