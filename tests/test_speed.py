@@ -77,7 +77,6 @@ for workers in (0, 2):
 
 
 def test_loader_processes_do_not_change_the_batches_of_a_dataset_that_draws_nothing(csv):
-    # in a process of its own: after this one has forked loader processes, scipy's solver hangs in it (FiLM's constructor)
     done = subprocess.run([sys.executable, "-c", BATCHES, str(csv)], cwd=ROOT, capture_output=True, text=True)
     digests = [line.split()[1] for line in done.stdout.splitlines() if line.startswith("BATCHES")]
     assert len(digests) == 2 and digests[0] == digests[1], done.stderr[-2000:]

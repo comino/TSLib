@@ -8,6 +8,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45  # a test that hangs would hold the job for six hours
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,7 +18,7 @@ jobs:
           cache-dependency-path: requirements-test.txt
       - run: pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
       - run: pip install -r requirements-test.txt
-      - run: python -m pytest -q
+      - run: python -m pytest -q -o faulthandler_timeout=300  # names the test that hangs
   install:  # what a user gets: the package with its core dependencies, used from another folder
     runs-on: ubuntu-latest
     strategy:

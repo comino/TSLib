@@ -4,6 +4,7 @@ import torch.nn.functional as F
 import numpy as np
 from scipy import signal
 from scipy import special as ss
+from threadpoolctl import threadpool_limits
 from tslib.layers.StandardNorm import masked_standardize
 
 
@@ -28,7 +29,8 @@ class HiPPO_LegT(nn.Module):
         A, B = transition(N)
         C = np.ones((1, N))
         D = np.zeros((1,))
-        A, B, _, _, _ = signal.cont2discrete((A, B, C, D), dt=dt, method=discretization)
+        with threadpool_limits(1, user_api='blas'):  # on more, scipy's solver hangs once loader processes were forked
+            A, B, _, _, _ = signal.cont2discrete((A, B, C, D), dt=dt, method=discretization)
 
         B = B.squeeze(-1)
 
