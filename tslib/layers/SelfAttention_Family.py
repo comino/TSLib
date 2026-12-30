@@ -179,17 +179,17 @@ class ProbAttention(nn.Module):
 
 class AttentionLayer(nn.Module):
     def __init__(self, attention, d_model, n_heads, d_keys=None,
-                 d_values=None, mix=False):
+                 d_values=None, mix=False, bias=True):
         super(AttentionLayer, self).__init__()
 
         d_keys = d_keys or (d_model // n_heads)
         d_values = d_values or (d_model // n_heads)
 
         self.inner_attention = attention
-        self.query_projection = nn.Linear(d_model, d_keys * n_heads)
-        self.key_projection = nn.Linear(d_model, d_keys * n_heads)
-        self.value_projection = nn.Linear(d_model, d_values * n_heads)
-        self.out_projection = nn.Linear(d_values * n_heads, d_model)
+        self.query_projection = nn.Linear(d_model, d_keys * n_heads, bias=bias)
+        self.key_projection = nn.Linear(d_model, d_keys * n_heads, bias=bias)
+        self.value_projection = nn.Linear(d_model, d_values * n_heads, bias=bias)
+        self.out_projection = nn.Linear(d_values * n_heads, d_model, bias=bias)
         self.n_heads = n_heads
         self.mix = mix
 

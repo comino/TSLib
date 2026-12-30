@@ -24,9 +24,9 @@ class Model(Corrected):
         self.padding_patch_layer = nn.ReplicationPad1d((0,  self.stride)) 
         self.in_layer = nn.Linear(self.patch_size, self.d_model)
         self.attention = AttentionLayer(FullAttention(False, configs.factor, attention_dropout=configs.dropout),
-                                        configs.d_model, configs.n_heads)
+                                        configs.d_model, configs.n_heads, bias=False)
         self.dropout = nn.Dropout(configs.dropout)
-        self.norm = nn.LayerNorm(configs.d_model)
+        self.norm = nn.LayerNorm(configs.d_model, eps=1e-6)
         self.out_layer = nn.Linear(self.d_model * self.patch_num, configs.pred_len)
             
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
