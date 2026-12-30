@@ -22,7 +22,7 @@ class Model(nn.Module):
                 normalize_inputs=True,
                 use_continuous_quantile_head=True,
                 force_flip_invariance=True,
-                infer_is_positive=True,
+                infer_is_positive=False,
                 fix_quantile_crossing=True,
             )
         )

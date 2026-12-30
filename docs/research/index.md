@@ -13,7 +13,7 @@ pip install -r requirements.txt
 python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 ```
 
-`requirements.txt` needs Python 3.11, no older and no newer one: its pinned packages ask for it. It brings its own PyTorch: the packages of the pretrained models ask for 2.6 or newer and replace an older one installed first. If the last line prints `False` on a machine with a GPU, install the PyTorch build for your CUDA version from [pytorch.org](https://pytorch.org/get-started/locally/). The tests of this library run on PyTorch 2.5.1 on the CPU.
+`requirements.txt` needs Python 3.11, 3.12 or 3.13: its pinned packages do not install on older or newer ones. It brings its own PyTorch: the packages of the pretrained models ask for 2.6 or newer and replace an older one installed first. If the last line prints `False` on a machine with a GPU, install the PyTorch build for your CUDA version from [pytorch.org](https://pytorch.org/get-started/locally/). The tests of this library run on PyTorch 2.5.1 on the CPU.
 
 `run.py` also runs on a machine without a GPU; it then uses the CPU.
 
@@ -33,6 +33,7 @@ python -u run.py --task_name long_term_forecast --is_training 1 --root_path ./da
 
 - **Mamba** and **MambaSingleLayer** (Linux and CUDA only): install the `mamba_ssm` wheel that matches your CUDA and PyTorch version from the [Mamba releases](https://github.com/state-spaces/mamba/releases).
 - **Moirai**: `pip install uni2ts --no-deps`.
+- **TimeMoE** and **Sundial** need `transformers` 4, as `requirements.txt` pins it: their code comes with the weights and does not work on version 5.
 - **Chronos, Chronos2, Moirai and TimesFM** run on a CUDA GPU only: they name the device themselves.
 
 ## Docker
