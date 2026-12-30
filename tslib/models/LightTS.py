@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from tslib.layers.StandardNorm import observed
 
 
 class IEBlock(nn.Module):
@@ -136,6 +137,7 @@ class Model(nn.Module):
         return self.encoder(x_enc)
 
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
+        x_enc = observed(x_enc, mask)
         return self.encoder(x_enc)
 
     def anomaly_detection(self, x_enc):

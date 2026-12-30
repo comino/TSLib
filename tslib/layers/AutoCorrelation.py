@@ -32,7 +32,7 @@ class AutoCorrelation(nn.Module):
         channel = values.shape[2]
         length = values.shape[3]
         # find top k
-        top_k = int(self.factor * math.log(length))
+        top_k = min(length, max(1, int(self.factor * math.log(length))))
         mean_value = torch.mean(torch.mean(corr, dim=1), dim=1)
         index = torch.topk(torch.mean(mean_value, dim=0), top_k, dim=-1)[1]
         weights = torch.stack([mean_value[:, index[i]] for i in range(top_k)], dim=-1)
@@ -59,7 +59,7 @@ class AutoCorrelation(nn.Module):
         # index init
         init_index = torch.arange(length).unsqueeze(0).unsqueeze(0).unsqueeze(0).repeat(batch, head, channel, 1).to(values.device)
         # find top k
-        top_k = int(self.factor * math.log(length))
+        top_k = min(length, max(1, int(self.factor * math.log(length))))
         mean_value = torch.mean(torch.mean(corr, dim=1), dim=1)
         weights, delay = torch.topk(mean_value, top_k, dim=-1)
         # update corr
@@ -85,7 +85,7 @@ class AutoCorrelation(nn.Module):
         # index init
         init_index = torch.arange(length).unsqueeze(0).unsqueeze(0).unsqueeze(0).repeat(batch, head, channel, 1).to(values.device)
         # find top k
-        top_k = int(self.factor * math.log(length))
+        top_k = min(length, max(1, int(self.factor * math.log(length))))
         weights, delay = torch.topk(corr, top_k, dim=-1)
         # update corr
         tmp_corr = torch.softmax(weights, dim=-1)
@@ -113,7 +113,7 @@ class AutoCorrelation(nn.Module):
         q_fft = torch.fft.rfft(queries.permute(0, 2, 3, 1).contiguous(), dim=-1)
         k_fft = torch.fft.rfft(keys.permute(0, 2, 3, 1).contiguous(), dim=-1)
         res = q_fft * torch.conj(k_fft)
-        corr = torch.fft.irfft(res, dim=-1)
+        corr = torch.fft.irfft(res, n=L, dim=-1)
 
         # time delay agg
         if self.training:

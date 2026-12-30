@@ -6,6 +6,7 @@ from pathlib import Path
 import torch
 
 from tslib import registry
+from tslib.utils.tools import load_weights, sha256
 
 
 def default_args(**overrides):
@@ -38,12 +39,15 @@ def build_model(name, **overrides):
     not offer run.py's default task is built for its own first task; dec_in and c_out follow enc_in when the
     caller names neither (not in classification, which does not use them); a label_len longer than the window
     is half the window; a model that cannot run on a default gets the value its registry entry names.
+    Classification needs num_class from the caller.
     """
     entry = registry.entry(name)
     task = overrides.get('task_name', default_args().task_name)
     if 'task_name' not in overrides and task not in entry.tasks:
         task = entry.tasks[0]
     registry.check(name, task)
+    if task == 'classification' and 'num_class' not in overrides:
+        raise ValueError(f'classification needs num_class, the number of classes: build_model({name!r}, ..., num_class=4)')
     follow = 'enc_in' in overrides and task != 'classification' and not {'dec_in', 'c_out'} & set(overrides)
     channels = dict.fromkeys(('dec_in', 'c_out'), overrides['enc_in']) if follow else {}
     args = default_args(**{**channels, **overrides, 'model': name, 'task_name': task})
@@ -63,6 +67,8 @@ def forecast(model, x, x_mark=None, y_mark=None):
     pass them if the model was trained with them. Mode (train or eval) and gradients are the caller's.
     """
     args = model.args
+    if x.dtype == torch.float64 and any(weight.dtype != x.dtype for weight in model.parameters()):
+        x = x.float()  # a window scaled in double precision; the models normalise in single precision, half ones too
     if args.label_len > x.shape[1]:
         raise ValueError(f'label_len {args.label_len} is longer than the window of {x.shape[1]} steps')
     horizon = x.new_zeros(len(x), args.pred_len, x.shape[-1])
@@ -75,24 +81,37 @@ def load_model(folder, device='cpu'):
     """The trained model of a run.py run from its folder under ./checkpoints, in eval mode on `device`.
 
     model.args are the run's arguments. model.scaling holds the 'mean' and 'std' of each series the model reads, as
-    the run scaled its data: scale the input with it before a call and turn a forecast back. It is None for a run
-    that scaled nothing this way (M4). A model whose constructor reads the training data (Koopa) needs that data
-    in place again.
+    the run scaled its data, in double precision (single on an Apple GPU, which has no other): scale the input with it
+    before a call and turn a forecast back. forecast() takes such an input; for a call of the model itself turn it into
+    single precision with .float(). It is None for a run that scaled nothing this way (M4). A model whose constructor
+    reads the training data (Koopa) needs that data in place again.
     """
+    return load_run(folder, device)[0]
+
+
+def load_run(folder, device='cpu'):
+    """load_model's model and the config.json it was read with."""
     folder = Path(folder)
     if not (folder / 'checkpoint.pth').exists():
         raise FileNotFoundError(f'{folder} is not the folder of a run: it has no checkpoint.pth')
     if not (folder / 'config.json').exists():
         raise FileNotFoundError(f'{folder} has no config.json: runs write it since load_model exists; '
                                 'for an older run use build_model with its arguments')
-    config = json.loads((folder / 'config.json').read_text())
-    known = set(vars(default_args())) - {'model', 'use_gpu', 'device'} | {'num_class'}  # the rest is the experiment's
-    model = build_model(config['args']['model'], **{key: value for key, value in config['args'].items() if key in known})
-    weights = torch.load(folder / 'checkpoint.pth', map_location='cpu', weights_only=True)
-    model.load_state_dict({key.removeprefix('module.'): value for key, value in weights.items()})  # a multi GPU run
+    text = (folder / 'config.json').read_text()
+    config = json.loads(text)
+    with open(folder / 'checkpoint.pth', 'rb') as weights:
+        named = config.get('checkpoint_sha256')  # older runs did not record it: there the config must still be the same
+        if named != sha256(weights) if named else (folder / 'config.json').read_text() != text:
+            raise ValueError(f'{folder}: checkpoint.pth is not the one that config.json was written with. A save was '
+                             'interrupted, or another run or program wrote into the folder, so the arguments and the '
+                             'scaling may be of another model. Train again, or use build_model with the arguments of the weights')
+        known = set(vars(default_args())) - {'model', 'use_gpu', 'device'} | {'num_class'}  # the rest is the experiment's
+        model = build_model(config['args']['model'], **{key: value for key, value in config['args'].items() if key in known})
+        load_weights(model, weights)
     scaling = config['scaling']
-    model.scaling = scaling and {key: torch.tensor(value, dtype=torch.float32, device=device) for key, value in scaling.items()}
-    return model.to(device).eval()
+    exact = torch.float32 if torch.device(device).type == 'mps' else torch.float64
+    model.scaling = scaling and {key: torch.tensor(value, dtype=exact, device=device) for key, value in scaling.items()}
+    return model.to(device).eval(), config
 
 
 from tslib.forecaster import Forecaster  # noqa: E402 (it builds on the functions above)

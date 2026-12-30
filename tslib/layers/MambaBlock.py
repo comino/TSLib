@@ -12,6 +12,13 @@ try:
 except ImportError:
     causal_conv1d_fn, causal_conv1d_update = None, None
 
+
+def state_size(d_ff):
+    """--d_ff, which the Mamba models take as the size of the state; mamba_ssm's CUDA kernel stops above 256."""
+    if d_ff > 256:
+        raise ValueError(f'the state of Mamba is --d_ff wide and can have at most 256, not {d_ff}; mamba_ssm\'s own default is 16')
+    return d_ff
+
 ### DELETED: selective_state_update is not used in this experiment since it does not support the use of timevariant dt, B, C flags.
 # from mamba_ssm.ops.selective_scan_interface import mamba_inner_fn
 # try:

@@ -4,6 +4,7 @@ import torch.nn.functional as F
 from tslib.layers.Transformer_EncDec import Decoder, DecoderLayer, Encoder, EncoderLayer, ConvLayer
 from tslib.layers.SelfAttention_Family import ProbAttention, AttentionLayer
 from tslib.layers.Embed import DataEmbedding
+from tslib.layers.StandardNorm import observed
 
 
 class Model(nn.Module):
@@ -101,6 +102,7 @@ class Model(nn.Module):
         return dec_out  # [B, L, D]
 
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
+        x_enc = observed(x_enc, mask)
         # enc
         enc_out = self.enc_embedding(x_enc, x_mark_enc)
         enc_out, attns = self.encoder(enc_out, attn_mask=None)

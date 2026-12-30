@@ -17,6 +17,7 @@ class Exp_Basic(object):
         self.args = args
         recipe.check(args, self.RECIPE)
         registry.check(args.model, args.task_name)  # a clear refusal before anything is built
+        registry.fit_state(args)
 
         
         # -------------------------------------------------------

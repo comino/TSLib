@@ -1,6 +1,7 @@
 from tslib.data_provider.data_factory import data_provider
 from tslib.exp.exp_basic import Exp_Basic
-from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, save_config
+from tslib.utils.auxiliary import with_auxiliary
+from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, load_weights
 from tslib.utils.metrics import metric
 import torch
 import torch.nn as nn
@@ -65,6 +66,9 @@ class Exp_Imputation(Exp_Basic):
                 batch_x = batch_x[:, :, f_dim:]
                 mask = mask[:, :, f_dim:]
 
+                if not (mask == 0).any():  # nothing to impute: no error, not NaN
+                    continue
+
                 pred = outputs.detach()
                 true = batch_x.detach()
                 mask = mask.detach()
@@ -83,12 +87,11 @@ class Exp_Imputation(Exp_Basic):
         path = os.path.join(self.args.checkpoints, setting)
         if not os.path.exists(path):
             os.makedirs(path)
-        save_config(path, self.args, train_data)
 
         time_now = time.time()
 
         train_steps = len(train_loader)
-        early_stopping = EarlyStopping(patience=self.args.patience, verbose=True)
+        early_stopping = EarlyStopping(patience=self.args.patience, verbose=True, args=self.args, data=train_data)
 
         model_optim = self._select_optimizer()
         criterion = self._select_criterion()
@@ -111,11 +114,13 @@ class Exp_Imputation(Exp_Basic):
                 mask = torch.rand((B, T, N)).to(self.device)
                 mask[mask <= self.args.mask_rate] = 0  # masked
                 mask[mask > self.args.mask_rate] = 1  # remained
+                f_dim = -1 if self.args.features == 'MS' else 0
+                if not (mask[:, :, f_dim:] == 0).any():  # nothing to impute; before the model, which may keep a loss for the step
+                    continue
                 inp = batch_x.masked_fill(mask == 0, 0)
 
                 outputs = self.model(inp, batch_x_mark, None, None, mask)
 
-                f_dim = -1 if self.args.features == 'MS' else 0
                 outputs = outputs[:, :, f_dim:]
 
                 # add support for MS
@@ -133,7 +138,7 @@ class Exp_Imputation(Exp_Basic):
                     iter_count = 0
                     time_now = time.time()
 
-                loss.backward()
+                with_auxiliary(self.model, loss).backward()
                 model_optim.step()
 
             print("Epoch: {} cost time: {}".format(epoch + 1, time.time() - epoch_time))
@@ -150,7 +155,7 @@ class Exp_Imputation(Exp_Basic):
             adjust_learning_rate(model_optim, epoch + 1, self.args)
 
         best_model_path = path + '/' + 'checkpoint.pth'
-        self.model.load_state_dict(torch.load(best_model_path, map_location=self.device))
+        load_weights(self.model, best_model_path, self.device)
 
         return self.model
 
@@ -158,7 +163,7 @@ class Exp_Imputation(Exp_Basic):
         test_data, test_loader = self._get_data(flag='test')
         if test:
             print('loading model')
-            self.model.load_state_dict(torch.load(os.path.join(self.args.checkpoints, setting, 'checkpoint.pth'), map_location=self.device))
+            load_weights(self.model, os.path.join(self.args.checkpoints, setting, 'checkpoint.pth'), self.device)
 
         preds = []
         trues = []

@@ -9,7 +9,7 @@ ARG https_proxy
 
 ENV http_proxy=${http_proxy}
 ENV https_proxy=${https_proxy}
-ENV PYTHONPATH=/workspace/Time-Series-Library:$PYTHONPATH
+ENV PYTHONPATH=/workspace
 
 COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/pip \

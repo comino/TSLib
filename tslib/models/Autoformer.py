@@ -6,6 +6,7 @@ from tslib.layers.AutoCorrelation import AutoCorrelation, AutoCorrelationLayer
 from tslib.layers.Autoformer_EncDec import Encoder, Decoder, EncoderLayer, DecoderLayer, my_Layernorm, series_decomp
 import math
 import numpy as np
+from tslib.layers.StandardNorm import observed
 
 
 class Model(nn.Module):
@@ -93,10 +94,11 @@ class Model(nn.Module):
                              x_dec.shape[2]], device=x_enc.device)
         seasonal_init, trend_init = self.decomp(x_enc)
         # decoder input
+        start = max(x_enc.shape[1] - self.label_len, 0)
         trend_init = torch.cat(
-            [trend_init[:, -self.label_len:, :], mean], dim=1)
+            [trend_init[:, start:, :], mean], dim=1)
         seasonal_init = torch.cat(
-            [seasonal_init[:, -self.label_len:, :], zeros], dim=1)
+            [seasonal_init[:, start:, :], zeros], dim=1)
         # enc
         enc_out = self.enc_embedding(x_enc, x_mark_enc)
         enc_out, attns = self.encoder(enc_out, attn_mask=None)
@@ -109,6 +111,7 @@ class Model(nn.Module):
         return dec_out
 
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
+        x_enc = observed(x_enc, mask)
         # enc
         enc_out = self.enc_embedding(x_enc, x_mark_enc)
         enc_out, attns = self.encoder(enc_out, attn_mask=None)

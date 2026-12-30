@@ -2,6 +2,8 @@
 # author=maziqing
 # email=maziqing.mzq@alibaba-inc.com
 
+import logging
+
 import numpy as np
 import torch
 import torch.nn as nn
@@ -25,11 +27,15 @@ def get_frequency_modes(seq_len, modes=64, mode_select_method='random'):
 
 
 class SavedModes(nn.Module):
-    """Keeps the selected frequency modes in the state dict; a checkpoint from before loads with the model's own."""
+    """Keeps the selected frequencies in the state dict; a checkpoint from before loads with the model's own, and says so."""
 
     def _load_from_state_dict(self, state_dict, prefix, *args, **kwargs):
         for name, modes in self.named_buffers(recurse=False):
-            state_dict.setdefault(prefix + name, modes)
+            if prefix + name not in state_dict:  # logged: the experiments switch warnings off
+                logging.getLogger(__name__).warning(
+                    f'the checkpoint holds no {prefix + name}: it was written before they were saved. The frequencies of the trained '
+                    'model cannot be recovered; the ones chosen now are used, so forecasts may differ from that model\'s')
+                state_dict[prefix + name] = modes
         super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
 
 
@@ -80,7 +86,7 @@ class FourierBlock(SavedModes):
         # Compute Fourier coefficients
         x_ft = torch.fft.rfft(x, dim=-1)
         # Perform Fourier neural operations
-        out_ft = torch.zeros(B, H, E, L // 2 + 1, device=x.device, dtype=torch.cfloat)
+        out_ft = torch.zeros(B, H, E, L // 2 + 1, device=x.device, dtype=torch.promote_types(x_ft.dtype, torch.cfloat))
         for wi, i in enumerate(self.index):
             if i >= x_ft.shape[3] or wi >= out_ft.shape[3]:
                 continue
@@ -142,14 +148,14 @@ class FourierCrossAttention(SavedModes):
         xv = v.permute(0, 2, 3, 1)
 
         # Compute Fourier coefficients
-        xq_ft_ = torch.zeros(B, H, E, len(self.index_q), device=xq.device, dtype=torch.cfloat)
         xq_ft = torch.fft.rfft(xq, dim=-1)
+        xq_ft_ = torch.zeros(B, H, E, len(self.index_q), device=xq.device, dtype=torch.promote_types(xq_ft.dtype, torch.cfloat))
         for i, j in enumerate(self.index_q):
             if j >= xq_ft.shape[3]:
                 continue
             xq_ft_[:, :, :, i] = xq_ft[:, :, :, j]
-        xk_ft_ = torch.zeros(B, H, E, len(self.index_kv), device=xq.device, dtype=torch.cfloat)
         xk_ft = torch.fft.rfft(xk, dim=-1)
+        xk_ft_ = torch.zeros(B, H, E, len(self.index_kv), device=xq.device, dtype=torch.promote_types(xk_ft.dtype, torch.cfloat))
         for i, j in enumerate(self.index_kv):
             if j >= xk_ft.shape[3]:
                 continue
@@ -166,7 +172,7 @@ class FourierCrossAttention(SavedModes):
             raise Exception('{} actiation function is not implemented'.format(self.activation))
         xqkv_ft = self.compl_mul1d("bhxy,bhey->bhex", xqk_ft, xk_ft_)
         xqkvw = self.compl_mul1d("bhex,heox->bhox", xqkv_ft, torch.complex(self.weights1, self.weights2))
-        out_ft = torch.zeros(B, H, E, L // 2 + 1, device=xq.device, dtype=torch.cfloat)
+        out_ft = torch.zeros(B, H, E, L // 2 + 1, device=xq.device, dtype=torch.promote_types(xqkvw.dtype, torch.cfloat))
         for i, j in enumerate(self.index_q):
             if i >= xqkvw.shape[3] or j >= out_ft.shape[3]:
                 continue

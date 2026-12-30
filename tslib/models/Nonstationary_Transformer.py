@@ -4,6 +4,7 @@ from tslib.layers.Transformer_EncDec import Decoder, DecoderLayer, Encoder, Enco
 from tslib.layers.SelfAttention_Family import DSAttention, AttentionLayer
 from tslib.layers.Embed import DataEmbedding
 import torch.nn.functional as F
+from tslib.layers.StandardNorm import masked_standardize, observed
 
 
 class Projector(nn.Module):
@@ -126,7 +127,8 @@ class Model(nn.Module):
         # B x S x E, B x 1 x E -> B x S
         delta = self.delta_learner(x_raw, mean_enc)
 
-        x_dec_new = torch.cat([x_enc[:, -self.label_len:, :], torch.zeros_like(x_dec[:, -self.pred_len:, :])],
+        start = max(x_enc.shape[1] - self.label_len, 0)
+        x_dec_new = torch.cat([x_enc[:, start:, :], torch.zeros_like(x_dec[:, -self.pred_len:, :])],
                               dim=1).to(x_enc.device).clone()
 
         enc_out = self.enc_embedding(x_enc, x_mark_enc)
@@ -138,16 +140,10 @@ class Model(nn.Module):
         return dec_out
 
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
-        x_raw = x_enc.clone().detach()
+        x_raw = observed(x_enc, mask).detach()
 
         # Normalization
-        mean_enc = torch.sum(x_enc, dim=1) / torch.sum(mask == 1, dim=1)
-        mean_enc = mean_enc.unsqueeze(1).detach()
-        x_enc = x_enc - mean_enc
-        x_enc = x_enc.masked_fill(mask == 0, 0)
-        std_enc = torch.sqrt(torch.sum(x_enc * x_enc, dim=1) / torch.sum(mask == 1, dim=1) + 1e-5)
-        std_enc = std_enc.unsqueeze(1).detach()
-        x_enc /= std_enc
+        x_enc, mean_enc, std_enc = masked_standardize(x_enc, mask)
         # B x S x E, B x 1 x E -> B x 1, positive scalar
         tau = self.tau_learner(x_raw, std_enc)
         threshold = 80.0

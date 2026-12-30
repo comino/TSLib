@@ -138,8 +138,7 @@ class ProbAttention(nn.Module):
         torch.arange(H)[None, :, None],
         index, :] = torch.matmul(attn, V).type_as(context_in)
         if self.output_attention:
-            attns = (torch.ones([B, H, L_V, L_V]) /
-                     L_V).type_as(attn).to(attn.device)
+            attns = torch.ones([B, H, L_Q, L_V], dtype=attn.dtype, device=attn.device) / L_V
             attns[torch.arange(B)[:, None, None], torch.arange(H)[
                                                   None, :, None], index, :] = attn
             return context_in, attns
@@ -159,7 +158,7 @@ class ProbAttention(nn.Module):
         u = self.factor * \
             np.ceil(np.log(L_Q)).astype('int').item()  # c*ln(L_q)
 
-        U_part = U_part if U_part < L_K else L_K
+        U_part = min(max(U_part, 1), L_K)  # ln(1) = 0, and a single key is still sampled
         u = u if u < L_Q else L_Q
 
         scores_top, index = self._prob_QK(

@@ -5,7 +5,7 @@ export CUDA_VISIBLE_DEVICES=0
 model_name=WPMixer
 
 # Datasets and prediction lengths
-dataset=weather
+dataset=custom
 seq_lens=(512 512 512 512)
 pred_lens=(96 192 336 720)
 learning_rates=(0.000913333 0.001379042 0.000607991 0.001470479)
@@ -28,12 +28,15 @@ strides=(8 8 8 8)
 for i in "${!pred_lens[@]}"; do
 	python -u run.py \
 		--is_training 1 \
-		--root_path ./data/weather/ \
+		--root_path ./dataset/weather/ \
 		--data_path weather.csv \
-		--model_id wpmixer \
+		--model_id weather_wpmixer \
 		--model $model_name \
 		--task_name long_term_forecast \
 		--data $dataset \
+		--enc_in 21 \
+		--dec_in 21 \
+		--c_out 21 \
 		--seq_len ${seq_lens[$i]} \
 		--pred_len ${pred_lens[$i]} \
 		--label_len 0 \

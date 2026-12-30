@@ -3,6 +3,7 @@ from torch import nn
 from tslib.layers.Transformer_EncDec import Encoder, EncoderLayer
 from tslib.layers.SelfAttention_Family import FullAttention, AttentionLayer
 from tslib.layers.Embed import PatchEmbedding
+from tslib.layers.StandardNorm import masked_standardize
 
 class Transpose(nn.Module):
     def __init__(self, *dims, contiguous=False): 
@@ -114,14 +115,7 @@ class Model(nn.Module):
 
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
         # Normalization from Non-stationary Transformer
-        means = torch.sum(x_enc, dim=1) / torch.sum(mask == 1, dim=1)
-        means = means.unsqueeze(1).detach()
-        x_enc = x_enc - means
-        x_enc = x_enc.masked_fill(mask == 0, 0)
-        stdev = torch.sqrt(torch.sum(x_enc * x_enc, dim=1) /
-                           torch.sum(mask == 1, dim=1) + 1e-5)
-        stdev = stdev.unsqueeze(1).detach()
-        x_enc /= stdev
+        x_enc, means, stdev = masked_standardize(x_enc, mask)
 
         # do patching and embedding
         x_enc = x_enc.permute(0, 2, 1)

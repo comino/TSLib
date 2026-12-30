@@ -1,13 +1,13 @@
 # Install
 
-You need Python 3.10 or newer.
+You need Python 3.10 or newer and PyTorch 2.3 or newer.
 
 ```bash
 pip install torch   # the build for your machine: https://pytorch.org
 pip install "git+https://github.com/comino/TSLib.git"
 ```
 
-This installs the package `tslib` with five small dependencies (numpy, pandas, scikit-learn, scipy, einops). It works on a laptop without a GPU.
+This installs the package `tslib` with six small dependencies (numpy, pandas, scikit-learn, scipy, threadpoolctl, einops). It works on a laptop without a GPU.
 
 ## Models that need one more package
 

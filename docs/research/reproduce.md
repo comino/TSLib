@@ -21,18 +21,18 @@ The weights of every run are in `./checkpoints/<run name>/checkpoint.pth`. The n
 | Long-term forecasting, imputation | a line in `result_long_term_forecast.txt` or `result_imputation.txt`; `metrics.npy`, `pred.npy`, `true.npy` in `./results/<run name>/` |
 | Anomaly detection | a line in `result_anomaly_detection.txt` |
 | Classification | `./results/<run name>/result_classification.txt` |
-| Short-term forecasting (M4) | forecasts in `./m4_results/<model>/`; the scores are printed once all six seasonal patterns have run |
+| Short-term forecasting (M4) | forecasts in `./m4_results/<model>/`, one row per series with its `id`; the scores are printed once all six seasonal patterns have run |
 
 ## One epoch of every task
 
-A quick run through all five experiments, with the datasets `ETT-small`, `PSM` and `Heartbeat` in `./dataset`:
+A quick run through all five experiments, with the datasets `ETT-small`, `m4`, `PSM` and `Heartbeat` in `./dataset`. The second command writes `m4_results/TimesNet/Hourly_forecast.csv` over that of an earlier TimesNet run, and the printed scores then mix the two. To keep the earlier forecasts, first `mv m4_results/TimesNet m4_results/TimesNet_paper`.
 
 ```bash
 # 1. Long-term forecasting
 python -u run.py --task_name long_term_forecast --is_training 1 --root_path ./dataset/ETT-small/ --data_path ETTh1.csv --model_id test_long --model DLinear --data ETTh1 --features M --seq_len 96 --pred_len 96 --enc_in 7 --dec_in 7 --c_out 7 --train_epochs 1 --num_workers 2
 
-# 2. Short-term forecasting (using ETT dataset with shorter prediction length)
-python -u run.py --task_name long_term_forecast --is_training 1 --root_path ./dataset/ETT-small/ --data_path ETTh1.csv --model_id test_short --model TimesNet --data ETTh1 --features M --seq_len 24 --label_len 12 --pred_len 24 --e_layers 2 --d_layers 1 --d_model 16 --d_ff 32 --enc_in 7 --dec_in 7 --c_out 7 --top_k 5 --train_epochs 1 --num_workers 2
+# 2. Short-term forecasting (the hourly series of M4)
+python -u run.py --task_name short_term_forecast --is_training 1 --root_path ./dataset/m4 --seasonal_patterns Hourly --model_id m4_Hourly --model TimesNet --data m4 --features M --e_layers 2 --d_layers 1 --d_model 16 --d_ff 32 --enc_in 1 --dec_in 1 --c_out 1 --top_k 5 --train_epochs 1 --batch_size 16 --learning_rate 0.001 --loss SMAPE --num_workers 2
 
 # 3. Imputation
 python -u run.py --task_name imputation --is_training 1 --root_path ./dataset/ETT-small/ --data_path ETTh1.csv --model_id test_imp --model TimesNet --data ETTh1 --features M --seq_len 96 --e_layers 2 --d_layers 1 --d_model 16 --d_ff 32 --enc_in 7 --dec_in 7 --c_out 7 --top_k 3 --train_epochs 1 --num_workers 2 --label_len 0 --pred_len 0 --mask_rate 0.125 --learning_rate 0.001

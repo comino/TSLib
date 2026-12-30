@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from tslib.utils.tools import arguments
+
 ROOT = Path(__file__).resolve().parents[2]  # of a checkout; of an installed package: site-packages
 
 
@@ -37,7 +39,7 @@ def errors(preds, trues):
 
 def write(folder, args, history, best_epoch, val, test):
     """run.json in the folder of a run's results."""
-    told = {'args': vars(args), 'revision': revision(), 'seed': args.run_seed, 'torch': torch.__version__,
+    told = {'args': arguments(args), 'revision': revision(), 'seed': args.run_seed, 'torch': torch.__version__,
             'threads': torch.get_num_threads(), 'best_epoch': best_epoch, 'history': history, 'val': val, 'test': test}
     plain = lambda value: value.item() if hasattr(value, 'item') else str(value)
     with open(Path(folder) / 'run.json', 'w') as file:

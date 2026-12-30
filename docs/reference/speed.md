@@ -41,6 +41,7 @@ A training step and a forecast for 32 windows of 96 steps and 7 series, 96 steps
 
 - **A smaller width is the largest lever.** Half of the models train 10 to 30 times faster at the small width, two gain more, the others less. The experiment scripts of the papers set their own widths, often small ones.
 - **Some models do not read `d_model`:** DLinear, FiLM, FreTS and SCINet keep their size.
+- **Not measured:** Reformer, WPMixer and Mamba, which need another package, and Koopa and TemporalFusionTransformer, which are built around the benchmark files. With its package installed, `--models Reformer` measures one of the first three (Mamba on a CUDA GPU only, which this benchmark does not use).
 - **Left out at the default width:** TimesNet (over a billion weights) and MambaSimple (over 12 GB of memory for a step). MambaSimple is slow at any width: it steps through the window in Python.
 - An epoch is this step times the number of batches: a file of 17,420 rows read as `--data custom` has 376 batches of 32.
 - A number is the median of five steps, or of as many as fit into ten seconds.
@@ -55,14 +56,14 @@ The data of every dataset lies in memory, so a batch is a slice. Extra loader pr
 | 2 | 0.5 | 1.3 | 3.4 | 9.9 |
 | 10 | 0.7 | 2.2 | 14.2 | 41.9 |
 
-Linux starts processes by fork; macOS and Windows start them by spawn, where each one loads PyTorch again. The spawn columns were measured on Linux with that start method, not on a Mac. So a run starts none unless you pass `--num_workers` (upstream: 10). Two kinds of run keep upstream's 10: M4 and classification with `--augmentation_ratio` draw random numbers for each sample inside the loader processes, so there the count decides the result. Everywhere else it changes nothing: runs of long-term forecasting, imputation, anomaly detection and classification gave the same weights and forecasts with 0 and with 2 processes.
+Linux starts processes by fork; macOS and Windows start them by spawn, where each one loads PyTorch again. The spawn columns were measured on Linux with that start method, not on a Mac. So a run starts none unless you pass `--num_workers` (upstream: 10). Two kinds of run keep upstream's 10: M4, which draws random numbers for each sample inside the loader processes, so there the count decides the result, and classification with `--augmentation_ratio`, where it does not. Everywhere else it changes nothing: runs of long-term forecasting, imputation, anomaly detection and classification gave the same weights and forecasts with 0 and with 2 processes.
 
 ## Measure your machine
 
 ```bash
-python benchmarks/speed.py                                        # every forecasting model, five to ten minutes
+python benchmarks/speed.py                                        # the 30 models of this page, five to ten minutes
 python benchmarks/speed.py --models DLinear PatchTST --threads 8  # two models
 python benchmarks/speed.py --models DLinear --start spawn         # loader processes as macOS and Windows start them
 ```
 
-It prints the tables of this page for your machine.
+It prints the tables of this page for your machine. The last column of the second one, the test of a run, draws plots: it needs the `plot` extra (matplotlib), and says so where it is missing.

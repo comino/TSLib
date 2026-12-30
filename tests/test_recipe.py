@@ -1,6 +1,7 @@
 """The opt-in training recipe of long-term forecasting. Expected values come from the definitions of AdamW, of a
 linear warmup with a cosine decay and of clipping by norm, as the docs page states them, not from the code."""
 import math
+import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -34,9 +35,9 @@ class Idle(nn.Module):
         return x[:, -2:, :] * self.w + 0 * (self.matrix.sum() + self.vector.sum())
 
 
-def trained(root, monkeypatch, **flags):  # the stub after one run, and what its optimizer did at every step
+def trained(root, monkeypatch, steps=None, **flags):  # the stub after one run, and what its optimizer did at every step
     monkeypatch.chdir(root)
-    exp, steps = bare(Exp, Idle(), learning_rate=RATE, **{**forecast_args(root), **flags}), []
+    exp, steps = bare(Exp, Idle(), learning_rate=RATE, **{**forecast_args(root), **flags}), [] if steps is None else steps
     select = Exp._select_optimizer
 
     def spy(self):
@@ -161,6 +162,10 @@ def test_init_of_weights_of_another_shape_is_an_error(csv_dir, monkeypatch):
     (dict(lr_min=1e-5, lradj='constant'), 'lr_min'),
     (dict(init='start.pth', is_training=0), 'init'),
     (dict(clip_grad=0.0), 'clip_grad'),
+    (dict(clip_grad=-1.0), 'clip_grad'),
+    (dict(clip_grad=float('nan')), 'clip_grad'),  # it would turn every weight into NaN
+    (dict(lradj='warmup_cosine', lr_min=float('nan')), 'lr_min'),
+    (dict(lradj='warmup_cosine', lr_min=float('inf')), 'lr_min'),
     (dict(lradj='warmup_cosine', warmup_steps=-1), 'warmup_steps'),
     (dict(lradj='no_such'), 'lradj'),  # training reads it: upstream crashed after the first epoch
 ])
@@ -208,18 +213,38 @@ def test_an_lradj_that_a_run_never_reads_is_not_refused(csv_dir, flags):  # main
     recipe.check(args, Exp_.RECIPE)  # what the experiment's constructor checks before it loads data
 
 
-@pytest.mark.parametrize('lradj, warm', [('warmup_cosine', BATCHES), ('warmup_cosine', 500), ('warmup_cosine', BATCHES - 1),
-                                         ('constant', BATCHES + 1)])
-def test_a_warmup_that_leaves_no_schedule_is_refused_or_still_ends_as_the_docs_say(csv_dir, monkeypatch, lradj, warm):
-    # training.md: the cosine goes "down to --lr_min at the last step"; a flag that changes nothing is worse than an error
-    low = 1e-4
-    try:
-        _, steps = trained(csv_dir, monkeypatch, lradj=lradj, warmup_steps=warm, **({'lr_min': low} if lradj == 'warmup_cosine' else {}))
-    except ValueError as error:
-        assert 'warmup_steps' in str(error) and str(BATCHES) in str(error), error
-        return
+@pytest.mark.parametrize('lradj, room, low', [('warmup_cosine', BATCHES - 2, 0.0), ('warmup_cosine', BATCHES - 2, 1e-4), ('constant', BATCHES, 0.0)])
+def test_a_warmup_that_leaves_the_schedule_no_room_is_refused_before_a_step(csv_dir, monkeypatch, lradj, room, low):
+    # training.md: refused is a warmup "that leaves the schedule no room (for warmup_cosine at least two steps after it)"
+    _, steps = trained(csv_dir, monkeypatch, lradj=lradj, warmup_steps=room, lr_min=low)
     rates = [rate for _, rate, _ in steps]
-    assert rates[-1] == pytest.approx(low if lradj == 'warmup_cosine' else RATE)
+    assert rates == pytest.approx([RATE * k / room for k in range(1, room + 1)] + [RATE, low][:BATCHES - room]), 'the longest that fits'
+    shutil.rmtree('checkpoints')
+    for warm in sorted({room + 1, BATCHES, BATCHES + 1, 500} - {room}):
+        steps = []
+        with pytest.raises(ValueError, match=f'warmup_steps {warm}.*{BATCHES} optimizer steps.*at most {room}'):
+            trained(csv_dir, monkeypatch, steps, lradj=lradj, warmup_steps=warm, lr_min=low)
+        assert steps == [], 'the weights moved before the refusal'
+    assert not list(csv_dir.glob('checkpoints/*/*')), 'a refused run wrote a checkpoint'
+
+
+@pytest.mark.parametrize('clip', [None, 1.0])
+@pytest.mark.parametrize('lradj', ['warmup_cosine', 'constant'])
+def test_a_step_that_mixed_precision_skips_does_not_move_the_schedule(csv_dir, monkeypatch, lradj, clip):
+    # training.md: the schedules count optimizer steps. A CPU GradScaler stands in for CUDA's: it skips a step the same way
+    calls, skipped = [], (1, 3, BATCHES + 1)  # the first and third batch, and one of the second epoch
+
+    class Overflows(Idle):
+        def forward(self, x, *_):
+            calls.append(self.training)
+            return super().forward(x) * (float('inf') if self.training and sum(calls) in skipped else 1)
+    monkeypatch.setitem(globals(), 'Idle', Overflows)
+    monkeypatch.setattr(torch.cuda.amp, 'GradScaler', lambda: torch.amp.GradScaler('cpu', growth_interval=2))  # the scale also grows
+    _, steps = trained(csv_dir, monkeypatch, train_epochs=2, lradj=lradj, warmup_steps=4, use_amp=True, clip_grad=clip)
+    rates, total = [rate for _, rate, _ in steps], 2 * BATCHES
+    assert len(rates) == total - len(skipped), 'precondition: the overflows were skipped'
+    after = [RATE * (1 + math.cos(math.pi * t / (total - 5))) / 2 if lradj == 'warmup_cosine' else RATE for t in range(total - 4)]
+    assert rates == pytest.approx(([RATE * k / 4 for k in (1, 2, 3, 4)] + after)[:len(rates)])
 
 
 def test_an_empty_or_missing_init_is_refused_before_anything_is_built(csv_dir):  # `--init "$START"` with the variable unset

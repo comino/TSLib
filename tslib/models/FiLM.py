@@ -4,6 +4,7 @@ import torch.nn.functional as F
 import numpy as np
 from scipy import signal
 from scipy import special as ss
+from threadpoolctl import threadpool_limits
 from tslib.layers.StandardNorm import masked_standardize
 
 
@@ -28,7 +29,8 @@ class HiPPO_LegT(nn.Module):
         A, B = transition(N)
         C = np.ones((1, N))
         D = np.zeros((1,))
-        A, B, _, _, _ = signal.cont2discrete((A, B, C, D), dt=dt, method=discretization)
+        with threadpool_limits(1, user_api='blas'):  # on more, scipy's solver hangs once loader processes were forked
+            A, B, _, _, _ = signal.cont2discrete((A, B, C, D), dt=dt, method=discretization)
 
         B = B.squeeze(-1)
 
@@ -43,7 +45,7 @@ class HiPPO_LegT(nn.Module):
         inputs : (length, ...)
         output : (length, ..., N) where N is the order of the HiPPO projection
         """
-        c = torch.zeros(inputs.shape[:-1] + tuple([self.N]), device=inputs.device)
+        c = torch.zeros(inputs.shape[:-1] + tuple([self.N]), device=inputs.device, dtype=self.B.dtype)
         cs = []
         for f in inputs.permute([-1, 0, 1]):
             f = f.unsqueeze(-1)
@@ -81,7 +83,8 @@ class SpectralConv1d(nn.Module):
     def forward(self, x):
         B, H, E, N = x.shape
         x_ft = torch.fft.rfft(x)
-        out_ft = torch.zeros(B, H, self.out_channels, x.size(-1) // 2 + 1, device=x.device, dtype=torch.cfloat)
+        out_ft = torch.zeros(B, H, self.out_channels, x.size(-1) // 2 + 1, device=x.device,
+                             dtype=torch.promote_types(x_ft.dtype, torch.cfloat))
         a = x_ft[:, :, :, :self.modes]
         out_ft[:, :, :, :self.modes] = self.compl_mul1d("bjix,iox->bjox", a, self.weights_real, self.weights_imag)
         x = torch.fft.irfft(out_ft, n=x.size(-1))

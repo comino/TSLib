@@ -3,7 +3,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from tslib.layers.Autoformer_EncDec import series_decomp
 from tslib.layers.Embed import DataEmbedding_wo_pos
-from tslib.layers.StandardNorm import Normalize
+from tslib.layers.StandardNorm import Normalize, masked_standardize
 
 
 class DFT_series_decomp(nn.Module):
@@ -21,7 +21,7 @@ class DFT_series_decomp(nn.Module):
         freq = abs(xf)
         kth = torch.topk(freq, min(self.top_k, freq.shape[1]), dim=1).values[:, -1:]  # per series
         xf[freq < kth] = 0
-        x_season = torch.fft.irfft(xf, dim=1)
+        x_season = torch.fft.irfft(xf, n=x.shape[1], dim=1)
         x_trend = x - x_season
         return x_season, x_trend
 
@@ -316,14 +316,15 @@ class Model(nn.Module):
         x_mark_sampling_list.append(x_mark_enc)
 
         for i in range(self.configs.down_sampling_layers):
-            x_enc_sampling = down_pool(x_enc_ori)
+            length = x_enc_ori.shape[-1] // self.configs.down_sampling_window  # as the layers are sized; a conv rounds up
+            x_enc_sampling = down_pool(x_enc_ori)[..., :length]
 
             x_enc_sampling_list.append(x_enc_sampling.permute(0, 2, 1))
             x_enc_ori = x_enc_sampling
 
             if x_mark_enc is not None:
-                x_mark_sampling_list.append(x_mark_enc_mark_ori[:, ::self.configs.down_sampling_window, :])
-                x_mark_enc_mark_ori = x_mark_enc_mark_ori[:, ::self.configs.down_sampling_window, :]
+                x_mark_enc_mark_ori = x_mark_enc_mark_ori[:, ::self.configs.down_sampling_window, :][:, :length]
+                x_mark_sampling_list.append(x_mark_enc_mark_ori)
 
         x_enc = x_enc_sampling_list
         x_mark_enc = x_mark_sampling_list if x_mark_enc is not None else None
@@ -449,20 +450,14 @@ class Model(nn.Module):
             enc_out_list = self.pdm_blocks[i](enc_out_list)
 
         dec_out = self.projection_layer(enc_out_list[0])
-        dec_out = dec_out.reshape(B, self.configs.c_out, -1).permute(0, 2, 1).contiguous()
+        if self.channel_independence:  # else it is [B, T, C] already
+            dec_out = dec_out.reshape(B, self.configs.c_out, -1).permute(0, 2, 1).contiguous()
 
         dec_out = self.normalize_layers[0](dec_out, 'denorm')
         return dec_out
 
     def imputation(self, x_enc, x_mark_enc, mask):
-        means = torch.sum(x_enc, dim=1) / torch.sum(mask == 1, dim=1)
-        means = means.unsqueeze(1).detach()
-        x_enc = x_enc - means
-        x_enc = x_enc.masked_fill(mask == 0, 0)
-        stdev = torch.sqrt(torch.sum(x_enc * x_enc, dim=1) /
-                           torch.sum(mask == 1, dim=1) + 1e-5)
-        stdev = stdev.unsqueeze(1).detach()
-        x_enc /= stdev
+        x_enc, means, stdev = masked_standardize(x_enc, mask)
 
         B, T, N = x_enc.size()
         x_enc, x_mark_enc = self.__multi_scale_process_inputs(x_enc, x_mark_enc)
@@ -495,7 +490,8 @@ class Model(nn.Module):
             enc_out_list = self.pdm_blocks[i](enc_out_list)
 
         dec_out = self.projection_layer(enc_out_list[0])
-        dec_out = dec_out.reshape(B, self.configs.c_out, -1).permute(0, 2, 1).contiguous()
+        if self.channel_independence:  # else it is [B, T, C] already
+            dec_out = dec_out.reshape(B, self.configs.c_out, -1).permute(0, 2, 1).contiguous()
 
         dec_out = dec_out * \
                   (stdev[:, 0, :].unsqueeze(1).repeat(1, self.seq_len, 1))

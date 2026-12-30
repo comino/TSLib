@@ -319,6 +319,9 @@ class MultiWaveletCross(nn.Module):
         else:
             v = v[:, :N, :, :]
             k = k[:, :N, :, :]
+        if N < 3:  # it would split into single steps, which have no mode here: repeat the series to 4 steps
+            q, k, v = (x.repeat(1, 4 // N, 1, 1) for x in (q, k, v))
+        steps, N = N, q.shape[1]
 
         ns = math.floor(np.log2(N))
         nl = pow(2, math.ceil(np.log2(N)))
@@ -367,7 +370,7 @@ class MultiWaveletCross(nn.Module):
             v = v + Us[i]
             v = torch.cat((v, Ud[i]), -1)
             v = self.evenOdd(v)
-        v = self.out(v[:, :N, :, :].contiguous().view(B, N, -1))
+        v = self.out(v[:, :steps, :, :].contiguous().view(B, steps, -1))
         return (v.contiguous(), None)
 
     def wavelet_transform(self, x):
@@ -385,7 +388,7 @@ class MultiWaveletCross(nn.Module):
         x_o = torch.matmul(x, self.rc_o)
 
         x = torch.zeros(B, N * 2, c, self.k,
-                        device=x.device)
+                        device=x_e.device, dtype=torch.promote_types(x_e.dtype, torch.float))
         x[..., ::2, :, :] = x_e
         x[..., 1::2, :, :] = x_o
         return x
@@ -426,13 +429,13 @@ class FourierCrossAttentionW(nn.Module):
         self.index_k_v = list(range(0, min(int(xv.shape[3] // 2), self.modes1)))
 
         # Compute Fourier coefficients
-        xq_ft_ = torch.zeros(B, H, E, len(self.index_q), device=xq.device, dtype=torch.cfloat)
         xq_ft = torch.fft.rfft(xq, dim=-1)
+        xq_ft_ = torch.zeros(B, H, E, len(self.index_q), device=xq.device, dtype=torch.promote_types(xq_ft.dtype, torch.cfloat))
         for i, j in enumerate(self.index_q):
             xq_ft_[:, :, :, i] = xq_ft[:, :, :, j]
 
-        xk_ft_ = torch.zeros(B, H, E, len(self.index_k_v), device=xq.device, dtype=torch.cfloat)
         xk_ft = torch.fft.rfft(xk, dim=-1)
+        xk_ft_ = torch.zeros(B, H, E, len(self.index_k_v), device=xq.device, dtype=torch.promote_types(xk_ft.dtype, torch.cfloat))
         for i, j in enumerate(self.index_k_v):
             xk_ft_[:, :, :, i] = xk_ft[:, :, :, j]
         xqk_ft = (self.compl_mul1d("bhex,bhey->bhxy", xq_ft_, xk_ft_))
@@ -446,7 +449,7 @@ class FourierCrossAttentionW(nn.Module):
         xqkv_ft = self.compl_mul1d("bhxy,bhey->bhex", xqk_ft, xk_ft_)
 
         xqkvw = xqkv_ft
-        out_ft = torch.zeros(B, H, E, L // 2 + 1, device=xq.device, dtype=torch.cfloat)
+        out_ft = torch.zeros(B, H, E, L // 2 + 1, device=xq.device, dtype=torch.promote_types(xqkvw.dtype, torch.cfloat))
         for i, j in enumerate(self.index_q):
             out_ft[:, :, :, j] = xqkvw[:, :, :, i]
 
@@ -494,7 +497,7 @@ class sparseKernelFT1d(nn.Module):
         x_fft = torch.fft.rfft(x)
         # Multiply relevant Fourier modes
         l = min(self.modes1, N // 2 + 1)
-        out_ft = torch.zeros(B, c * k, N // 2 + 1, device=x.device, dtype=torch.cfloat)
+        out_ft = torch.zeros(B, c * k, N // 2 + 1, device=x.device, dtype=torch.promote_types(x_fft.dtype, torch.cfloat))
         out_ft[:, :, :l] = self.compl_mul1d("bix,iox->box", x_fft[:, :, :l],
                                             torch.complex(self.weights1, self.weights2)[:, :, :l])
         x = torch.fft.irfft(out_ft, n=N)
@@ -581,7 +584,7 @@ class MWT_CZ1d(nn.Module):
         x_o = torch.matmul(x, self.rc_o)
 
         x = torch.zeros(B, N * 2, c, self.k,
-                        device=x.device)
+                        device=x_e.device, dtype=torch.promote_types(x_e.dtype, torch.float))
         x[..., ::2, :, :] = x_e
         x[..., 1::2, :, :] = x_o
         return x

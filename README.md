@@ -16,6 +16,8 @@
 
 ## Quick Start
 
+You need Python 3.10 or newer and PyTorch 2.3 or newer:
+
 ```bash
 pip install torch   # the build for your platform: https://pytorch.org
 pip install "git+https://github.com/comino/TSLib.git"
@@ -79,7 +81,7 @@ future = Forecaster("DLinear", pred_len=24).fit(frame).predict()                
 
 ### Large Time Series Models
 
-Pretrained models for zero-shot forecasting. They download their weights and need the packages named in [Installation](#installation). ☐ Toto is named by upstream, but its code is not in the repo.
+Pretrained models for zero-shot forecasting. They download their weights and need the packages named on the [install page](./docs/use/index.md#models-that-need-one-more-package). ☐ Toto is named by upstream, but its code is not in the repo.
 
 | | Model | Paper | Venue | Code |
 |:-:|---|---|---|---|

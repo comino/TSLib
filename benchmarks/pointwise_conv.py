@@ -1,4 +1,6 @@
-"""Training-step time per model with PointwiseConv1d as a linear map and as the convolution it replaces.
+"""Time of a forward and backward pass per model with PointwiseConv1d as a linear map and as the convolution it replaces.
+
+The optimizer step is not in it: it is the same for both.
 
 python benchmarks/pointwise_conv.py <threads> <steps> Transformer iTransformer Autoformer TimeXer
 """

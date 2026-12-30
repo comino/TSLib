@@ -9,6 +9,8 @@ TSLib 是一个面向深度学习研究者的开源库，特别适用于深度�
 
 ## 快速开始
 
+需要 Python 3.10 或更高版本、PyTorch 2.3 或更高版本：
+
 ```bash
 pip install torch   # the build for your platform: https://pytorch.org
 pip install "git+https://github.com/comino/TSLib.git"
@@ -72,7 +74,7 @@ future = Forecaster("DLinear", pred_len=24).fit(frame).predict()                
 
 ### 大型时间序列模型
 
-用于零样本预测的预训练模型。它们会下载权重，并需要[安装](#安装)一节中列出的依赖包。☐ Toto 由上游列出，但其代码不在本仓库中。
+用于零样本预测的预训练模型。它们会下载权重，并需要[安装页面](./docs/use/index.md#models-that-need-one-more-package)中列出的依赖包。☐ Toto 由上游列出，但其代码不在本仓库中。
 
 | | 模型 | 论文 | 发表 | 代码 |
 |:-:|---|---|---|---|

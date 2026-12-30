@@ -4,7 +4,7 @@ import torch.nn as nn
 import numpy as np
 import torch.nn.functional as F
 
-from tslib.layers.StandardNorm import Normalize
+from tslib.layers.StandardNorm import Normalize, observed
 
 
 def compute_lagged_difference(x, lag=1):
@@ -62,14 +62,11 @@ class Model(nn.Module):
         self.pred_len = configs.pred_len
         self.feature_dim = configs.enc_in
         self.d_model = configs.d_model
+        # the paper's four scales, fixed as in the authors' code: --down_sampling_* is not read
         self.down_sampling_layers = 3
         self.down_sampling_window = 2
 
-        sequence_list = [1]
-        current = 2
-        for _ in range(1, self.down_sampling_layers+1):
-            sequence_list.append(current)
-            current *= 2
+        sequence_list = [self.down_sampling_window ** i for i in range(self.down_sampling_layers + 1)]
                 
         num_scales = len(sequence_list)        
         
@@ -130,8 +127,7 @@ class Model(nn.Module):
     
     
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
-                
-        x_enc = self.normalize_layer(x_enc, 'norm')
+        x_enc = self.normalize_layer(observed(x_enc, mask if self.task_name == 'imputation' else None), 'norm')
 
         output_list = []
         # ******************* SCALED INPUTS *******************************

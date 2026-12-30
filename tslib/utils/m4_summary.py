@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from tslib.data_provider.m4 import M4Dataset
-from tslib.data_provider.m4 import M4Meta
+from tslib.data_provider.m4 import M4Meta, ensure_m4_files
 import os
 
 
@@ -47,11 +47,27 @@ def mape(forecast, target):
     return 100 * np.abs(forecast - target) / denom
 
 
+def by_id(path, ids, skip=0):
+    """The forecasts of a file in the order of the data's ids: its first column holds them if it is called id or is text. The
+    rows of a file without them count as in that order, and its first `skip` columns are no forecasts."""
+    rows = pd.read_csv(path)
+    first = rows.columns[0]
+    if first != 'id' and pd.api.types.is_numeric_dtype(rows[first]):
+        if len(rows) != len(ids):
+            raise ValueError(f'{path}: {len(rows)} rows without ids for {len(ids)} series')
+        return rows.values[:, skip:]
+    rows = rows.set_index(first)
+    if not rows.index.is_unique or len(set(ids) & set(rows.index)) < len(ids):
+        raise ValueError(f'{path}: every series of the data needs its id there, and only once')
+    return rows.loc[ids].values
+
+
 class M4Summary:
     def __init__(self, file_path, root_path):
         self.file_path = file_path
         self.training_set = M4Dataset.load(training=True, dataset_file=root_path)
         self.test_set = M4Dataset.load(training=False, dataset_file=root_path)
+        ensure_m4_files(root_path, ['submission-Naive2.csv'])
         self.naive_path = os.path.join(root_path, 'submission-Naive2.csv')
 
     def evaluate(self):
@@ -63,7 +79,7 @@ class M4Summary:
         """
         grouped_owa = OrderedDict()
 
-        naive2_forecasts = pd.read_csv(self.naive_path).values[:, 1:].astype(np.float32)
+        naive2_forecasts = by_id(self.naive_path, self.test_set.ids, skip=1).astype(np.float32)
 
         model_mases = {}
         naive2_smapes = {}
@@ -73,7 +89,7 @@ class M4Summary:
         for group_name in M4Meta.seasonal_patterns:
             file_name = self.file_path + group_name + "_forecast.csv"
             if os.path.exists(file_name):
-                model_forecast = pd.read_csv(file_name).values
+                model_forecast = by_id(file_name, self.test_set.ids[self.test_set.groups == group_name])
 
             naive2_forecast = np.array(group_values(naive2_forecasts, self.test_set.groups, group_name))
             target = np.array(group_values(self.test_set.values, self.test_set.groups, group_name))

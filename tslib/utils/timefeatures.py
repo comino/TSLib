@@ -23,8 +23,9 @@ from pandas.tseries.frequencies import to_offset
 
 
 def base_freq(freq):
-    """'15min', '3h' or 'H' as 't', 'h' and 'h'."""
-    return re.sub(r'^\d+', '', freq).lower().replace('min', 't')
+    """'15min', '3h' or 'H' as 't', 'h' and 'h'; a yearly name of pandas, such as 'YE-DEC' or 'YS', as 'a'. Takes an offset too."""
+    base = re.sub(r'^\d+', '', getattr(freq, 'freqstr', freq)).lower().replace('min', 't')
+    return 'a' if re.fullmatch(r'b?(a|as|y|ye|ys)(-(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))?', base) else base
 
 
 class TimeFeature:
@@ -152,4 +153,6 @@ def time_features_from_frequency_str(freq_str: str) -> List[TimeFeature]:
 
 
 def time_features(dates, freq='h'):
+    if base_freq(freq) == 'a':  # yearly dates have no features; the embedding takes one, 0 adds nothing
+        return np.zeros((1, len(dates)))
     return np.vstack([feat(dates) for feat in time_features_from_frequency_str(freq)])
