@@ -12,6 +12,8 @@ import pdb
 from sympy import Poly, legendre, Symbol, chebyshevt
 from scipy.special import eval_legendre
 
+from tslib.layers.FourierCorrelation import rfft
+
 
 def legendreDer(k, x):
     def _legendre(k, x):
@@ -404,21 +406,6 @@ class FourierCrossAttentionW(nn.Module):
         self.modes1 = modes
         self.activation = activation
 
-    def compl_mul1d(self, order, x, weights):
-        x_flag = True
-        w_flag = True
-        if not torch.is_complex(x):
-            x_flag = False
-            x = torch.complex(x, torch.zeros_like(x).to(x.device))
-        if not torch.is_complex(weights):
-            w_flag = False
-            weights = torch.complex(weights, torch.zeros_like(weights).to(weights.device))
-        if x_flag or w_flag:
-            return torch.complex(torch.einsum(order, x.real, weights.real) - torch.einsum(order, x.imag, weights.imag),
-                                 torch.einsum(order, x.real, weights.imag) + torch.einsum(order, x.imag, weights.real))
-        else:
-            return torch.einsum(order, x.real, weights.real)
-
     def forward(self, q, k, v, mask):
         B, L, E, H = q.shape
 
@@ -429,16 +416,16 @@ class FourierCrossAttentionW(nn.Module):
         self.index_k_v = list(range(0, min(int(xv.shape[3] // 2), self.modes1)))
 
         # Compute Fourier coefficients
-        xq_ft = torch.fft.rfft(xq, dim=-1)
+        xq_ft = rfft(xq)
         xq_ft_ = torch.zeros(B, H, E, len(self.index_q), device=xq.device, dtype=torch.promote_types(xq_ft.dtype, torch.cfloat))
         for i, j in enumerate(self.index_q):
             xq_ft_[:, :, :, i] = xq_ft[:, :, :, j]
 
-        xk_ft = torch.fft.rfft(xk, dim=-1)
+        xk_ft = rfft(xk)
         xk_ft_ = torch.zeros(B, H, E, len(self.index_k_v), device=xq.device, dtype=torch.promote_types(xk_ft.dtype, torch.cfloat))
         for i, j in enumerate(self.index_k_v):
             xk_ft_[:, :, :, i] = xk_ft[:, :, :, j]
-        xqk_ft = (self.compl_mul1d("bhex,bhey->bhxy", xq_ft_, xk_ft_))
+        xqk_ft = torch.einsum("bhex,bhey->bhxy", xq_ft_, xk_ft_)
         if self.activation == 'tanh':
             xqk_ft = xqk_ft.tanh()
         elif self.activation == 'softmax':
@@ -446,7 +433,7 @@ class FourierCrossAttentionW(nn.Module):
             xqk_ft = torch.complex(xqk_ft, torch.zeros_like(xqk_ft))
         else:
             raise Exception('{} actiation function is not implemented'.format(self.activation))
-        xqkv_ft = self.compl_mul1d("bhxy,bhey->bhex", xqk_ft, xk_ft_)
+        xqkv_ft = torch.einsum("bhxy,bhey->bhex", xqk_ft, xk_ft_)
 
         xqkvw = xqkv_ft
         out_ft = torch.zeros(B, H, E, L // 2 + 1, device=xq.device, dtype=torch.promote_types(xqkvw.dtype, torch.cfloat))
@@ -474,32 +461,17 @@ class sparseKernelFT1d(nn.Module):
         self.weights2.requires_grad = True
         self.k = k
 
-    def compl_mul1d(self, order, x, weights):
-        x_flag = True
-        w_flag = True
-        if not torch.is_complex(x):
-            x_flag = False
-            x = torch.complex(x, torch.zeros_like(x).to(x.device))
-        if not torch.is_complex(weights):
-            w_flag = False
-            weights = torch.complex(weights, torch.zeros_like(weights).to(weights.device))
-        if x_flag or w_flag:
-            return torch.complex(torch.einsum(order, x.real, weights.real) - torch.einsum(order, x.imag, weights.imag),
-                                 torch.einsum(order, x.real, weights.imag) + torch.einsum(order, x.imag, weights.real))
-        else:
-            return torch.einsum(order, x.real, weights.real)
-
     def forward(self, x):
         B, N, c, k = x.shape  # (B, N, c, k)
 
         x = x.view(B, N, -1)
         x = x.permute(0, 2, 1)
-        x_fft = torch.fft.rfft(x)
+        x_fft = rfft(x)
         # Multiply relevant Fourier modes
         l = min(self.modes1, N // 2 + 1)
         out_ft = torch.zeros(B, c * k, N // 2 + 1, device=x.device, dtype=torch.promote_types(x_fft.dtype, torch.cfloat))
-        out_ft[:, :, :l] = self.compl_mul1d("bix,iox->box", x_fft[:, :, :l],
-                                            torch.complex(self.weights1, self.weights2)[:, :, :l])
+        out_ft[:, :, :l] = torch.einsum("bix,iox->box", x_fft[:, :, :l],
+                                        torch.complex(self.weights1, self.weights2)[:, :, :l])
         x = torch.fft.irfft(out_ft, n=N)
         x = x.permute(0, 2, 1).view(B, N, c, k)
         return x

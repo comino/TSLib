@@ -34,7 +34,8 @@ not count: the warmup keeps its length, and the run ends that many steps before 
 `--init` reads a `checkpoint.pth` as a run writes it and loads every tensor whose name the model has. It prints one
 line with what it loaded, which of the model's tensors the file did not have (they keep their fresh initialisation)
 and which of the file's tensors the model has no place for. A tensor of the same name but another shape is an
-error: a model built for 7 series does not take the input layer of one built for 3.
+error: a model built for 7 series does not take the input layer of one built for 3. Weights that a model was trained
+with before a correction of its computation are refused as a whole, with the reason: they would forecast something else.
 
 ## What refuses these flags
 

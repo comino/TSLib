@@ -42,10 +42,10 @@ class Model(Corrected):
     def encode_forecast(self, x_enc, x_mark_enc, x_mark_dec):
         """The code of a step of zeros behind the window, which carries the first future time features."""
         x_enc = F.pad(x_enc, (0, 0, 0, 1))
+        if (x_mark_enc is None) != (x_mark_dec is None):
+            raise ValueError('Pyraformer reads the time features of the window and of the horizon, or none: '
+                             'tslib.forecast(model, x, x_mark, y_mark)')
         if x_mark_enc is not None:
-            if x_mark_dec is None:
-                raise ValueError('Pyraformer reads the time features of the window and of the horizon, or none: '
-                                 'tslib.forecast(model, x, x_mark, y_mark)')
             x_mark_enc = torch.cat([x_mark_enc, x_mark_dec[:, -self.pred_len:][:, :1]], dim=1)
         return self.encoder(x_enc, x_mark_enc)[:, -1, :]
 
