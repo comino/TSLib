@@ -4,14 +4,20 @@ from tslib.layers.Transformer_EncDec import Encoder, EncoderLayer
 from tslib.layers.SelfAttention_Family import FullAttention, AttentionLayer
 from tslib.layers.Embed import PatchEmbedding
 from tslib.layers.StandardNorm import masked_standardize
+from tslib.utils.revision import Corrected
 
-class Transpose(nn.Module):
-    def __init__(self, *dims, contiguous=False): 
+class BatchNorm(nn.BatchNorm1d):
+    def forward(self, x):  # x: [bs * nvars x patch_num x d_model]
+        return super().forward(x.transpose(1, 2)).transpose(1, 2)
+
+
+class LearnedPositions(nn.Module):
+    def __init__(self, patch_num, d_model):
         super().__init__()
-        self.dims, self.contiguous = dims, contiguous
+        self.weight = nn.Parameter(torch.empty(patch_num, d_model).uniform_(-0.02, 0.02))
+
     def forward(self, x):
-        if self.contiguous: return x.transpose(*self.dims).contiguous()
-        else: return x.transpose(*self.dims)
+        return self.weight
 
 
 class FlattenHead(nn.Module):
@@ -29,10 +35,11 @@ class FlattenHead(nn.Module):
         return x
 
 
-class Model(nn.Module):
+class Model(Corrected):
     """
     Paper link: https://arxiv.org/pdf/2211.14730.pdf
     """
+    corrected = 'BatchNorm in every encoder layer and learned positions, as in the paper'
 
     def __init__(self, configs, patch_len=16, stride=8):
         """
@@ -44,10 +51,11 @@ class Model(nn.Module):
         self.seq_len = configs.seq_len
         self.pred_len = configs.pred_len
         padding = stride
+        patch_num = int((configs.seq_len - patch_len) / stride + 2)
 
         # patching and embedding
         self.patch_embedding = PatchEmbedding(
-            configs.d_model, patch_len, stride, padding, configs.dropout)
+            configs.d_model, patch_len, stride, padding, configs.dropout, LearnedPositions(patch_num, configs.d_model))
 
         # Encoder
         self.encoder = Encoder(
@@ -59,21 +67,20 @@ class Model(nn.Module):
                     configs.d_model,
                     configs.d_ff,
                     dropout=configs.dropout,
-                    activation=configs.activation
+                    activation=configs.activation,
+                    norm=BatchNorm
                 ) for l in range(configs.e_layers)
-            ],
-            norm_layer=nn.Sequential(Transpose(1,2), nn.BatchNorm1d(configs.d_model), Transpose(1,2))
+            ]
         )
 
         # Prediction Head
-        self.head_nf = configs.d_model * \
-                       int((configs.seq_len - patch_len) / stride + 2)
+        self.head_nf = configs.d_model * patch_num
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':
             self.head = FlattenHead(configs.enc_in, self.head_nf, configs.pred_len,
-                                    head_dropout=configs.dropout)
+                                    head_dropout=configs.head_dropout)
         elif self.task_name == 'imputation' or self.task_name == 'anomaly_detection':
             self.head = FlattenHead(configs.enc_in, self.head_nf, configs.seq_len,
-                                    head_dropout=configs.dropout)
+                                    head_dropout=configs.head_dropout)
         elif self.task_name == 'classification':
             self.flatten = nn.Flatten(start_dim=-2)
             self.dropout = nn.Dropout(configs.dropout)

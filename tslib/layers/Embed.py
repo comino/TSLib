@@ -169,7 +169,7 @@ class DataEmbedding_wo_pos(nn.Module):
 
 
 class PatchEmbedding(nn.Module):
-    def __init__(self, d_model, patch_len, stride, padding, dropout):
+    def __init__(self, d_model, patch_len, stride, padding, dropout, position_embedding=None):
         super(PatchEmbedding, self).__init__()
         # Patching
         self.patch_len = patch_len
@@ -180,7 +180,7 @@ class PatchEmbedding(nn.Module):
         self.value_embedding = nn.Linear(patch_len, d_model, bias=False)
 
         # Positional embedding
-        self.position_embedding = PositionalEmbedding(d_model)
+        self.position_embedding = position_embedding or PositionalEmbedding(d_model)
 
         # Residual dropout
         self.dropout = nn.Dropout(dropout)
