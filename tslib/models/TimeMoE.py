@@ -12,7 +12,7 @@ class Model(nn.Module):
         stride: int, stride for patch_embedding
         """
         super().__init__()
-        self.model = load_forecaster('Maple728/TimeMoE-50M')
+        self.model = load_forecaster('Maple728/TimeMoE-50M', '446753ee48ff3726d0606a81d0092d54acee995e')
         self.task_name = configs.task_name
         self.seq_len = configs.seq_len
         self.pred_len = configs.pred_len
@@ -29,8 +29,7 @@ class Model(nn.Module):
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         means = x_enc.mean(1, keepdim=True).detach()
         x_enc = x_enc.sub(means)
-        stdev = torch.sqrt(
-            torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5)
+        stdev = x_enc.std(1, keepdim=True).clamp(min=1e-5)  # the authors' normalisation; the floor is for a constant window
         x_enc = x_enc.div(stdev)
 
         outputs = []

@@ -20,7 +20,7 @@ class Model(nn.Module):
                 max_context=configs.seq_len,
                 max_horizon=configs.pred_len,
                 normalize_inputs=True,
-                use_continuous_quantile_head=True,
+                use_continuous_quantile_head=False,
                 force_flip_invariance=True,
                 infer_is_positive=False,
                 fix_quantile_crossing=True,
