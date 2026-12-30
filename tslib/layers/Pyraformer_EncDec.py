@@ -76,6 +76,12 @@ class RegularMask():
         return self._mask
 
 
+def add_bias(layer):
+    """A bias with PyTorch's start values, where the authors have one and the library's layer has none."""
+    bound = layer.weight[0].numel() ** -0.5
+    layer.bias = nn.Parameter(torch.empty(len(layer.weight)).uniform_(-bound, bound))
+
+
 class EncoderLayer(nn.Module):
     """ Compose with two layers """
 
@@ -85,7 +91,11 @@ class EncoderLayer(nn.Module):
         self.slf_attn = AttentionLayer(
             FullAttention(mask_flag=True, factor=0,
                           attention_dropout=dropout, output_attention=False),
-            d_model, n_head)
+            d_model, n_head, bias=False)
+        for projection in self.slf_attn.children():
+            if isinstance(projection, Linear):
+                nn.init.xavier_uniform_(projection.weight)
+        add_bias(self.slf_attn.out_projection)
         self.normalize_before = normalize_before
         self.layer_norm = nn.LayerNorm(d_model, eps=1e-6)
         self.dropout = nn.Dropout(dropout)
@@ -122,6 +132,9 @@ class Encoder(nn.Module):
 
         self.enc_embedding = DataEmbedding(
             configs.enc_in, configs.d_model, configs.embed, configs.freq, configs.dropout)
+        add_bias(self.enc_embedding.value_embedding.tokenConv)
+        if configs.embed == 'timeF':
+            add_bias(self.enc_embedding.temporal_embedding.embed)
         self.conv_layers = Bottleneck_Construct(
             configs.d_model, window_size, d_bottleneck)
 
