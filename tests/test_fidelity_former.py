@@ -326,16 +326,17 @@ def test_fedformer_scores_in_full_precision_under_mixed_precision(wavelets, half
     else:
         layer = FourierCrossAttention(2, 2, num_heads=1, **options)
         layer.weights1.data[:], layer.weights2.data[:] = torch.eye(2)[None, :, :, None], 0
-    plain = layer(q, k, k, None)[0]
-    assert 1e4 < plain.abs().max() < 65504
+    # a small loss, for the slope at such a score is itself beyond 16 bits; weighted, for MKL's inverse FFT takes no gradient of a bare sum
+    slope = lambda out, q: torch.autograd.grad((1e-6 * out * torch.arange(1., 9).view(out.shape)).sum(), q)[0]
+    plain = layer(q.requires_grad_(), k, k, None)[0]
+    expected = slope(plain, q)
+    assert 1e4 < plain.abs().max() < 65504 and expected.any()
     if half_inputs:  # as the projections before it leave them
-        q, k = q.half(), k.half()
-    q.requires_grad_()
+        q, k = q.detach().half().requires_grad_(), k.half()
     with torch.autocast("cpu", dtype=torch.float16):  # stands in for CUDA's
         out = layer(q, k, k, None)[0]
     torch.testing.assert_close(out, plain, rtol=1e-3, atol=1e-3)
-    out.sum().backward()
-    assert q.grad.isfinite().all()
+    torch.testing.assert_close(slope(out, q).float(), expected, rtol=2e-3, atol=1e-3)
 
 
 @pytest.mark.parametrize("version", ["fourier", "Wavelets"])
