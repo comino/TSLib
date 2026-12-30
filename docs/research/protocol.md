@@ -14,6 +14,8 @@ Bugs this fork knows of and does not fix, because the authors' code has them too
 
 One choice of upstream's this fork changed: **imputation** scores the rows of its own split only. Upstream's loaders put the `--seq_len` rows before a split into its first windows, as a forecast needs them for its history; imputation masked and scored them too, so its validation and test errors counted values of the earlier splits, the training split among them. Every model's imputation numbers differ from upstream's for that reason. The windows of validation and test cover their whole split, whatever `--pred_len` is; upstream leaves out the last `--pred_len` rows, which imputation does not use. The training windows are upstream's and still leave them out. A split shorter than a window is refused.
 
+A second one: **zero-shot evaluation on M4** forecasts the horizon the competition holds out from the end of each series' history, up to `--seq_len` steps of it. Upstream's cuts windows inside the held-out steps and scores the zeros that fill them up. The series are forecast one at a time, whatever `--batch_size` is: a batch needs windows of one length, and the padding of a short series would enter its forecast.
+
 ## Two notes of the original authors
 
 - **Classification:** the accuracy on a single dataset may fluctuate between runs; the average over the datasets can be reproduced. Their reproduced checkpoints are linked in [#494](https://github.com/thuml/Time-Series-Library/issues/494).

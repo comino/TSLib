@@ -12,7 +12,7 @@ class Model(nn.Module):
         stride: int, stride for patch_embedding
         """
         super().__init__()
-        self.model = load_forecaster('thuml/sundial-base-128m')
+        self.model = load_forecaster('thuml/sundial-base-128m', '3212e42564493f520593e5414af4367fc4b49226')
         self.task_name = configs.task_name
         self.seq_len = configs.seq_len
         self.pred_len = configs.pred_len

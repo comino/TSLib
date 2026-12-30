@@ -31,9 +31,9 @@ python -u run.py --task_name long_term_forecast --is_training 1 --root_path ./da
 
 ## Models that need more
 
-- **Mamba** and **MambaSingleLayer** (Linux and CUDA only): install the `mamba_ssm` wheel that matches your CUDA and PyTorch version from the [Mamba releases](https://github.com/state-spaces/mamba/releases).
+- **Mamba** and **MambaSingleLayer** (Linux and CUDA only): install the `mamba_ssm` wheel that matches your CUDA and PyTorch version from the [Mamba releases](https://github.com/state-spaces/mamba/releases). For the PyTorch 2.6.0 from PyPI that `requirements.txt` brings, take the wheel named in the `Dockerfile`: it is built for 2.5 but loads, and the ones of the same release for 2.6 do not.
 - **Moirai**: `pip install uni2ts --no-deps`.
-- **TimeMoE** and **Sundial** need `transformers` 4, as `requirements.txt` pins it: their code comes with the weights and does not work on version 5.
+- **TimeMoE** and **Sundial** need `transformers` 4.40 or a newer 4, as `requirements.txt` pins it: their code comes with the weights and does not work on older versions or on 5.
 - **Chronos, Chronos2, Moirai and TimesFM** run on a CUDA GPU only: they name the device themselves.
 
 ## Docker
