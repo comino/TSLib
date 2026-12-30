@@ -160,12 +160,12 @@ def authors_forecast(model, x, x_mark, first_mark, sizes, window):
 @pytest.mark.parametrize("task", TASKS)
 def test_pyraformer_has_biases_where_the_authors_have_them(task, embed):
     # SubLayers.py: w_qs, w_ks and w_vs have none; Layers.py, Predictor: neither; embed.py: both maps have one, unlike the
-    # library's shared embedding. The authors have no heads for the other tasks.
+    # embedding of most of the library's models. The authors have no heads for the other tasks.
     model = build("Pyraformer", task, embed=embed, e_layers=2)
     without = {name for name, layer in model.named_modules() if isinstance(layer, (nn.Linear, nn.Conv1d)) and layer.bias is None}
     assert without == {f"encoder.layers.{i}.slf_attn.{name}_projection" for i in (0, 1) for name in ("query", "key", "value")} | (
         {"projection"} if "forecast" in task else set())
-    other = build("Informer", embed=embed).enc_embedding  # the shared embedding stays as it is
+    other = build("Transformer", embed=embed).enc_embedding  # stays as it is
     assert other.value_embedding.tokenConv.bias is None and (embed == "fixed" or other.temporal_embedding.embed.bias is None)
 
 
