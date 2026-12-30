@@ -116,8 +116,12 @@
 | `--attn_dropout` | `0.05` | attention dropout |
 | `--kernel_list` | `[3, 7, 9]` | not read by any model here |
 | `--period_list` | `[24, 12]` | not read by any model here: the periods of Times2D are fixed |
-| `--stride` |  | not read by any model here: the patches of Times2D lie side by side |
+| `--stride` |  | WPMixer: step from one patch to the next, one number (default 8). Not read by Times2D: its patches lie side by side |
 | `--fc_dropout` | `0.0` | not read by any model here |
+| `--wavelet` | `db2` | WPMixer: wavelet of the decomposition, a name PyWavelets knows |
+| `--level` | `1` | WPMixer: number of decomposition levels |
+| `--tfactor` | `5` | WPMixer: expansion factor of the patch mixer |
+| `--dfactor` | `5` | WPMixer: expansion factor of the embedding mixer |
 | `--alpha` | `0.1` | KNN for Graph Construction |
 | `--top_p` | `0.5` | Dynamic Routing in MoE |
 | `--pos` | `1` | Positional Embedding. Set pos to 0 or 1 |
