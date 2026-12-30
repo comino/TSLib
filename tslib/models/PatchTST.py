@@ -15,6 +15,17 @@ def batch_norm(d_model):  # of [bs * nvars x patch_num x d_model]
     return nn.Sequential(Transpose(), nn.BatchNorm1d(d_model), Transpose())
 
 
+class Attention(AttentionLayer):
+    """As the authors: dropout on the projected output, here and again before the residual, none on the weights."""
+    def __init__(self, d_model, n_heads, dropout):
+        super().__init__(FullAttention(False, attention_dropout=0), d_model, n_heads)
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, *args, **kwargs):
+        out, attn = super().forward(*args, **kwargs)
+        return self.dropout(out), attn
+
+
 class LearnedPositions(nn.Module):
     def __init__(self, patch_num, d_model):
         super().__init__()
@@ -65,9 +76,7 @@ class Model(Corrected):
         self.encoder = Encoder(
             [
                 EncoderLayer(
-                    AttentionLayer(
-                        FullAttention(False, configs.factor, attention_dropout=configs.dropout,
-                                      output_attention=False), configs.d_model, configs.n_heads),
+                    Attention(configs.d_model, configs.n_heads, configs.dropout),
                     configs.d_model,
                     configs.d_ff,
                     dropout=configs.dropout,
