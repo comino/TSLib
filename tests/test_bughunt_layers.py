@@ -7,7 +7,7 @@ from tslib.layers.Embed import TemporalEmbedding
 from tslib.layers.ETSformer_EncDec import LevelLayer
 from tslib.layers.FourierCorrelation import FourierBlock
 from tslib.layers.Pyraformer_EncDec import Encoder as PyraformerEncoder
-from tslib.layers.SelfAttention_Family import AttentionLayer, ProbAttention
+from tslib.layers.SelfAttention_Family import AttentionLayer, DSAttention, ProbAttention
 from tslib.layers.StandardNorm import masked_standardize
 from tslib.layers.Transformer_EncDec import ConvLayer
 from tslib import default_args
@@ -152,3 +152,11 @@ def test_masked_standardize_takes_mean_and_deviation_over_the_observed_steps():
     assert out.isfinite().all() and (out[0, :, 1] == 0).all()
     for got, expected in zip(masked_standardize(x, None), masked_standardize(x, torch.ones_like(x))):
         torch.testing.assert_close(got, expected)  # no mask: every step is observed
+
+
+def test_destationary_attention_scales_the_products_and_then_shifts_them():
+    # Non-stationary Transformers, equation 6: softmax((tau Q K' + delta) / sqrt(d)); tau 2, products and delta (0, ln 2)
+    keys = torch.tensor([0., np.log(2)], dtype=torch.float32).reshape(1, 2, 1, 1)
+    out, _ = DSAttention(mask_flag=False).eval()(torch.ones(1, 1, 1, 1), keys, torch.tensor([0., 1.]).reshape(1, 2, 1, 1), None,
+                                                 tau=torch.full((1, 1), 2.), delta=keys.reshape(1, 2))
+    torch.testing.assert_close(out.flatten(), torch.tensor([8 / 9]))  # the scores are 0 and ln 8

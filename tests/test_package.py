@@ -105,7 +105,7 @@ def test_the_python_the_pages_name_is_the_one_the_pinned_requirements_install_on
 
 @pytest.mark.parametrize("name, broken, works", [
     ("timesfm", ["1.2.9", "1.3.0"], "3.0.2"),  # TimesFM_2p5_200M_torch and ForecastConfig came with 2.0.0 (the wheels on PyPI)
-    ("transformers", ["5.0.0", "5.27.1"], "4.57.3")])  # TimeMoE and Sundial forecast NaN on 5.27.1
+    ("transformers", ["3.5.1", "4.39.3", "5.0.0", "5.27.1"], "4.57.3")])  # TimeMoE and Sundial fail on 4.39.3 and forecast NaN on 5.27.1
 def test_the_pretrained_models_get_a_version_they_run_on(name, broken, works):
     import tomllib
     extra, = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["optional-dependencies"][name]

@@ -1,6 +1,6 @@
 # Reproduce a paper number
 
-`./scripts` holds one script per model and dataset, with the settings of the published tables.
+`./scripts` holds one script per model and dataset, with the settings upstream ships. They are not always those of the paper: compare them with the paper's table before you quote a number (the TimesNet scripts for ETTh1, for example, use a smaller width).
 
 ```bash
 bash ./scripts/long_term_forecast/ETT_script/TimesNet_ETTh1.sh   # long-term forecasting
@@ -46,7 +46,7 @@ python -u run.py --task_name classification --is_training 1 --root_path ./datase
 
 ## Before you quote a number
 
-- **Read [what the numbers mean](protocol.md).** The evaluation protocol is the original library's, so numbers are comparable with published ones. Six of its choices are unusual, for example the classification accuracy is an upper bound.
+- **Read [what the numbers mean](protocol.md).** The evaluation protocol is the original library's, so numbers are comparable with published ones. Seven of its choices are unusual, for example the classification accuracy is an upper bound.
 - **Check the [changelog](../reference/changelog.md)** for the models you use. It names every fix that changes a model's results, and the known deviations: bugs that are left in on purpose, because the published numbers were measured with them.
 - **Runs are seeded** with a fixed seed, so a rerun on the same machine gives the same number. Across machines and PyTorch versions small differences are normal.
 

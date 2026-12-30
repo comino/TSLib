@@ -16,7 +16,7 @@ A training step and a forecast for 32 windows of 96 steps and 7 series, 96 steps
 | FISformer | 6,423,520 | 76 | 13 | 81,872 | 5.0 | 1.3 |
 | FiLM | 12,582,930 | 626 | 172 | 12,582,930 | 661 | 157 |
 | FreTS | 3,236,832 | 61 | 18 | 3,236,832 | 61 | 11 |
-| Informer | 11,328,007 | 713 | 181 | 133,575 | 23 | 7.9 |
+| Informer | 11,330,055 | 713 | 181 | 133,831 | 23 | 7.9 |
 | LMSAutoTSF | 445,454 | 6.4 | 2.4 | 119,310 | 4.8 | 1.3 |
 | LightTS | 121,002 | 2.4 | 0.6 | 12,698 | 1.3 | 0.3 |
 | MICN | 25,199,719 | 555 | 139 | 405,607 | 15 | 5.2 |
@@ -44,7 +44,7 @@ A training step and a forecast for 32 windows of 96 steps and 7 series, 96 steps
 - **Not measured:** Reformer, WPMixer and Mamba, which need another package, and Koopa and TemporalFusionTransformer, which are built around the benchmark files. With its package installed, `--models Reformer` measures one of the first three (Mamba on a CUDA GPU only, which this benchmark does not use).
 - **Left out at the default width:** TimesNet (over a billion weights) and MambaSimple (over 12 GB of memory for a step). MambaSimple is slow at any width: it steps through the window in Python.
 - An epoch is this step times the number of batches: a file of 17,420 rows read as `--data custom` has 376 batches of 32.
-- **ETSformer, MICN, PAttn, PatchTST, Pyraformer and TSMixer** were corrected since: their weights are counted anew, their times are from before.
+- **ETSformer, Informer, MICN, PAttn, PatchTST, Pyraformer and TSMixer** were corrected since: their weights are counted anew, their times are from before.
 - A number is the median of five steps, or of as many as fit into ten seconds.
 
 ## Loading data needs no extra processes

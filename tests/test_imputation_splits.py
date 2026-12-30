@@ -60,6 +60,13 @@ def test_a_forecast_still_reads_its_history_before_the_split(tmp_path, data, fla
     assert np.array_equal(rows_of(data_set)[:, -1], np.arange(first, end - 3) - 1)
 
 
+@pytest.mark.parametrize('flag, first, end', [('train', 0, 70), ('val', 70, 81), ('test', 81, 101)])
+def test_validation_takes_the_rows_left_over_by_the_division(tmp_path, flag, first, end):
+    # iTransformer and the other authors: int(0.7 n) rows to train on, int(0.2 n) to test on, the rest to validate on
+    rows = rows_of(data_provider(args_of(tmp_path, 'custom', 'imputation', rows=101, seq_len=8), flag)[0])
+    assert (rows.min(), rows.max()) == (first, end - 1)
+
+
 def test_imputation_training_windows_stay_those_of_before(tmp_path):
     data_set, _ = data_provider(args_of(tmp_path, 'custom', 'imputation', pred_len=4), 'train')
     assert np.array_equal(rows_of(data_set), np.arange(140 - 16 - 4 + 1)[:, None] + np.arange(16))

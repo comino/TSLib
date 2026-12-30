@@ -5,11 +5,13 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
 import torch
+from sklearn.preprocessing import StandardScaler
 
 from tests.test_scripts import PARSER, problem
 from tools.gen_docs import PAGES
@@ -18,6 +20,7 @@ from tslib.data_provider.data_factory import data_dict
 from tslib.data_provider.m4 import M4Meta
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
 from tslib.registry import ALL, MODELS
+from tslib.utils.tools import save_run
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
@@ -231,6 +234,37 @@ def test_the_recipe_of_the_save_page_reads_the_dates_and_gives_the_series_of_the
     saved = np.load("results/run/pred.npy")[0]  # in the units of the file
     assert names["future"].shape == saved.shape == (4, 2 if features == "M" else 1)
     np.testing.assert_allclose(names["future"], saved, rtol=0, atol=1e-4)
+
+
+def dated_run(tmp_path, monkeypatch, dates, **settings):  # an untrained run in a folder of its own, and its file
+    monkeypatch.chdir(tmp_path)
+    frame = pd.DataFrame({"date": dates.astype(str), "OT": np.random.default_rng(0).normal(size=len(dates))})
+    args = default_args(model="Transformer", data="custom", features="S", seq_len=4, label_len=2, pred_len=3, enc_in=1, dec_in=1, c_out=1,
+                        d_model=8, d_ff=8, n_heads=1, e_layers=1, **settings)
+    folder = tmp_path / "checkpoints" / "run"
+    folder.mkdir(parents=True)
+    save_run(str(folder), build_model("Transformer", **vars(args)), args, SimpleNamespace(scaler=StandardScaler().fit(frame[["OT"]].to_numpy()), scale=True))
+    return frame
+
+
+def test_the_recipe_of_the_save_page_knows_business_days_from_the_run(tmp_path, monkeypatch):
+    names = save_recipe(dated_run(tmp_path, monkeypatch, pd.date_range("2024-01-01", "2024-01-05"), freq="b"))  # Monday to Friday
+    assert [str(day.date()) for day in names["ahead"]] == ["2024-01-08", "2024-01-09", "2024-01-10"]
+
+
+def test_the_recipe_of_the_save_page_refuses_business_hours(tmp_path, monkeypatch):  # pandas' own end at 17:00, the file's need not
+    hours = pd.date_range("2024-01-01", "2024-01-12 23:00", freq="h")
+    hours = hours[(hours.weekday < 5) & (hours.hour >= 8) & (hours.hour < 16)]
+    with pytest.raises(AssertionError, match="write the future ones down"):
+        save_recipe(dated_run(tmp_path, monkeypatch, hours, freq="h"))
+
+
+def test_every_page_gives_the_number_of_protocol_choices_that_the_protocol_lists():
+    page = (DOCS / "research" / "protocol.md").read_text()
+    count = {6: "six", 7: "seven", 8: "eight"}[len(re.findall(r"^- ", page.split("\n## ")[0], re.M))]
+    assert f"{count} of the protocol's choices" in page.lower()
+    assert f"{count} of its choices" in (DOCS / "research" / "reproduce.md").read_text().lower()
+    assert f"{count} choices of the evaluation protocol" in (DOCS.parent / "README.md").read_text().lower()
 
 
 @pytest.mark.parametrize("data", FILES)

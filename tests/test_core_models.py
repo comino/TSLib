@@ -207,6 +207,15 @@ def test_koopa_splits_windows_of_any_length_by_frequency(noise, seq_len):
     assert forecast(model, torch.randn(2, seq_len, 3)).shape == (2, 12, 3)
 
 
+def test_koopa_dynamics_go_on_after_the_last_segment():
+    # Koopa paper, equation 12: the operator that takes each segment to the next one is applied to the last one, again and again
+    from tslib.models.Koopa import KPLayer
+    z = torch.tensor([1., 2., 4.], dtype=torch.float64).reshape(1, 3, 1)  # each is twice the one before
+    reconstruction, prediction = KPLayer()(z, 2)
+    torch.testing.assert_close(reconstruction, z)
+    torch.testing.assert_close(prediction.flatten(), z.new_tensor([8., 16.]))
+
+
 # ---- TimeMixer ----
 
 def timemixer(**overrides):
@@ -285,6 +294,18 @@ def test_dft_decomposition_gives_a_wave_to_the_season_and_the_mean_to_the_trend(
     season, trend = DFT_series_decomp(top_k=2)(wave(frequency, steps) + 5)
     torch.testing.assert_close(season, wave(frequency, steps), atol=1e-4, rtol=0)
     torch.testing.assert_close(trend, torch.full((1, steps, 1), 5.), atol=1e-4, rtol=0)
+
+
+def test_timemixer_adds_the_forecasts_of_its_scales():
+    # TimeMixer paper, equation 6: the output is the sum of the scales' forecasts, here 2 and 5
+    model = timemixer(down_sampling_layers=1, channel_independence=1, use_norm=0)
+    with torch.no_grad():
+        for weights in model.parameters():
+            weights.zero_()
+        for layer, constant in zip(model.predict_layers, (2, 5)):
+            layer.bias.fill_(constant)
+        model.projection_layer.weight[0, 0] = 1
+        torch.testing.assert_close(forecast(model, torch.zeros(1, 96, 3)), torch.full((1, 24, 3), 7.))
 
 
 # ---- Autoformer ----

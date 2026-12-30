@@ -358,7 +358,7 @@ class Forecaster:
 
     def _held_back(self, data, held):
         """On the held-back windows: the mean squared error, and per series the absolute error relative to repeating
-        the last value (not a number for a series that stands still there)."""
+        the last value (not a number where that makes no error)."""
         self.model.eval()
         squared = absolute = naive = count = 0
         with torch.no_grad():

@@ -184,9 +184,9 @@ def write_anomaly(folder, files, rows):
         np.save(path, table) if path.suffix == '.npy' else pd.DataFrame(table).to_csv(path, index=False)
 
 
-def anomaly(root, data):
-    args = default_args(task_name='anomaly_detection', data=data, root_path=str(root), seq_len=5, num_workers=0)
-    return data_provider(args, 'train')[0]
+def anomaly(root, data, flag='train', seq_len=5):
+    args = default_args(task_name='anomaly_detection', data=data, root_path=str(root), seq_len=seq_len, num_workers=0)
+    return data_provider(args, flag)[0]
 
 
 @pytest.mark.parametrize('data, missing', [(data, file) for data, files in ANOMALY.items() for file in files])
@@ -223,6 +223,18 @@ def test_anomaly_files_are_read_locally_or_all_downloaded(tmp_path, hub, data):
         assert np.allclose(got.test, (test[:, columns] - mean) / deviation)
         assert np.allclose(got.test_labels, test[:, -1:] if data == 'SWAT' else labels[:, columns])
         assert bool(hub.asked) == (folder == 'empty')
+
+
+@pytest.mark.parametrize('data', ANOMALY)
+def test_the_test_windows_are_scaled_as_the_training_and_reach_the_last_row(tmp_path, data):
+    # the Anomaly Transformer's loaders: the scaler knows the training rows only, and rows // step windows and one more
+    write_anomaly(tmp_path, ANOMALY[data], rows=290)
+    columns = {'PSM': slice(1, None), 'SWAT': slice(None, -1)}.get(data, slice(None))  # without time stamp or label
+    train, test, labels = anomaly_tables(290)  # 300 test rows: SMD steps by 100 and has 3 windows, the others 201
+    test = (test[:, columns] - train[:, columns].mean(0)) / train[:, columns].std(0)
+    windows = anomaly(tmp_path, data, 'test', seq_len=100)
+    assert len(windows) == (3 if data == 'SMD' else 201)
+    assert np.allclose(windows[0][0], test[:100], atol=1e-5) and np.allclose(windows[len(windows) - 1][0], test[-100:], atol=1e-5)
 
 
 # --- M4 ---------------------------------------------------------------------------------------------------------------

@@ -13,21 +13,19 @@ class Model(Corrected):
     Informer with Propspare attention in O(LlogL) complexity
     Paper link: https://ojs.aaai.org/index.php/AAAI/article/view/17325/17132
     """
-    corrected = 'the decoder reads the encoder with full attention, as in the paper'
+    corrected = 'the decoder reads the encoder with full attention, the embeddings have a bias'
 
     def __init__(self, configs):
         super(Model, self).__init__()
         self.task_name = configs.task_name
         self.pred_len = configs.pred_len
         self.label_len = configs.label_len
-        if 'forecast' not in self.task_name:
-            self.corrected = None  # the other tasks use no decoder
 
         # Embedding
         self.enc_embedding = DataEmbedding(configs.enc_in, configs.d_model, configs.embed, configs.freq,
-                                           configs.dropout)
+                                           configs.dropout, bias=True)
         self.dec_embedding = DataEmbedding(configs.dec_in, configs.d_model, configs.embed, configs.freq,
-                                           configs.dropout)
+                                           configs.dropout, bias=True)
 
         # Encoder
         self.encoder = Encoder(
