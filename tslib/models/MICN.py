@@ -40,6 +40,9 @@ class MIC(nn.Module):
         # feedforward network
         self.conv1 = PointwiseConv1d(in_channels=feature_size, out_channels=feature_size * 4, kernel_size=1)
         self.conv2 = PointwiseConv1d(in_channels=feature_size * 4, out_channels=feature_size, kernel_size=1)
+        for layer in (self.conv1, self.conv2):  # the authors' start values
+            nn.init.xavier_uniform_(layer.weight)
+            nn.init.zeros_(layer.bias)
         self.norm2 = nn.LayerNorm(feature_size)
 
         self.norm = torch.nn.LayerNorm(feature_size)
