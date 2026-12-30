@@ -186,10 +186,12 @@ def build_parser():
 
     
     # WPMixer
-    parser.add_argument('--wavelet', type=str, default='db2', help='WPMixer: wavelet of the decomposition, a name PyWavelets knows')
-    parser.add_argument('--level', type=int, default=1, help='WPMixer: number of decomposition levels')
+    parser.add_argument('--wavelet', type=str, default='db2', help='WPMixer: wavelet of the decomposition, a discrete one of PyWavelets')
+    parser.add_argument('--level', type=int, default=1, help='WPMixer: number of decomposition levels; 0: no decomposition')
     parser.add_argument('--tfactor', type=int, default=5, help='WPMixer: expansion factor of the patch mixer')
     parser.add_argument('--dfactor', type=int, default=5, help='WPMixer: expansion factor of the embedding mixer')
+    parser.add_argument('--embedding_dropout', type=float, default=None,
+                        help='WPMixer: dropout after the patch embedding (default: the value of --dropout)')
 
     # TimeFilter
     parser.add_argument('--alpha', type=float, default=0.1, help='KNN for Graph Construction')

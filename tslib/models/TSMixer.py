@@ -1,21 +1,40 @@
+import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
 from tslib.utils.revision import Corrected
 
 
-class Norm(nn.BatchNorm1d):
-    """The paper's 2D normalisation: each step of each channel over the batch, with the authors' (Keras's) constants."""
+def dense(n_in, n_out):
+    """A linear layer that starts as the authors' (Keras's Dense)."""
+    layer = nn.Linear(n_in, n_out)
+    nn.init.xavier_uniform_(layer.weight)
+    nn.init.zeros_(layer.bias)
+    return layer
 
-    def __init__(self, configs):
-        super(Norm, self).__init__(configs.seq_len * configs.enc_in, eps=1e-3, momentum=0.01)
+
+class Norm(nn.Module):
+    """The paper's 2D normalisation: each step of each channel over the batch, as the authors' Keras layer computes it.
+    Unlike BatchNorm1d it keeps the variance over n, not n - 1, and takes a batch of one window."""
+
+    def __init__(self, configs, eps=1e-3, momentum=0.01):
+        super(Norm, self).__init__()
+        size = configs.seq_len * configs.enc_in
+        self.eps = eps
+        self.momentum = momentum
+        self.weight = nn.Parameter(torch.ones(size))
+        self.bias = nn.Parameter(torch.zeros(size))
+        self.register_buffer('running_mean', torch.zeros(size))
+        self.register_buffer('running_var', torch.ones(size))
 
     def forward(self, x):
         # x: [B, L, D]
         flat = x.flatten(1)
-        if self.training and len(x) == 1:  # one window has no batch statistics: the running ones serve
-            return F.batch_norm(flat, self.running_mean, self.running_var, self.weight, self.bias, eps=self.eps).view(x.shape)
-        return super(Norm, self).forward(flat).view(x.shape)
+        mean, var = self.running_mean, self.running_var
+        if self.training:
+            mean, var = flat.mean(0), flat.var(0, unbiased=False)
+            self.running_mean.lerp_(mean.detach(), self.momentum)
+            self.running_var.lerp_(var.detach(), self.momentum)
+        return ((flat - mean) / torch.sqrt(var + self.eps) * self.weight + self.bias).view(x.shape)
 
 
 class ResBlock(nn.Module):
@@ -24,17 +43,17 @@ class ResBlock(nn.Module):
 
         self.norm1 = Norm(configs)
         self.temporal = nn.Sequential(
-            nn.Linear(configs.seq_len, configs.d_model),
+            dense(configs.seq_len, configs.seq_len),
             nn.ReLU(),
-            nn.Linear(configs.d_model, configs.seq_len),
             nn.Dropout(configs.dropout)
         )
 
         self.norm2 = Norm(configs)
         self.channel = nn.Sequential(
-            nn.Linear(configs.enc_in, configs.d_model),
+            dense(configs.enc_in, configs.d_model),
             nn.ReLU(),
-            nn.Linear(configs.d_model, configs.enc_in),
+            nn.Dropout(configs.dropout),
+            dense(configs.d_model, configs.enc_in),
             nn.Dropout(configs.dropout)
         )
 
@@ -47,7 +66,7 @@ class ResBlock(nn.Module):
 
 
 class Model(Corrected):
-    corrected = 'its blocks normalise before each MLP'
+    corrected = "its blocks have the authors' normalisation, single layer over time and dropouts"
 
     def __init__(self, configs):
         super(Model, self).__init__()
@@ -56,7 +75,7 @@ class Model(Corrected):
         self.model = nn.ModuleList([ResBlock(configs)
                                     for _ in range(configs.e_layers)])
         self.pred_len = configs.pred_len
-        self.projection = nn.Linear(configs.seq_len, configs.pred_len)
+        self.projection = dense(configs.seq_len, configs.pred_len)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
 
