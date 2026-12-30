@@ -4,12 +4,14 @@ import math
 import shutil
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 from torch import nn
 
-from tests.test_bughunt_exp import bare, csv_dir, forecast_args  # noqa: F401  (csv_dir is a fixture)
+from tests.test_bughunt_exp import Level, bare, csv_dir, forecast_args  # noqa: F401  (csv_dir is a fixture)
 from tslib import default_args
+from tslib.data_provider import data_loader
 from tslib.exp.exp_anomaly_detection import Exp_Anomaly_Detection
 from tslib.exp.exp_classification import Exp_Classification
 from tslib.exp.exp_imputation import Exp_Imputation
@@ -101,6 +103,78 @@ def test_constant_keeps_the_rate_after_the_warmup(csv_dir, monkeypatch):
     assert rates[:3] == pytest.approx([RATE / 3, 2 * RATE / 3, RATE]) and rates[3:] == [RATE] * (2 * BATCHES - 3)
 
 
+def watched(monkeypatch):  # the learning rate and the first beta of every step that Adam takes
+    seen, step = [], torch.optim.Adam.step
+
+    def record(self, *args, **kwargs):
+        seen.append((self.param_groups[0]['lr'], self.param_groups[0]['betas'][0]))
+        return step(self, *args, **kwargs)
+    monkeypatch.setattr(torch.optim.Adam, 'step', record)
+    return seen
+
+
+def one_cycle(epochs, steps_per_epoch, pct_start):
+    """TimeMixer, run and experiment at e246105: OneCycleLR with these five arguments, advanced after every optimizer step."""
+    optimizer, seen = torch.optim.Adam([nn.Parameter(torch.zeros(1))], lr=RATE), []
+    schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer=optimizer, steps_per_epoch=steps_per_epoch, pct_start=pct_start,
+                                                   epochs=epochs, max_lr=RATE)
+    for _ in range(epochs * steps_per_epoch):
+        seen.append((optimizer.param_groups[0]['lr'], optimizer.param_groups[0]['betas'][0]))
+        optimizer.step()
+        schedule.step()
+    return seen
+
+
+def same(steps, wanted):
+    assert len(steps) == len(wanted), 'precondition: every epoch ran'
+    np.testing.assert_allclose(steps, wanted, rtol=1e-9)
+
+
+@pytest.mark.parametrize('flags, pct_start', [({}, 0.3), (dict(pct_start=0.2), 0.2)])  # PyTorch's default and TimeMixer's
+def test_tst_is_pytorchs_one_cycle_per_optimizer_step(csv_dir, monkeypatch, flags, pct_start):
+    steps, wanted = watched(monkeypatch), one_cycle(3, BATCHES, pct_start)
+    steps.clear()
+    trained(csv_dir, monkeypatch, train_epochs=3, lradj='TST', **flags)
+    same(steps, wanted)
+
+
+@pytest.mark.parametrize('pct_start', [0.0, 0.25, 0.5, 0.9])
+def test_tst_takes_other_shares_as_pytorch_does(pct_start):
+    settings = recipe.schedule(default_args(lradj='TST', learning_rate=RATE, pct_start=pct_start), 12)
+    steps = [settings(step) for step in range(12)]
+    same([(step['lr'], step['betas'][0]) for step in steps], one_cycle(3, 4, pct_start))
+
+
+@pytest.mark.parametrize('pct_start, ends', [(0.25, (RATE, RATE / 25e4)), (1.0, (RATE / 25, RATE))])
+def test_tst_runs_where_the_peak_is_the_first_or_the_last_step(pct_start, ends):  # OneCycleLR divides by zero there
+    settings = recipe.schedule(default_args(lradj='TST', learning_rate=RATE, pct_start=pct_start), 4)
+    assert [settings(step)['lr'] for step in (0, 3)] == pytest.approx(ends)
+
+
+def test_segrnn_warms_for_an_epoch_keeps_the_rate_for_three_and_decays_by_a_fifth(csv_dir, monkeypatch):
+    # SegRNN at 8e869ec, exp/exp_main.py and utils/tools.py: the OneCycleLR it creates sets max_lr / 25 and beta 0.95 and is never
+    # stepped; after epoch n the rate becomes learning_rate * 0.8 ** max(0, n - 3)
+    steps = watched(monkeypatch)
+    trained(csv_dir, monkeypatch, train_epochs=6, patience=6, lradj='segrnn')
+    rates = [RATE / 25, RATE, RATE, RATE, RATE * 0.8, RATE * 0.64]
+    same(steps, [(rate, 0.95) for rate in rates for _ in range(BATCHES)])
+
+
+def test_m4_trains_with_the_one_cycle_too(tmp_path, monkeypatch):  # TimeMixer at e246105, exp/exp_short_term_forecasting.py
+    def load(training=True, dataset_file=None):  # stands in for the M4 files, which are a download
+        return SimpleNamespace(ids=np.arange(5).astype(str), groups=np.array(['Yearly'] * 5), values=np.full((5, 30 if training else 6), 100.0))
+    monkeypatch.setattr(data_loader.M4Dataset, 'load', staticmethod(load))
+    steps, wanted = watched(monkeypatch), one_cycle(3, 3, 0.2)
+    steps.clear()
+    exp = bare(Exp_Short_Term_Forecast, Level(lambda w, x: w.expand(len(x), 6, 1)), task_name='short_term_forecast', data='m4',
+               seasonal_patterns='Yearly', seq_len=12, label_len=6, pred_len=6, batch_size=2, learning_rate=RATE, train_epochs=3,
+               checkpoints=str(tmp_path), lradj='TST', pct_start=0.2)
+    exp.args.frequency_map = 1
+    recipe.check(exp.args, Exp_Short_Term_Forecast.RECIPE)
+    exp.train('m4')
+    same(steps, wanted)
+
+
 def test_clip_grad_bounds_the_norm_of_the_gradient_of_every_step(csv_dir, monkeypatch):
     bound = 1e-3
     _, free = trained(csv_dir, monkeypatch)
@@ -167,6 +241,12 @@ def test_init_of_weights_of_another_shape_is_an_error(csv_dir, monkeypatch):
     (dict(lradj='warmup_cosine', lr_min=float('nan')), 'lr_min'),
     (dict(lradj='warmup_cosine', lr_min=float('inf')), 'lr_min'),
     (dict(lradj='warmup_cosine', warmup_steps=-1), 'warmup_steps'),
+    (dict(pct_start=0.2), 'pct_start'),
+    (dict(pct_start=0.2, lradj='constant'), 'pct_start'),
+    (dict(pct_start=1.1, lradj='TST'), 'pct_start'),
+    (dict(pct_start=float('nan'), lradj='TST'), 'pct_start'),
+    (dict(warmup_steps=5, lradj='TST'), 'warmup_steps'),  # it has its own
+    (dict(warmup_steps=5, lradj='segrnn'), 'warmup_steps'),
     (dict(lradj='no_such'), 'lradj'),  # training reads it: upstream crashed after the first epoch
 ])
 def test_a_flag_that_would_change_nothing_or_cannot_work_is_refused(csv_dir, flags, named):
@@ -180,13 +260,21 @@ def test_a_flag_that_would_change_nothing_or_cannot_work_is_refused(csv_dir, fla
     (Exp_Zero_Shot_Forecast, 'zero_shot_forecast')])
 @pytest.mark.parametrize('flags, named', [
     (dict(optim='adamw'), 'optim'), (dict(clip_grad=1.0), 'clip_grad'), (dict(init='start.pth'), 'init'),
-    (dict(lradj='warmup_cosine'), 'lradj'), (dict(lradj='constant'), 'lradj'), (dict(report=True), 'report')])
+    (dict(lradj='warmup_cosine'), 'lradj'), (dict(lradj='constant'), 'lradj'), (dict(lradj='segrnn'), 'lradj'),
+    (dict(lradj='TST', clip_grad=1.0), 'clip_grad'), (dict(pct_start=0.2), 'pct_start'), (dict(report=True), 'report')])
 def test_the_other_tasks_refuse_the_recipe_instead_of_ignoring_it(Other, task, flags, named):
     with pytest.raises(ValueError, match=f'{named}.*long_term_forecast'):
         Other(default_args(task_name=task, model='DLinear', num_workers=0, **flags))
 
 
-NEW = 'optim weight_decay no_decay_norm_bias warmup_steps lr_min clip_grad init report run_seed deterministic'.split()
+@pytest.mark.parametrize('Other, task', [(Exp_Imputation, 'imputation'), (Exp_Anomaly_Detection, 'anomaly_detection'),
+                                         (Exp_Classification, 'classification'), (Exp_Zero_Shot_Forecast, 'zero_shot_forecast')])
+def test_the_tasks_without_the_one_cycle_refuse_it(Other, task):
+    with pytest.raises(ValueError, match='lradj'):
+        Other(default_args(task_name=task, model='DLinear', num_workers=0, lradj='TST'))
+
+
+NEW = 'pct_start optim weight_decay no_decay_norm_bias warmup_steps lr_min clip_grad init report run_seed deterministic'.split()
 
 
 @pytest.mark.parametrize('made', [lambda fields: SimpleNamespace(**fields), dotdict], ids=['namespace', 'dotdict'])
@@ -206,7 +294,8 @@ def test_arguments_made_by_hand_without_the_new_fields_train_as_before(csv_dir, 
     assert not (csv_dir / 'results' / 'hand' / 'run.json').exists() and (csv_dir / 'results' / 'hand' / 'pred.npy').exists()
 
 
-@pytest.mark.parametrize('flags', [dict(is_training=0), dict(task_name='classification')])
+@pytest.mark.parametrize('flags', [dict(is_training=0), dict(is_training=0, lradj='segrnn'), dict(is_training=0, lradj='TST', pct_start=0.2),
+                                   dict(task_name='classification', lradj='type4')])
 def test_an_lradj_that_a_run_never_reads_is_not_refused(csv_dir, flags):  # main accepted it there; a script may pass one
     args = default_args(num_workers=0, **{**forecast_args(csv_dir), 'lradj': 'TST', **flags})
     Exp_ = Exp_Classification if flags.get('task_name') else Exp
