@@ -57,20 +57,24 @@ def test_weights_trained_before_the_correction_are_refused(name, tmp_path):
 
 # ---- Pyraformer: ant-research/Pyraformer 84af4db ----
 
-def authors_attention(layer, x, blocked):
-    """pyraformer/SubLayers.py, MultiHeadAttention.forward in eval mode; its normalize_before norms the queries alone."""
-    attention, own = layer.slf_attn, layer.layer_norm
-    norm = lambda values: F.layer_norm(values, own.weight.shape, own.weight, own.bias, eps=1e-6)
-    q = attention.query_projection(norm(x) if layer.normalize_before else x).unflatten(-1, (2, -1)).transpose(1, 2)
-    k, v = (project(x).unflatten(-1, (2, -1)).transpose(1, 2) for project in (attention.key_projection, attention.value_projection))
+def authors_layer(state, x, blocked, normalize_before=False):
+    """pyraformer/SubLayers.py in eval mode, with two heads: MultiHeadAttention, whose normalize_before norms the queries alone,
+    and PositionwiseFeedForward."""
+    linear = lambda name, values: F.linear(values, state[name + ".weight"], state[name + ".bias"])
+    norm = lambda name, values: F.layer_norm(values, values.shape[-1:], state[name + ".weight"], state[name + ".bias"], eps=1e-6)
+    split = lambda name, values: (values @ state[f"slf_attn.{name}_projection.weight"].T).unflatten(-1, (2, -1)).transpose(1, 2)
+    q, k, v = split("query", norm("layer_norm", x) if normalize_before else x), split("key", x), split("value", x)
     weights = (q @ k.transpose(2, 3) / q.shape[-1] ** 0.5).masked_fill(blocked, float("-inf")).softmax(-1)
-    out = attention.out_projection((weights @ v).transpose(1, 2).flatten(2)) + x
-    return out if layer.normalize_before else norm(out)
+    x = linear("slf_attn.out_projection", (weights @ v).transpose(1, 2).flatten(2)) + x
+    x = x if normalize_before else norm("layer_norm", x)
+    hidden = norm("pos_ffn.layer_norm", x) if normalize_before else x
+    x = linear("pos_ffn.w_2", F.gelu(linear("pos_ffn.w_1", hidden))) + x
+    return x if normalize_before else norm("pos_ffn.layer_norm", x)
 
 
 def as_trained(module):
     """Norms start as one and zero; training moves them."""
-    for norm in (layer for layer in module.modules() if isinstance(layer, nn.LayerNorm)):
+    for norm in (layer for layer in module.modules() if isinstance(layer, (nn.LayerNorm, nn.BatchNorm1d))):
         nn.init.uniform_(norm.weight, 0.5, 2), nn.init.normal_(norm.bias)
 
 
@@ -81,7 +85,7 @@ def test_pyraformer_attention_has_its_residual_and_norm(normalize_before):
     as_trained(layer)
     x, blocked = torch.randn(3, 6, 8), torch.ones(6, 6).triu(2).bool()
     out = layer(x, blocked.repeat(3, 1, 1))
-    torch.testing.assert_close(out, layer.pos_ffn(authors_attention(layer, x, blocked)))
+    torch.testing.assert_close(out, authors_layer(layer.state_dict(), x, blocked, normalize_before))
     out.pow(3).sum().backward()
     for norm in (layer.layer_norm, layer.pos_ffn.layer_norm):
         assert norm.eps == 1e-6 and norm.weight.grad.all() and norm.bias.grad.all()
@@ -119,15 +123,65 @@ def pyramid(sizes, window):
     return blocked
 
 
+def authors_embedding(state, x, x_mark):
+    """pyraformer/embed.py, DataEmbedding: a circular convolution, positions and a linear map of the time features, with biases."""
+    weight = lambda name: state.get("encoder.enc_embedding." + name)
+    out = F.conv1d(F.pad(x.mT, (1, 1), mode="circular"), weight("value_embedding.tokenConv.weight"), weight("value_embedding.tokenConv.bias")).mT
+    angle = torch.arange(x.shape[1])[:, None] / 10000 ** (torch.arange(0, out.shape[-1], 2) / out.shape[-1])
+    out = out + torch.stack([angle.sin(), angle.cos()], -1).flatten(1)
+    return out if x_mark is None else out + F.linear(x_mark, weight("temporal_embedding.embed.weight"), weight("temporal_embedding.embed.bias"))
+
+
+def authors_scales(state, x, window):
+    """pyraformer/Layers.py, Bottleneck_Construct in eval mode: every scale a convolution of the finer one, behind the steps."""
+    layer = lambda name: (state[f"encoder.conv_layers.{name}.weight"], state[f"encoder.conv_layers.{name}.bias"])
+    scale, scales = F.linear(x, *layer("down")).mT, []
+    for i in range(2):
+        means = (state[f"encoder.conv_layers.conv_layers.{i}.norm.running_{moment}"] for moment in ("mean", "var"))
+        scale = F.elu(F.batch_norm(F.conv1d(scale, *layer(f"conv_layers.{i}.downConv"), stride=window), *means, *layer(f"conv_layers.{i}.norm")))
+        scales.append(scale)
+    return F.layer_norm(torch.cat([x, F.linear(torch.cat(scales, 2).mT, *layer("up"))], 1), x.shape[-1:], *layer("norm"))
+
+
 def authors_forecast(model, x, x_mark, first_mark, sizes, window):
-    """long_range_main.py, train_epoch: a zero step with the first future time features goes behind the window.
-    pyraformer/Pyraformer_LR.py: the forecast is read from that step and the last node of every coarser scale."""
-    encoder, x = model.encoder, torch.cat([x, torch.zeros_like(x[:, :1])], 1)
-    nodes = encoder.conv_layers(encoder.enc_embedding(x, None if x_mark is None else torch.cat([x_mark, first_mark], 1)))
-    for layer in encoder.layers:
-        nodes = layer.pos_ffn(authors_attention(layer, nodes, pyramid(sizes, window)))
+    """Their model from the weights alone. long_range_main.py, train_epoch: a zero step with the first future time features goes
+    behind the window. pyraformer/Pyraformer_LR.py: the forecast is read from that step and the last node of every coarser scale."""
+    state = model.state_dict()
+    x = torch.cat([x, torch.zeros_like(x[:, :1])], 1)
+    nodes = authors_scales(state, authors_embedding(state, x, None if x_mark is None else torch.cat([x_mark, first_mark], 1)), window)
+    for i in range(model.args.e_layers):
+        prefix = f"encoder.layers.{i}."
+        nodes = authors_layer({key.removeprefix(prefix): value for key, value in state.items()}, nodes, pyramid(sizes, window))
     last = nodes[:, np.cumsum(sizes) - 1].flatten(1)
-    return model.projection(last).view(len(x), model.pred_len, -1)
+    return (last @ state["projection.weight"].T).view(len(x), model.pred_len, -1)
+
+
+@pytest.mark.parametrize("embed", ["timeF", "fixed"])
+@pytest.mark.parametrize("task", TASKS)
+def test_pyraformer_has_biases_where_the_authors_have_them(task, embed):
+    # SubLayers.py: w_qs, w_ks and w_vs have none; Layers.py, Predictor: neither; embed.py: both maps have one, unlike the
+    # library's shared embedding. The authors have no heads for the other tasks.
+    model = build("Pyraformer", task, embed=embed, e_layers=2)
+    without = {name for name, layer in model.named_modules() if isinstance(layer, (nn.Linear, nn.Conv1d)) and layer.bias is None}
+    assert without == {f"encoder.layers.{i}.slf_attn.{name}_projection" for i in (0, 1) for name in ("query", "key", "value")} | (
+        {"projection"} if "forecast" in task else set())
+    other = build("Informer", embed=embed).enc_embedding  # the shared embedding stays as it is
+    assert other.value_embedding.tokenConv.bias is None and (embed == "fixed" or other.temporal_embedding.embed.bias is None)
+
+
+def test_pyraformer_starts_from_the_authors_values():
+    # SubLayers.py: xavier_uniform_ for all four projections; Layers.py, Predictor: xavier_normal_. A bias starts as in
+    # PyTorch's layers, uniform within 1 / sqrt(inputs of an output): 3 * 3 values for the convolution, 4 time features.
+    model = build("Pyraformer", d_model=128, d_ff=16, pred_len=16)
+    attention, embedding = model.encoder.layers[0].slf_attn, model.encoder.enc_embedding
+    for projection in (attention.query_projection, attention.key_projection, attention.value_projection, attention.out_projection):
+        bound = (6 / (128 + 128)) ** 0.5
+        assert 0.99 * bound < projection.weight.abs().max() <= bound
+        assert projection.weight.std().item() == pytest.approx(bound / 3 ** 0.5, rel=0.03)
+    head, deviation = model.projection.weight, (2 / (3 * 128 + 16 * 3)) ** 0.5
+    assert head.std().item() == pytest.approx(deviation, rel=0.03) and head.abs().max() > 3 * deviation  # no uniform values
+    for bias, bound in ((embedding.value_embedding.tokenConv.bias, 1 / 3), (embedding.temporal_embedding.embed.bias, 1 / 2)):
+        assert 0.9 * bound < bias.abs().max() <= bound and bias.std().item() == pytest.approx(bound / 3 ** 0.5, rel=0.2)
 
 
 @pytest.mark.parametrize("label_len", [0, 12])
