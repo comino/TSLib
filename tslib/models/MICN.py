@@ -109,7 +109,7 @@ class Model(Corrected):
     """
     Paper link: https://openreview.net/pdf?id=zt53IDUR1U
     """
-    corrected = 'the feed-forward layers have their ReLU and dropout, and no norm before them'
+    corrected = 'the feed-forward layers have their ReLU and dropout and no norm before them, the embedding has a bias'
 
     def __init__(self, configs, conv_kernel=[12, 16]):
         """
@@ -139,7 +139,7 @@ class Model(Corrected):
 
         # embedding
         self.dec_embedding = DataEmbedding(configs.enc_in, configs.d_model, configs.embed, configs.freq,
-                                           configs.dropout)
+                                           configs.dropout, bias=True)
 
         self.conv_trans = SeasonalPrediction(embedding_size=configs.d_model, n_heads=configs.n_heads,
                                              dropout=configs.dropout,
