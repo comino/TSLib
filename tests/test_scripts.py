@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 import torch
 
+from tests.test_experiments import starts
 from tests.test_fidelity_mixers import check_wpmixer
 from tslib import registry
 from tslib.cli import build_parser
@@ -65,6 +66,14 @@ def test_scripts_run_models_on_tasks_the_registry_offers(commands):
 def test_scripts_name_datasets_that_exist_in_the_documented_folder(commands):  # docs/research/index.md: ./dataset
     assert not {(script, args.data) for script, args in parsed(commands) if args.data not in data_dict}
     assert not {(script, args.root_path) for script, args in parsed(commands) if not args.root_path.startswith("./dataset/")}
+
+
+def test_scripts_pass_no_option_their_experiment_refuses(commands, monkeypatch):
+    # 120 of them name a loss and WPMixer's mixed precision; an experiment looks its model up after it has checked the options
+    given = [args for _, args in parsed(commands)]
+    assert sum(args.loss != "MSE" for args in given) == 120 and any(args.use_amp for args in given)
+    for args in given:
+        starts(monkeypatch, **vars(args))
 
 
 def reads(model, argument):

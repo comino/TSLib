@@ -1,9 +1,15 @@
 """Imputation: what a mask hides has no value, so nothing it holds may reach the output; a series may be hidden altogether."""
+import sys
+
+import numpy as np
+import pandas as pd
 import pytest
 import torch
 
+from tests.test_bughunt_exp import bare
 from tests.test_registry import RUNNABLE, SMALL, offered, sizes
-from tslib import build_model
+from tslib import build_model, cli
+from tslib.exp.exp_imputation import Exp_Imputation
 from tslib.layers.StandardNorm import masked_standardize
 
 IMPUTERS = [name for name in RUNNABLE if "imputation" in offered(name)]
@@ -88,3 +94,102 @@ def test_masked_standardize_ignores_a_nan_in_the_gap():
     torch.testing.assert_close(means.flatten(), torch.tensor([2.0]))
     torch.testing.assert_close(stdev.flatten(), torch.tensor([1.0]), atol=1e-4, rtol=0)
     torch.testing.assert_close(out.flatten(), torch.tensor([-1.0, 0.0, 1.0]), atol=1e-4, rtol=0)
+
+
+# --- gaps of the file, in the experiment --------------------------------------------------------------------------------
+
+class Guess(torch.nn.Module):
+    """Answers 0, or `level`, everywhere and keeps what it was given."""
+
+    def __init__(self):
+        super().__init__()
+        self.level, self.given = torch.nn.Parameter(torch.zeros(1)), []
+
+    def forward(self, x, marks, _, __, mask):
+        self.given.append((x.clone(), mask.clone()))
+        return x * 0 + self.level
+
+
+@pytest.fixture
+def holes(tmp_path, monkeypatch):
+    """A table with 200 rows of which a tenth is missing in each of two series; the values scaled as the loaders scale."""
+    monkeypatch.chdir(tmp_path)
+    rng = np.random.default_rng(0)
+    values = rng.normal(size=(200, 2)) * [1, 10] + [5, -50]
+    values[rng.random((200, 2)) < 0.1] = np.nan
+    pd.DataFrame({"date": pd.date_range("2024-01-01", periods=200, freq="h"), "a": values[:, 0], "OT": values[:, 1]}).to_csv("data.csv", index=False)
+    train = values[:140]  # the first 70 %
+    return (values - np.nanmean(train, 0)) / np.nanstd(train, 0)
+
+
+def imputation(features, **more):
+    return bare(Exp_Imputation, Guess(), **{**dict(task_name="imputation", data="custom", root_path=".", data_path="data.csv", features=features, seq_len=8,
+                                                   label_len=0, pred_len=0, enc_in=2, c_out=2, batch_size=16, train_epochs=1, learning_rate=0.), **more})
+
+
+def drawn(monkeypatch):  # the random numbers a run draws per batch: a value is hidden where they are at most --mask_rate
+    kept, rand = [], torch.rand
+    torch.manual_seed(0)
+    monkeypatch.setattr(torch, "rand", lambda *shape, **more: kept.append(rand(*shape, **more)) or kept[-1].clone())
+    return kept
+
+
+def errors(scaled, first, end, draws, rate, columns):
+    """Per batch the squared errors of the answer 0 on what was hidden and has a value, and what the model may see of the batch."""
+    windows = np.stack([scaled[start:start + 8] for start in range(first, end - 7)])
+    for draw, batch in zip(draws, np.split(windows, range(16, len(windows), 16)), strict=True):
+        hidden, missing = draw.numpy() <= rate, np.isnan(batch)
+        yield batch[..., columns][(hidden & ~missing)[..., columns]] ** 2, ~hidden & ~missing, batch
+
+
+@pytest.mark.parametrize("rate", [0.25, 0.05])
+@pytest.mark.parametrize("features, columns", [("M", [0, 1]), ("MS", [1])])
+def test_a_gap_of_the_file_is_neither_scored_nor_shown_as_a_value(holes, monkeypatch, features, columns, rate):
+    # docs, use/tasks.md: the mask is 0 where a value is missing; train with the error on known values that you hide yourself
+    exp, draws = imputation(features, mask_rate=rate), drawn(monkeypatch)
+    data_set, loader = exp._get_data("test")
+    loss = exp.vali(data_set, loader, torch.nn.MSELoss())
+    expected = list(errors(holes, 160, 200, draws, rate, columns))
+    assert loss == pytest.approx(np.mean([squared.mean() for squared, *_ in expected if len(squared)]), rel=1e-5)
+    draws.clear(), exp.model.given.clear()
+    exp.test("run")
+    expected = list(errors(holes, 160, 200, draws, rate, columns))
+    assert np.load("results/run/metrics.npy")[1] == pytest.approx(np.concatenate([squared for squared, *_ in expected]).mean(), rel=1e-5)
+    for (x, mask), (_, seen, batch) in zip(exp.model.given, expected, strict=True):
+        assert np.array_equal(mask.numpy(), seen)
+        np.testing.assert_allclose(x.numpy(), np.where(seen, batch, 0), rtol=1e-5)
+
+
+def test_the_training_loss_leaves_the_gaps_out(holes, monkeypatch, capsys):
+    exp, draws = imputation("M"), drawn(monkeypatch)
+    get = exp._get_data
+
+    def in_order(flag):  # a loader that does not shuffle, so that the test knows the windows
+        data_set, _ = get(flag)
+        return data_set, torch.utils.data.DataLoader(data_set, batch_size=16)
+    exp._get_data = in_order
+    exp.train("run")
+    expected = list(errors(holes, 0, 140, draws[:9], 0.25, [0, 1]))  # 133 windows
+    told = float(capsys.readouterr().out.split("Train Loss: ")[1].split()[0])
+    assert told == pytest.approx(np.mean([squared.mean() for squared, *_ in expected]), rel=1e-5)
+    assert exp.model.level.isfinite().all()
+
+
+def test_a_batch_that_hides_nothing_but_gaps_does_not_count(holes, monkeypatch):
+    exp = imputation("S", batch_size=1)
+    gap = torch.tensor([[[1.], [float("nan")], [2.]]])
+    monkeypatch.setattr(torch, "rand", lambda *_, **__: torch.tensor([[[1.], [0.], [1.]]]))
+    whole = torch.tensor([[[1.], [3.], [2.]]])
+    batches = [(x, None, torch.zeros(1, 3, 1), None) for x in (gap, whole)]
+    assert exp.vali(None, batches, torch.nn.MSELoss()) == pytest.approx(9)
+
+
+@pytest.mark.parametrize("name", ["DLinear", "TimesNet"])  # the second scales a window by what it sees of it
+def test_run_py_imputes_a_table_with_gaps(holes, monkeypatch, tmp_path, name):
+    monkeypatch.setattr(sys, "argv", ("run.py --task_name imputation --is_training 1 --model_id t --data custom --root_path . --data_path data.csv --features M "
+                                      "--enc_in 2 --dec_in 2 --c_out 2 --seq_len 8 --label_len 0 --pred_len 0 --d_model 8 --d_ff 8 --e_layers 1 --top_k 2 "
+                                      f"--num_kernels 2 --train_epochs 1 --no_use_gpu --model {name}").split())
+    cli.main()
+    assert np.isfinite(np.load(next(tmp_path.glob("results/*/metrics.npy")))[:3]).all()
+    weights = torch.load(next(tmp_path.glob("checkpoints/*/checkpoint.pth")), weights_only=True)
+    assert all(weight.isfinite().all() for weight in weights.values())
