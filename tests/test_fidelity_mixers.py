@@ -227,6 +227,13 @@ def test_micn_embeds_values_and_time_features_with_a_bias(embed, monkeypatch):
         close(out, fixed_dropout(values + position + times, 0.3))
 
 
+def test_the_feed_forward_of_micn_starts_as_the_authors():  # Glorot uniform: up to sqrt(6 / (inputs + outputs)); the bias is 0
+    bound = math.sqrt(6 / (64 + 256))
+    for layer in (part for mic in build("MICN", d_model=64, d_layers=2).conv_trans.mic for part in (mic.conv1, mic.conv2)):
+        assert 0.95 * bound < layer.weight.abs().max() <= bound and not layer.bias.any()
+        assert layer.weight.std().item() == pytest.approx(bound / math.sqrt(3), rel=0.1)
+
+
 def test_micn_drops_out_after_each_tanh_and_in_the_feed_forward(monkeypatch):
     # the authors' rate in these layers is 0.05, whatever --dropout is
     monkeypatch.setattr(F, "dropout", fixed_dropout)
