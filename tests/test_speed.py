@@ -175,3 +175,21 @@ def test_the_speed_page_says_which_models_it_covers():
     assert set(re.findall(r"\w+", left_out)) & everything == everything - measured
     for text in (page, source):
         assert not re.search("# every forecasting model[,:]", text)  # the default leaves out five
+
+
+FILM = """
+import faulthandler
+from torch.utils.data import DataLoader
+from tslib import build_model
+faulthandler.dump_traceback_later(60, exit=True)
+for _ in range(3):  # as the runs of --itr do on M4, whose loader has processes by default
+    list(DataLoader(range(4), num_workers=2))
+    build_model("FiLM", seq_len=96, pred_len=24, enc_in=3)
+print("BUILT")
+"""
+
+
+def test_film_is_built_in_a_process_that_has_had_loader_processes():
+    # scipy's OpenBLAS never returns from a solve on several threads after a fork
+    done = subprocess.run([sys.executable, "-c", FILM], cwd=ROOT, capture_output=True, text=True, env={**os.environ, "OPENBLAS_NUM_THREADS": "4"})
+    assert "BUILT" in done.stdout, done.stderr[-2000:]
