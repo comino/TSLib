@@ -1,9 +1,14 @@
+import numpy as np
+import pandas as pd
 import pytest
 import torch
 from torch import nn
+from types import SimpleNamespace
 
+from tslib import default_args, load_model
+from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
 from tslib.utils.revision import Corrected
-from tslib.utils.tools import load_weights
+from tslib.utils.tools import load_weights, save_run
 
 
 class Model(Corrected):
@@ -53,3 +58,52 @@ def test_older_weights_of_an_untouched_configuration_load_into_a_model_without_s
     target.corrected = None
     target.load_state_dict(old, assign=True)
     assert not target.revision.is_meta and target.revision.item() == 1 and not target.head.weight.is_meta
+
+
+@pytest.fixture
+def older_run(tmp_path, monkeypatch):
+    """A run's folder with weights from before the corrections, and the ways a user loads them. Of the models used here
+    the names and shapes stayed the same, so only the mark tells them apart."""
+    monkeypatch.chdir(tmp_path)
+    dates = pd.date_range('2024-01-01', periods=400, freq='h')
+    pd.DataFrame({'date': dates, 'a': np.sin(np.arange(400.)), 'OT': np.cos(np.arange(400.))}).to_csv('data.csv', index=False)
+
+    def make(model, seq_len, pred_len):
+        args = default_args(model=model, task_name='long_term_forecast', data='custom', root_path=str(tmp_path), data_path='data.csv',
+                            seq_len=seq_len, label_len=6, pred_len=pred_len, enc_in=2, dec_in=2, c_out=2, d_model=8, d_ff=8,
+                            n_heads=2, e_layers=1, d_layers=1, dropout=0., train_epochs=1, num_workers=0, use_gpu=False,
+                            learning_rate=0., checkpoints=str(tmp_path / 'checkpoints'))
+        torch.manual_seed(1)
+        older = Exp_Long_Term_Forecast(args).model
+        state = {name: value.clone() for name, value in older.state_dict().items() if name != 'revision'}
+        folder = tmp_path / 'checkpoints' / 'older'
+        folder.mkdir(parents=True)
+        save_run(str(folder), SimpleNamespace(state_dict=lambda: state), args)
+
+        def experiment(run):
+            torch.manual_seed(2)
+            exp = Exp_Long_Term_Forecast(args)
+            run(exp)
+            return exp.model
+
+        def start():
+            args.init = str(folder / 'checkpoint.pth')
+            return experiment(lambda exp: exp.train('newer'))
+
+        return older, {'load_model': lambda: load_model(folder), 'test': lambda: experiment(lambda exp: exp.test('older', test=1)),
+                       'init': start}
+    return make
+
+
+@pytest.mark.parametrize('way', ['load_model', 'test', 'init'])
+@pytest.mark.parametrize('model, seq_len, pred_len', [('Informer', 24, 12), ('Crossformer', 26, 13)])
+def test_every_way_to_load_refuses_a_run_from_before_a_correction(older_run, model, seq_len, pred_len, way):
+    with pytest.raises(RuntimeError, match='before a correction of the model .*train it again'):
+        older_run(model, seq_len, pred_len)[1][way]()
+
+
+@pytest.mark.parametrize('way', ['load_model', 'test', 'init'])
+def test_every_way_to_load_takes_a_run_that_no_correction_touches(older_run, way):
+    older, ways = older_run('Crossformer', 24, 12)
+    loaded, expected = ways[way]().state_dict(), older.state_dict()
+    assert loaded.keys() == expected.keys() and all(torch.equal(loaded[name], value) for name, value in expected.items())
