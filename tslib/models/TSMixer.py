@@ -1,21 +1,32 @@
+import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
 from tslib.utils.revision import Corrected
 
 
-class Norm(nn.BatchNorm1d):
-    """The paper's 2D normalisation: each step of each channel over the batch, with the authors' (Keras's) constants."""
+class Norm(nn.Module):
+    """The paper's 2D normalisation: each step of each channel over the batch, as the authors' Keras layer computes it.
+    Unlike BatchNorm1d it keeps the variance over n, not n - 1, and takes a batch of one window."""
 
-    def __init__(self, configs):
-        super(Norm, self).__init__(configs.seq_len * configs.enc_in, eps=1e-3, momentum=0.01)
+    def __init__(self, configs, eps=1e-3, momentum=0.01):
+        super(Norm, self).__init__()
+        size = configs.seq_len * configs.enc_in
+        self.eps = eps
+        self.momentum = momentum
+        self.weight = nn.Parameter(torch.ones(size))
+        self.bias = nn.Parameter(torch.zeros(size))
+        self.register_buffer('running_mean', torch.zeros(size))
+        self.register_buffer('running_var', torch.ones(size))
 
     def forward(self, x):
         # x: [B, L, D]
         flat = x.flatten(1)
-        if self.training and len(x) == 1:  # one window has no batch statistics: the running ones serve
-            return F.batch_norm(flat, self.running_mean, self.running_var, self.weight, self.bias, eps=self.eps).view(x.shape)
-        return super(Norm, self).forward(flat).view(x.shape)
+        mean, var = self.running_mean, self.running_var
+        if self.training:
+            mean, var = flat.mean(0), flat.var(0, unbiased=False)
+            self.running_mean.lerp_(mean.detach(), self.momentum)
+            self.running_var.lerp_(var.detach(), self.momentum)
+        return ((flat - mean) / torch.sqrt(var + self.eps) * self.weight + self.bias).view(x.shape)
 
 
 class ResBlock(nn.Module):

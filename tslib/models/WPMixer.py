@@ -277,31 +277,41 @@ class WPMixerCore(nn.Module):
 class Model(Corrected):
     corrected = 'each wavelet branch normalises its series'
 
-    def __init__(self, args, tfactor=None, dfactor=None, wavelet=None, level=None, stride=None, no_decomposition=False):
+    def __init__(self, args, tfactor=None, dfactor=None, wavelet=None, level=None, stride=None, no_decomposition=False,
+                 embedding_dropout=None):
         """
-        tfactor, dfactor, wavelet, level, stride: None takes run.py's argument of that name.
+        None takes run.py's argument of that name, and its default where args lacks it.
         """
         super(Model, self).__init__()
-        stride = args.stride if stride is None else stride
+        first = lambda *values: next(value for value in values if value is not None)
+        tfactor = first(tfactor, getattr(args, 'tfactor', None), 5)
+        dfactor = first(dfactor, getattr(args, 'dfactor', None), 5)
+        wavelet = first(wavelet, getattr(args, 'wavelet', None), 'db2')
+        level = first(level, getattr(args, 'level', None), 1)
+        stride = first(stride, getattr(args, 'stride', None), 8)
+        embedding_dropout = first(embedding_dropout, getattr(args, 'embedding_dropout', None), args.dropout)
         if isinstance(stride, (list, tuple)):  # run.py's --stride takes several
             if len(stride) != 1:
                 raise ValueError(f'WPMixer takes one --stride, not {stride}')
             stride = stride[0]
+        for name, value, least in (('level', level, 0), ('tfactor', tfactor, 1), ('dfactor', dfactor, 1), ('stride', stride, 1)):
+            if value < least:
+                raise ValueError(f'--{name} of WPMixer is {least} or more, not {value}')
         self.args = args
         self.task_name = args.task_name
         self.wpmixerCore = WPMixerCore(input_length=self.args.seq_len,
                                        pred_length=self.args.pred_len,
-                                       wavelet_name=args.wavelet if wavelet is None else wavelet,
-                                       level=args.level if level is None else level,
+                                       wavelet_name=wavelet,
+                                       level=level,
                                        batch_size=self.args.batch_size,
                                        channel=self.args.enc_in,
                                        d_model=self.args.d_model,
                                        dropout=self.args.dropout,
-                                       embedding_dropout=self.args.dropout,
-                                       tfactor=args.tfactor if tfactor is None else tfactor,
-                                       dfactor=args.dfactor if dfactor is None else dfactor,
+                                       embedding_dropout=embedding_dropout,
+                                       tfactor=tfactor,
+                                       dfactor=dfactor,
                                        patch_len=self.args.patch_len,
-                                       patch_stride=8 if stride is None else stride,
+                                       patch_stride=stride,
                                        no_decomposition=no_decomposition,
                                        use_amp=self.args.use_amp)
 
