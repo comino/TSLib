@@ -416,9 +416,11 @@ def test_fedformer_refuses_a_checkpoint_whose_frequencies_its_decoder_lacks(lost
     for name in names:
         if lost not in name:
             state[name] = torch.arange(32)
+    before = {name: value.clone() for name, value in model.state_dict().items()}
     for strict in (True, False):  # --init loads without strict
         with pytest.raises(RuntimeError, match="label_len 0.*train"):
             model.load_state_dict(state, strict=strict)
+        assert all(torch.equal(value, before[name]) for name, value in model.state_dict().items())
     torch.save(state, tmp_path / "checkpoint.pth")
     save_config(tmp_path, model.args)
     with pytest.raises(RuntimeError, match="label_len 0.*train"):
