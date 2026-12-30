@@ -1,4 +1,4 @@
-# For Python 3.11: scipy and jax ask for 3.11 or newer, timesfm for older than 3.12.
+# For Python 3.11 to 3.13: scipy and jax ask for 3.11 or newer, and the pins do not install on 3.14.
 einops==0.8.1
 local-attention==1.11.2
 reformer-pytorch==1.4.4
@@ -20,7 +20,7 @@ transformers==4.57.3
 huggingface_hub==0.36.0
 chronos-forecasting==2.2.1
 tirex-ts==1.3.0
-timesfm==1.3.0
+timesfm==3.0.2
 
 # uni2ts deps
 ######

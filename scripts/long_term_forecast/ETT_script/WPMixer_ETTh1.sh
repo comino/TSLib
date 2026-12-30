@@ -13,6 +13,7 @@ learning_rates=(0.000242438 0.000201437 0.000132929 0.000239762)
 batches=(256 256 256 256)
 epochs=(30 30 30 30)
 dropouts=(0.4 0.05 0.0 0.2)
+embedding_dropouts=(0.1 0.2 0.4 0.4)
 patch_lens=(16 16 16 16)
 lradjs=(type3 type3 type3 type3)
 d_models=(256 256 256 128)
@@ -47,6 +48,7 @@ for i in "${!pred_lens[@]}"; do
 		--learning_rate ${learning_rates[$i]} \
 		--lradj ${lradjs[$i]} \
 		--dropout ${dropouts[$i]} \
+		--embedding_dropout ${embedding_dropouts[$i]} \
 		--patience ${patiences[$i]} \
 		--train_epochs ${epochs[$i]} \
 		--use_amp
