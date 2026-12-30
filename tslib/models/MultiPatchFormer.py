@@ -5,6 +5,7 @@ from einops import rearrange
 
 from tslib.layers.SelfAttention_Family import AttentionLayer, FullAttention
 from tslib.layers.Conv_Blocks import PointwiseConv1d
+from tslib.utils.revision import Corrected
 
 
 class FeedForward(nn.Module):
@@ -72,7 +73,9 @@ class Encoder(nn.Module):
         return x, score
 
 
-class Model(nn.Module):
+class Model(Corrected):
+    corrected = 'every channel attends to every channel'
+
     def __init__(self, configs):
         super(Model, self).__init__()
         self.task_name = configs.task_name
@@ -115,7 +118,7 @@ class Model(nn.Module):
         self.shared_MHA_ch = nn.ModuleList(
             [
                 AttentionLayer(
-                    FullAttention(mask_flag=self.mask),
+                    FullAttention(mask_flag=False),  # channels have no order
                     d_model=self.d_model,
                     n_heads=self.n_heads,
                 )
@@ -214,6 +217,11 @@ class Model(nn.Module):
         )
 
         self.remap = torch.nn.Linear(self.d_model, self.seq_len)
+
+    def _load_from_state_dict(self, state_dict, prefix, *args):
+        if self.d_channel == 1:  # one channel has no other to attend to: nothing changed for it
+            state_dict.setdefault(prefix + 'revision', self.revision)
+        super(Model, self)._load_from_state_dict(state_dict, prefix, *args)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         # Normalization
