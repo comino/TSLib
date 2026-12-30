@@ -36,7 +36,7 @@ Speed:
 
   The gain is on Apple Silicon; on x86 Linux it is within the noise. Not measured on a GPU.
 
-Bugs found by a review of the whole fork, by a second AI model and with every finding checked again. Every fix of the code has a test that fails without it, and was read against the paper and the authors' code. Of 351 fingerprints (weights, forecasts and gradients of the models the tests can build, on every task), only TimeFilter's moved.
+Bugs found by a review of the whole fork, by a second AI model and with every finding checked again. Every fix of the code has a test that fails without it, and was read against the paper and the authors' code. Of 351 fingerprints (weights, forecasts and gradients of the models the tests can build, on every task), only TimeFilter's moved, and the last bits of FiLM's fixed matrices, which leave its forecasts and gradients as they were.
 
 Results change in:
 
@@ -89,6 +89,7 @@ Options, errors and scripts:
 - DLinear takes `individual` as a constructor argument again, as upstream does. `Decomposition` and `WPMixerCore` lost their `device` argument; the arguments after it are keyword-only, so an old positional call fails instead of shifting.
 - The two augmentation scripts name the switch in `--des`: their runs overwrote each other's results.
 - The WPMixer scripts for electricity, traffic and weather run; they named datasets that do not exist. All WPMixer scripts and `ETSformer_M4.sh` read from `./dataset`. A test runs every script that calls `run.py` with a recording `python` and checks flags, models, tasks, datasets, folders and sizes.
+- FiLM no longer hangs when it is built in a process that has had loader processes, as the second run of `--itr` has on M4: scipy's solver does not return there on several threads, so it runs on one (`threadpoolctl` is a dependency now, which scikit-learn already brought).
 - The package requires PyTorch 2.3 and einops 0.5 or newer; CI runs the oldest versions. `requirements.txt` needs Python 3.11. The Docker image imports `tslib` from any folder. `benchmarks/speed.py` runs without matplotlib and trains TimeFilter with its routing loss.
 - Documentation: the page on saving is one recipe that repeats a run's forecast for M, MS and S, with the run's own dates (business days, or dates with a UTC offset) and with every series of a run with `--c_out 1`; the walkthrough runs M4 and says which results it overwrites; the TimesNet tutorial matches the package, its early stopping and inverse scaling included, and a test runs its cells. Its loader draws the augmentation of a window once, not in every epoch.
 - Documentation: the anomaly threshold is a percentile of the training and test errors together, as in the Anomaly Transformer's code; its paper takes a validation set.
