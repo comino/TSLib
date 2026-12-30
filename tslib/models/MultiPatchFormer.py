@@ -82,6 +82,8 @@ class Model(Corrected):
         self.seq_len = configs.seq_len
         self.pred_len = configs.pred_len
         self.d_channel = configs.enc_in
+        if self.d_channel == 1:
+            self.corrected = None  # one channel has no other to attend to
         self.N = configs.e_layers
         # Embedding
         self.d_model = configs.d_model
@@ -217,11 +219,6 @@ class Model(Corrected):
         )
 
         self.remap = torch.nn.Linear(self.d_model, self.seq_len)
-
-    def _load_from_state_dict(self, state_dict, prefix, *args):
-        if self.d_channel == 1:  # one channel has no other to attend to: nothing changed for it
-            state_dict.setdefault(prefix + 'revision', self.revision)
-        super(Model, self)._load_from_state_dict(state_dict, prefix, *args)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         # Normalization
