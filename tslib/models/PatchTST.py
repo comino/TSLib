@@ -6,9 +6,13 @@ from tslib.layers.Embed import PatchEmbedding
 from tslib.layers.StandardNorm import masked_standardize
 from tslib.utils.revision import Corrected
 
-class BatchNorm(nn.BatchNorm1d):
-    def forward(self, x):  # x: [bs * nvars x patch_num x d_model]
-        return super().forward(x.transpose(1, 2)).transpose(1, 2)
+class Transpose(nn.Module):
+    def forward(self, x):
+        return x.transpose(1, 2)
+
+
+def batch_norm(d_model):  # of [bs * nvars x patch_num x d_model]
+    return nn.Sequential(Transpose(), nn.BatchNorm1d(d_model), Transpose())
 
 
 class LearnedPositions(nn.Module):
@@ -17,7 +21,7 @@ class LearnedPositions(nn.Module):
         self.weight = nn.Parameter(torch.empty(patch_num, d_model).uniform_(-0.02, 0.02))
 
     def forward(self, x):
-        return self.weight
+        return self.weight[:x.shape[1]]  # a window that is too short is refused by the head
 
 
 class FlattenHead(nn.Module):
@@ -68,19 +72,20 @@ class Model(Corrected):
                     configs.d_ff,
                     dropout=configs.dropout,
                     activation=configs.activation,
-                    norm=BatchNorm
+                    norm=batch_norm
                 ) for l in range(configs.e_layers)
             ]
         )
 
         # Prediction Head
         self.head_nf = configs.d_model * patch_num
+        head_dropout = getattr(configs, 'head_dropout', None) or 0
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':
             self.head = FlattenHead(configs.enc_in, self.head_nf, configs.pred_len,
-                                    head_dropout=configs.head_dropout)
+                                    head_dropout=head_dropout)
         elif self.task_name == 'imputation' or self.task_name == 'anomaly_detection':
             self.head = FlattenHead(configs.enc_in, self.head_nf, configs.seq_len,
-                                    head_dropout=configs.head_dropout)
+                                    head_dropout=head_dropout)
         elif self.task_name == 'classification':
             self.flatten = nn.Flatten(start_dim=-2)
             self.dropout = nn.Dropout(configs.dropout)
