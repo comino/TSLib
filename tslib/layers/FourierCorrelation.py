@@ -26,10 +26,10 @@ def get_frequency_modes(seq_len, modes=64, mode_select_method='random'):
     return index
 
 
-def rfft(x):
-    """In full precision, also under mixed precision: 16 bits hold neither the products of the spectra nor their tanh. The
-    products after it are of complex numbers, which mixed precision leaves alone."""
-    return torch.fft.rfft(x.to(torch.promote_types(x.dtype, torch.float)), dim=-1)
+def rfft(x, n=None, dim=-1):
+    """In full precision, also under mixed precision: 16 bits hold neither the products of the spectra nor their tanh, and CUDA
+    transforms them for powers of two only. The products after it are of complex numbers, which mixed precision leaves alone."""
+    return torch.fft.rfft(x.to(torch.promote_types(x.dtype, torch.float)), n, dim=dim)
 
 
 class SavedModes(nn.Module):
