@@ -1,6 +1,6 @@
 # Set up for research
 
-For experiments you work in a clone: it holds `run.py`, the experiment scripts of every paper table, and the tests.
+For experiments you work in a clone: it holds `run.py`, the experiment scripts, and the tests.
 
 ## 1. Clone and install
 

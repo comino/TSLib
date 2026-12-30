@@ -43,8 +43,8 @@ window = torch.tensor(frame[series].to_numpy()[-args.seq_len:])
 x = ((window - mean) / std)[None]                            # [1, seq_len, series]
 
 dates = pd.DatetimeIndex(pd.to_datetime(frame["date"]).values)
-step = pd.infer_freq(dates)                                  # from the whole file, so that it can tell business days
-assert step, "irregular dates: write the future ones down yourself"
+step = "B" if args.freq.lower() == "b" else pd.infer_freq(dates)    # from the whole file, so that it can tell business days
+assert step and not step.lower().endswith("bh"), "irregular dates or business hours: write the future ones down yourself"
 ahead = pd.date_range(dates[-1], periods=args.pred_len + 1, freq=step)[1:]
 stamps = dates[-args.seq_len:].append(ahead)
 marks = torch.tensor(time_features(stamps, freq=args.freq).T, dtype=torch.float32)[None]
