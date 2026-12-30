@@ -55,7 +55,7 @@ class KANADModel(nn.Module):
         pl = period if isinstance(period, list) else [i for i in range(1, period + 1)]
         result = torch.empty(d, window, dtype=torch.float32)
         for i, p in enumerate(pl):
-            t = torch.arange(0, 1, 1 / window, dtype=torch.float32) / p * 2 * np.pi
+            t = 2 * np.pi * torch.arange(window, dtype=torch.float32) * p / window  # paper, equation 5
             result[i, :] = torch.cos(t)
         return result
 

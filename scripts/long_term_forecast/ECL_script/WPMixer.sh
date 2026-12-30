@@ -16,8 +16,6 @@ patch_lens=(16 16 16 16)
 lradjs=(type3 type3 type3 type3)
 d_models=(32 32 32 32)
 patiences=(12 12 12 12)
-
-# Model params below need to be set in WPMixer.py Line 15, instead of this script
 wavelets=(sym3 coif5 sym4 db2)
 levels=(2 3 1 2)
 tfactors=(3 7 5 7)
@@ -42,6 +40,11 @@ for i in "${!pred_lens[@]}"; do
 		--label_len 0 \
 		--d_model ${d_models[$i]} \
 		--patch_len ${patch_lens[$i]} \
+		--stride ${strides[$i]} \
+		--wavelet ${wavelets[$i]} \
+		--level ${levels[$i]} \
+		--tfactor ${tfactors[$i]} \
+		--dfactor ${dfactors[$i]} \
 		--batch_size ${batches[$i]} \
 		--learning_rate ${learning_rates[$i]} \
 		--lradj ${lradjs[$i]} \

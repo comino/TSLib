@@ -10,6 +10,8 @@ https://github.com/Secure-and-Intelligent-Systems-Lab/WPMixer
 import torch.nn as nn
 import torch
 from tslib.layers.DWT_Decomposition import Decomposition
+from tslib.layers.StandardNorm import Normalize
+from tslib.utils.revision import Corrected
 
 
 class TokenMixer(nn.Module):
@@ -115,6 +117,9 @@ class ResolutionBranch(nn.Module):
         self.patch_len = patch_len
         self.patch_stride = patch_stride
         self.patch_num = int((self.input_seq - self.patch_len) / self.patch_stride + 2)
+        if self.patch_num < 1:
+            raise ValueError(f'--patch_len {self.patch_len} is longer than a wavelet series of {self.input_seq} values and its '
+                             f'padding of --stride {self.patch_stride}: take a shorter patch, a lower --level or a longer --seq_len')
 
         self.patch_norm = nn.BatchNorm2d(self.channel)
         self.patch_embedding_layer = nn.Linear(self.patch_len, self.d_model)  # shared among all channels
@@ -138,6 +143,7 @@ class ResolutionBranch(nn.Module):
         self.dropoutLayer = nn.Dropout(self.embedding_dropout)
         self.head = nn.Sequential(nn.Flatten(start_dim=-2, end_dim=-1),
                                   nn.Linear(self.patch_num * self.d_model, self.pred_seq))
+        self.revin = Normalize(self.channel, affine=True)
 
     def forward(self, x):
         '''
@@ -150,6 +156,7 @@ class ResolutionBranch(nn.Module):
         out : predicted coefficient series: [Batch, channel, length_of_pred_coeff_series]
         '''
 
+        x = self.revin(x.transpose(1, 2), 'norm').transpose(1, 2)
         x_patch = self.do_patching(x)
         x_patch = self.patch_norm(x_patch)
         x_emb = self.dropoutLayer(self.patch_embedding_layer(x_patch))
@@ -160,7 +167,7 @@ class ResolutionBranch(nn.Module):
         out = self.norm(out)
 
         out = self.head(out)
-        return out
+        return self.revin(out.transpose(1, 2), 'denorm').transpose(1, 2)
 
     def do_patching(self, x):
         x_end = x[:, :, -1:]
@@ -267,24 +274,34 @@ class WPMixerCore(nn.Module):
         return xT
 
 
-class Model(nn.Module):
-    def __init__(self, args, tfactor=5, dfactor=5, wavelet='db2', level=1, stride=8, no_decomposition=False):
+class Model(Corrected):
+    corrected = 'each wavelet branch normalises its series'
+
+    def __init__(self, args, tfactor=None, dfactor=None, wavelet=None, level=None, stride=None, no_decomposition=False):
+        """
+        tfactor, dfactor, wavelet, level, stride: None takes run.py's argument of that name.
+        """
         super(Model, self).__init__()
+        stride = args.stride if stride is None else stride
+        if isinstance(stride, (list, tuple)):  # run.py's --stride takes several
+            if len(stride) != 1:
+                raise ValueError(f'WPMixer takes one --stride, not {stride}')
+            stride = stride[0]
         self.args = args
         self.task_name = args.task_name
         self.wpmixerCore = WPMixerCore(input_length=self.args.seq_len,
                                        pred_length=self.args.pred_len,
-                                       wavelet_name=wavelet,
-                                       level=level,
+                                       wavelet_name=args.wavelet if wavelet is None else wavelet,
+                                       level=args.level if level is None else level,
                                        batch_size=self.args.batch_size,
                                        channel=self.args.enc_in,
                                        d_model=self.args.d_model,
                                        dropout=self.args.dropout,
                                        embedding_dropout=self.args.dropout,
-                                       tfactor=tfactor,
-                                       dfactor=dfactor,
+                                       tfactor=args.tfactor if tfactor is None else tfactor,
+                                       dfactor=args.dfactor if dfactor is None else dfactor,
                                        patch_len=self.args.patch_len,
-                                       patch_stride=stride,
+                                       patch_stride=8 if stride is None else stride,
                                        no_decomposition=no_decomposition,
                                        use_amp=self.args.use_amp)
 
