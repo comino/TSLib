@@ -54,7 +54,8 @@ def test_a_multipatchformer_of_one_channel_keeps_its_old_checkpoints(tmp_path):
 
 def tsmixer(model, x, seen=None):
     """The authors' blocks with batch normalisation, their default, over (step, channel). Without `seen` as in training: returns
-    the running statistics too, as Keras keeps them (from mean 0 and variance 1, momentum 0.99, epsilon 0.001)."""
+    the running statistics too (from mean 0 and variance 1) with Keras's constants, momentum 0.99 and epsilon 0.001. The running
+    variance is PyTorch's, over n - 1; Keras's is over n."""
     kept = []
 
     def norm(x):
