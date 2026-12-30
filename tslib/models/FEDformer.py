@@ -132,8 +132,9 @@ class Model(Corrected):
         if self.no_start:
             for name, modes in state_dict.items():
                 if name.startswith(prefix + 'decoder.') and name.endswith(('.modes', '.modes_q')) and (modes > self.pred_len // 2).any():
-                    error_msgs.append(f'{name} holds frequencies up to {modes.max()}, but with label_len 0 the decoder has '
-                                      f'{self.pred_len} steps, so none above {self.pred_len // 2}: train the model again')
+                    # at once: an error in error_msgs is raised after the weights are copied
+                    raise RuntimeError(f'{name} holds frequencies up to {modes.max()}, but with label_len 0 the decoder has '
+                                       f'{self.pred_len} steps, so none above {self.pred_len // 2}: train the model again')
         super()._load_from_state_dict(state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
