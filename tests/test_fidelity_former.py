@@ -302,7 +302,7 @@ def cuda_transforms(monkeypatch):
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
 @pytest.mark.parametrize("task", TASKS)
 def test_etsformer_trains_in_mixed_precision(task, dtype, cuda_transforms):
-    model = build("ETSformer", task, dropout=0., e_layers=2, d_layers=2)
+    model = build("ETSformer", task, dropout=0., e_layers=2, d_layers=2, top_k=11)  # all frequencies: rounding changes which are the strongest
     x = torch.randn(2, 24, 3)
     with torch.autocast("cpu", dtype=dtype):  # stands in for CUDA's
         out = run(model, x)
