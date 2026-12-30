@@ -34,17 +34,38 @@ def run(model, x, mask=None):
     return model(x.clone(), marks, None, None, *([torch.ones_like(x) if mask is None else mask] if model.args.task_name == "imputation" else []))
 
 
-def attend(layer, queries, values, biased=True):
+@pytest.fixture
+def seen_dropout(monkeypatch):
+    """Every dropout in training bends its input by a known curve instead of drawing: a missing, additional or misplaced
+    one, or another rate, then shows in the values. Returns the shapes it was called with at a rate above 0."""
+    shapes = []
+
+    def bend(t, p=0.5, training=True, inplace=False):
+        if not training or p == 0:
+            return t
+        shapes.append(tuple(t.shape))
+        return t + p * t.abs()
+    monkeypatch.setattr(F, "dropout", bend)
+    return shapes
+
+
+def dropout_of(model):
+    return lambda t: F.dropout(t, model.args.dropout, model.training)
+
+
+def attend(layer, queries, values, biased=True, drop=lambda weights: weights):
     """Multi-head attention with the weights of a layer: softmax(QK' / sqrt(d_k)) V for every query."""
     project = lambda part, t: F.linear(t, part.weight, part.bias if biased else None)
     heads = lambda part, t: project(part, t).unflatten(-1, (SMALL["n_heads"], -1)).transpose(1, 2)
-    out = F.scaled_dot_product_attention(heads(layer.query_projection, queries), heads(layer.key_projection, values), heads(layer.value_projection, values))
+    q, k, v = heads(layer.query_projection, queries), heads(layer.key_projection, values), heads(layer.value_projection, values)
+    out = drop((q @ k.transpose(2, 3) / q.shape[-1] ** 0.5).softmax(-1)) @ v
     return project(layer.out_projection, out.transpose(1, 2).flatten(2))
 
 
 def patches(x):
-    """[B, C, N, 16]: each series normalised, its last value repeated 8 times, cut into patches of 16 every 8 steps; with mean and deviation."""
-    mean, std = x.mean(1, keepdim=True), (x.var(1, keepdim=True, unbiased=False) + 1e-5).sqrt()
+    """[B, C, N, 16]: each series normalised, its last value repeated 8 times, cut into patches of 16 every 8 steps; with
+    mean and deviation, through which no gradient runs."""
+    mean, std = x.mean(1, keepdim=True).detach(), (x.var(1, keepdim=True, unbiased=False) + 1e-5).sqrt().detach()
     series = ((x - mean) / std).transpose(1, 2)
     return torch.cat([series, series[..., -1:].expand(-1, -1, 8)], -1).unfold(-1, 16, 8), mean, std
 
@@ -52,7 +73,8 @@ def patches(x):
 # --- PatchTST: paper section 3.1; yuqinie98/PatchTST 204c21e, PatchTST_supervised/layers/PatchTST_backbone.py
 
 def patchtst(model, x, running):
-    """The paper's model: W_p x + W_pos, then in every layer BatchNorm after each residual. In training it notes the
+    """The paper's model: W_p x + W_pos, then in every layer BatchNorm after each residual. Dropout falls on the embedding,
+    twice on the projected output of the attention (never on its weights) and on both steps of the feed-forward part. In training it notes the
     statistics each BatchNorm keeps of its first batch (momentum 0.1, from mean 0 and variance 1), in evaluation it uses them."""
     def norm(h, given):
         flat = h.flatten(0, 1)
@@ -61,22 +83,22 @@ def patchtst(model, x, running):
             return F.batch_norm(flat, None, None, *given.parameters(), training=True).view_as(h)
         return F.batch_norm(flat, *running.pop(0), *given.parameters()).view_as(h)
 
-    cut, mean, std = patches(x)
-    h = (model.patch_embedding.value_embedding(cut) + model.patch_embedding.position_embedding.weight).flatten(0, 1)
+    drop, (cut, mean, std) = dropout_of(model), patches(x)
+    h = drop(model.patch_embedding.value_embedding(cut) + model.patch_embedding.position_embedding.weight).flatten(0, 1)
     for layer in model.encoder.attn_layers:
-        h = norm(h + attend(layer.attention, h, h), layer.norm1)
+        h = norm(h + drop(drop(attend(layer.attention, h, h))), layer.norm1)
         grown = F.linear(h, layer.conv1.weight.squeeze(-1), layer.conv1.bias)
-        h = norm(h + F.linear(F.gelu(grown), layer.conv2.weight.squeeze(-1), layer.conv2.bias), layer.norm2)
+        h = norm(h + drop(F.linear(drop(F.gelu(grown)), layer.conv2.weight.squeeze(-1), layer.conv2.bias)), layer.norm2)
     h = h.unflatten(0, (len(x), 3)).transpose(2, 3).flatten(2)
     if model.args.task_name == "classification":
-        return model.projection(h.flatten(1))
+        return model.projection(drop(h.flatten(1)))  # the library's own head
     return model.head.linear(h).transpose(1, 2) * std + mean
 
 
 @pytest.mark.parametrize("task", TASKS)
 @pytest.mark.parametrize("seq_len, e_layers", [(96, 1), (96, 3), (101, 2), (36, 4), (128, 2)])  # 128: as many patches as d_model
-def test_patchtst_is_the_paper_s_encoder(task, seq_len, e_layers):
-    model, running = build("PatchTST", task, seq_len=seq_len, pred_len=24, e_layers=e_layers), []
+def test_patchtst_is_the_paper_s_encoder(task, seq_len, e_layers, seen_dropout):
+    model, running = build("PatchTST", task, seq_len=seq_len, pred_len=24, e_layers=e_layers, dropout=0.3), []
     positions = model.patch_embedding.position_embedding.weight
     assert len(model.encoder.attn_layers) == e_layers and positions.shape == ((seq_len - 16) // 8 + 2, 16)
     with torch.no_grad():
@@ -147,34 +169,26 @@ def test_patchtst_builds_from_arguments_without_a_head_dropout(task, kind):
 # --- PAttn: paper appendix D.3, "replacing the Transformer Encoder with a simple single-layer Attention structure";
 # --- BennyTMT/LLMsForTimeSeries 23bb8d5, PAttn/models/PAttn.py and Attention.py
 
-def pattn(model, x, attention=lambda layer, h: attend(layer, h, h, biased=False)):
-    """The authors' projections have no bias, their norm has eps 1e-6."""
-    cut, mean, std = patches(x)
+def pattn(model, x):
+    """The authors' projections have no bias, their norm has eps 1e-6; dropout falls on the attention's weights and its output."""
+    drop, (cut, mean, std) = dropout_of(model), patches(x)
     h = model.in_layer(cut).flatten(0, 1)
-    h = F.layer_norm(h + attention(model.attention, h), (16,), model.norm.weight, model.norm.bias, eps=1e-6)
+    h = F.layer_norm(h + drop(attend(model.attention, h, h, biased=False, drop=drop)), (16,), model.norm.weight, model.norm.bias, eps=1e-6)
     return model.out_layer(h.unflatten(0, (len(x), 3)).flatten(2)).transpose(1, 2) * std + mean
 
 
 @pytest.mark.parametrize("task, seq_len, pred_len", [("long_term_forecast", 96, 24), ("short_term_forecast", 101, 7), ("anomaly_detection", 96, 96)])
 @pytest.mark.parametrize("size", [1, 1e-3])  # small patches: the eps of the norm shows
-def test_pattn_is_one_attention_with_residual_and_norm(task, seq_len, pred_len, size):
-    model, x = build("PAttn", task, seq_len=seq_len, pred_len=pred_len), windows(seq_len)
+def test_pattn_is_one_attention_with_residual_and_norm(task, seq_len, pred_len, size, seen_dropout):
+    model, x = build("PAttn", task, seq_len=seq_len, pred_len=pred_len, dropout=0.3), windows(seq_len)
     with torch.no_grad():
         model.norm.weight.normal_(1, 0.5)
         model.norm.bias.normal_(1, 0.5)
         model.in_layer.weight.mul_(size)
         model.in_layer.bias.mul_(size)
-        torch.testing.assert_close(run(model, x), pattn(model, x), atol=1e-4, rtol=1e-4)
-
-
-def test_pattn_drops_out_the_attention_s_output():
-    # an attention that returns a ramp over the features, so that only the dropout behind it can take it away
-    x, ramp = windows(96), torch.arange(16.0)
-    for dropout, left in ((0.0, ramp), (1.0, 0 * ramp)):
-        model = build("PAttn", seq_len=96, pred_len=24, dropout=dropout).train()
-        model.attention.register_forward_hook(lambda _, given, out: (ramp.expand_as(out[0]), None))
-        with torch.no_grad():
-            torch.testing.assert_close(run(model, x), pattn(model, x, attention=lambda _, h: left), atol=1e-4, rtol=1e-4)
+        for training in (True, False):
+            model.train(training)
+            torch.testing.assert_close(run(model, x), pattn(model, x), atol=1e-4, rtol=1e-4)
 
 
 @pytest.mark.parametrize("d_ff", [32, 2048])
@@ -187,6 +201,19 @@ def test_pattn_has_the_authors_weights_and_no_others(d_ff):
 def test_pattn_s_defaults_are_the_authors():  # MultiHeadAttention(d_model): n_head=8, dropout=0.1, attn_dropout=0.1
     model = build_model("PAttn", seq_len=96, pred_len=24, enc_in=3)
     assert model.attention.n_heads == 8 and [m.p for m in model.modules() if isinstance(m, nn.Dropout)] == [0.1, 0.1]
+
+
+@pytest.mark.parametrize("name, task", [*[("PatchTST", task) for task in TASKS], ("PAttn", "long_term_forecast"), ("PAttn", "anomaly_detection")])
+def test_the_gradient_reaches_the_input_past_its_mean_and_deviation(name, task):
+    # both repositories detach the two (RevIN.py; PAttn.py, norm)
+    model = build(name, task, seq_len=96, pred_len=96)
+    gradients = []
+    for call in (run, lambda model, x: patchtst(model, x, []) if name == "PatchTST" else pattn(model, x)):
+        x = windows(96).requires_grad_()
+        call(model, x).sin().sum().backward()
+        gradients.append(x.grad)
+    assert gradients[1].abs().sum() > 0
+    torch.testing.assert_close(*gradients, atol=1e-4, rtol=1e-3)
 
 
 # --- Informer: paper table 7, "Multi-head Attention" between decoder and encoder;
@@ -205,6 +232,28 @@ def test_every_step_of_informer_s_decoder_reads_the_encoder_in_full(task, d_laye
         for layer, queries, keys, values, out in seen:
             assert queries.shape[1] == 144 and torch.equal(keys, encoded[0]) and torch.equal(values, encoded[0])
             torch.testing.assert_close(out, attend(layer, queries, encoded[0]), atol=1e-5, rtol=1e-5)
+
+
+def test_informer_drops_out_where_the_authors_do(seen_dropout):
+    run(build("Informer", seq_len=96, label_len=48, pred_len=24, dropout=0.3), windows(96))
+    layer = lambda steps: [(8, steps, 16), (8, 32, steps), (8, steps, 16)]  # attention's output, both steps of the feed-forward part
+    full = (8, 2, 72, 48)  # the weights of the full attention; ProbSparse drops none
+    assert seen_dropout == [(8, 96, 16), (8, 72, 16), *layer(96), *layer(48), (8, 72, 16), full, *layer(72)]
+
+
+@pytest.mark.parametrize("task", TASKS)
+def test_informer_s_embeddings_learn_an_offset(task):  # models/embed.py: Conv1d and Linear with their default bias
+    model = build("Informer", task, seq_len=96, pred_len=24, dec_in=3).eval()
+    values, marks = torch.zeros(2, 12, 3), torch.zeros(2, 12, 4)
+    for embedding in (model.enc_embedding, model.dec_embedding):
+        offsets = [embedding.value_embedding.tokenConv.bias, embedding.temporal_embedding.embed.bias]
+        assert None not in offsets
+        torch.testing.assert_close(embedding(values, marks), (embedding.position_embedding(values) + sum(offsets)).expand(2, -1, -1))
+
+
+def test_the_embeddings_of_other_models_stay_as_they_were():
+    embedding = build("Transformer", seq_len=96, pred_len=24).enc_embedding
+    assert embedding.value_embedding.tokenConv.bias is None and embedding.temporal_embedding.embed.bias is None
 
 
 # --- Crossformer: Thinklab-SJTU/Crossformer c10c8ea, cross_models/cross_former.py: segments of 12, the window filled up
@@ -245,6 +294,16 @@ def test_crossformer_forecasts_the_first_steps_from_a_window_filled_in_front(tas
         torch.testing.assert_close(run(model, x), run(whole, filled(x))[:, :pred_len], atol=1e-5, rtol=1e-5)
 
 
+def test_crossformer_drops_out_where_the_authors_do(seen_dropout):
+    run(build("Crossformer", seq_len=24, pred_len=36, factor=5, e_layers=1, dropout=0.3), windows(24))
+
+    def two_stages(segments):  # cross_models/attn.py: time attention, MLP; to the 5 routers and back, MLP
+        series, steps = (8 * 3, segments, 16), (8 * segments, 3, 16)
+        return [(24, 2, segments, segments), series, series, (8 * segments, 2, 5, 3), (8 * segments, 2, 3, 5), steps, steps]
+    decoder = [*two_stages(3), (24, 2, 3, 2), (24, 3, 16)]  # cross_decoder.py: then the attention to the encoder; its MLP drops none
+    assert seen_dropout == [*two_stages(2), *decoder, *decoder]
+
+
 # --- weights from before: refused where they would forecast something else, loaded where nothing changed
 
 def before(model, file):
@@ -254,7 +313,7 @@ def before(model, file):
 
 
 @pytest.mark.parametrize("name, task, given", [
-    *[("PatchTST", task, {}) for task in TASKS], ("PAttn", "long_term_forecast", {}), *[("Informer", task, {}) for task in FORECASTS],
+    *[("PatchTST", task, {}) for task in TASKS], ("PAttn", "long_term_forecast", {}), *[("Informer", task, {}) for task in TASKS],
     *[("Crossformer", task, dict(seq_len=100)) for task in TASKS], *[("Crossformer", task, dict(pred_len=20)) for task in FORECASTS]])
 def test_weights_that_would_forecast_something_else_are_refused(name, task, given, tmp_path):
     given = {**dict(seq_len=96, pred_len=24), **given}
@@ -264,13 +323,10 @@ def test_weights_that_would_forecast_something_else_are_refused(name, task, give
 
 
 @pytest.mark.parametrize("name, task, pred_len", [
-    *[("Informer", task, 24) for task in TASKS[2:]], *[("Crossformer", task, 24) for task in TASKS],
+    *[("Crossformer", task, 24) for task in TASKS],
     *[("Crossformer", task, 20) for task in TASKS[2:]]])  # only a forecast has a horizon to cut
 def test_weights_of_an_unchanged_configuration_still_load(name, task, pred_len, tmp_path):
     trained, x = build(name, task, seq_len=96, pred_len=pred_len).eval(), windows(96)
     fresh = build(name, task, seed=1, seq_len=96, pred_len=pred_len).eval()
     load_weights(fresh, before(trained, tmp_path / "checkpoint.pth"))
-    torch.manual_seed(2)  # Informer samples
-    expected = run(trained, x)
-    torch.manual_seed(2)
-    assert torch.equal(run(fresh, x), expected)
+    assert torch.equal(run(fresh, x), run(trained, x))
