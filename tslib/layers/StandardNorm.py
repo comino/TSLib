@@ -18,15 +18,15 @@ class Normalize(nn.Module):
         if self.affine:
             self._init_params()
 
-    def forward(self, x, mode: str):
+    def forward(self, x, mode: str, statistics=None):
+        """'norm' returns x normalised and its (centre, stdev), which 'denorm' takes: the layer keeps nothing of a call, so
+        threads can share a model."""
         if mode == 'norm':
-            self._get_statistics(x)
-            x = self._normalize(x)
-        elif mode == 'denorm':
-            x = self._denormalize(x)
-        else:
-            raise NotImplementedError
-        return x
+            statistics = self._get_statistics(x)
+            return self._normalize(x, *statistics), statistics
+        if mode == 'denorm':
+            return self._denormalize(x, *statistics)
+        raise NotImplementedError
 
     def _init_params(self):
         # initialize RevIN params: (C,)
@@ -35,37 +35,25 @@ class Normalize(nn.Module):
 
     def _get_statistics(self, x):
         dim2reduce = tuple(range(1, x.ndim - 1))
-        if self.subtract_last:
-            self.last = x[:, -1, :].unsqueeze(1)
-        else:
-            self.mean = torch.mean(x, dim=dim2reduce, keepdim=True).detach()
-        self.stdev = torch.sqrt(torch.var(x, dim=dim2reduce, keepdim=True, unbiased=False) + self.eps).detach()
+        centre = x[:, -1, :].unsqueeze(1) if self.subtract_last else torch.mean(x, dim=dim2reduce, keepdim=True).detach()
+        return centre, torch.sqrt(torch.var(x, dim=dim2reduce, keepdim=True, unbiased=False) + self.eps).detach()
 
-    def _normalize(self, x):
+    def _normalize(self, x, centre, stdev):
         if self.non_norm:
             return x
-        if self.subtract_last:
-            x = x - self.last
-        else:
-            x = x - self.mean
-        x = x / self.stdev
+        x = (x - centre) / stdev
         if self.affine:
             x = x * self.affine_weight
             x = x + self.affine_bias
         return x
 
-    def _denormalize(self, x):
+    def _denormalize(self, x, centre, stdev):
         if self.non_norm:
             return x
         if self.affine:
             x = x - self.affine_bias
             x = x / (self.affine_weight + self.eps * self.eps)
-        x = x * self.stdev
-        if self.subtract_last:
-            x = x + self.last
-        else:
-            x = x + self.mean
-        return x
+        return x * stdev + centre
 
 
 def observed(x, mask):

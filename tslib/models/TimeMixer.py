@@ -335,12 +335,12 @@ class Model(nn.Module):
 
         x_enc, x_mark_enc = self.__multi_scale_process_inputs(x_enc, x_mark_enc)
 
-        x_list = []
+        x_list, statistics = [], {}
         x_mark_list = []
         if x_mark_enc is not None:
             for i, x, x_mark in zip(range(len(x_enc)), x_enc, x_mark_enc):
                 B, T, N = x.size()
-                x = self.normalize_layers[i](x, 'norm')
+                x, statistics[i] = self.normalize_layers[i](x, 'norm')
                 if self.channel_independence:
                     x = x.permute(0, 2, 1).contiguous().reshape(B * N, T, 1)
                     x_list.append(x)
@@ -352,7 +352,7 @@ class Model(nn.Module):
         else:
             for i, x in zip(range(len(x_enc)), x_enc, ):
                 B, T, N = x.size()
-                x = self.normalize_layers[i](x, 'norm')
+                x, statistics[i] = self.normalize_layers[i](x, 'norm')
                 if self.channel_independence:
                     x = x.permute(0, 2, 1).contiguous().reshape(B * N, T, 1)
                 x_list.append(x)
@@ -377,7 +377,7 @@ class Model(nn.Module):
         dec_out_list = self.future_multi_mixing(B, enc_out_list, x_list)
 
         dec_out = torch.stack(dec_out_list, dim=-1).sum(-1)
-        dec_out = self.normalize_layers[0](dec_out, 'denorm')
+        dec_out = self.normalize_layers[0](dec_out, 'denorm', statistics[0])
         return dec_out
 
     def future_multi_mixing(self, B, enc_out_list, x_list):
@@ -430,11 +430,11 @@ class Model(nn.Module):
         B, T, N = x_enc.size()
         x_enc, _ = self.__multi_scale_process_inputs(x_enc, None)
 
-        x_list = []
+        x_list, statistics = [], {}
 
         for i, x in zip(range(len(x_enc)), x_enc, ):
             B, T, N = x.size()
-            x = self.normalize_layers[i](x, 'norm')
+            x, statistics[i] = self.normalize_layers[i](x, 'norm')
             if self.channel_independence:
                 x = x.permute(0, 2, 1).contiguous().reshape(B * N, T, 1)
             x_list.append(x)
@@ -453,7 +453,7 @@ class Model(nn.Module):
         if self.channel_independence:  # else it is [B, T, C] already
             dec_out = dec_out.reshape(B, self.configs.c_out, -1).permute(0, 2, 1).contiguous()
 
-        dec_out = self.normalize_layers[0](dec_out, 'denorm')
+        dec_out = self.normalize_layers[0](dec_out, 'denorm', statistics[0])
         return dec_out
 
     def imputation(self, x_enc, x_mark_enc, mask):
