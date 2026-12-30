@@ -1,15 +1,19 @@
-"""TSMixer, MultiPatchFormer, MICN, WPMixer and KANAD compute what their authors published: each reference is written here from
-the paper's equations or the authors' forward pass and runs on the weights of the model."""
+"""TSMixer, MultiPatchFormer, MICN, WPMixer and KANAD compute what their authors published, in the parts named here: each
+reference is written from the paper's equations or the authors' forward pass and runs on the weights of the model."""
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import pywt
 import torch
 import torch.nn.functional as F
 
 from tests.test_model_options import run_folder
 from tslib import build_model, default_args, forecast, load_model
 from tslib.cli import build_parser
+from tslib.models import WPMixer
+from tslib.utils.tools import dotdict
 
 SMALL = dict(seq_len=96, pred_len=24, enc_in=3, d_model=16, d_ff=16, n_heads=2, dropout=0.0)
 
@@ -52,58 +56,77 @@ def test_a_multipatchformer_of_one_channel_keeps_its_old_checkpoints(tmp_path):
 
 # --- TSMixer: paper, section 4.1 and appendix B.3.2; google-research tsmixer/tsmixer_basic/models/tsmixer.py at b58316b
 
-def tsmixer(model, x, seen=None):
-    """The authors' blocks with batch normalisation, their default, over (step, channel). Without `seen` as in training: returns
-    the running statistics too (from mean 0 and variance 1) with Keras's constants, momentum 0.99 and epsilon 0.001. The running
-    variance is PyTorch's, over n - 1; Keras's is over n."""
-    kept = []
-
-    def norm(x):
-        if seen is None:
-            mean, var = x.mean(0), x.var(0, unbiased=False)
-            kept.append((0.01 * mean, 0.99 + 0.01 * x.var(0)))
+def tsmixer(model, x, seen, training):
+    """The authors' blocks with batch normalisation, their default, over (step, channel), as Keras computes it: a batch by its own
+    mean and population variance; `seen` holds the running ones of each layer (from 0 and 1, momentum 0.99) for evaluation."""
+    def norm(layer, x):
+        if training:
+            mean, var = now = x.mean(0), x.var(0, unbiased=False)
+            seen[layer] = [0.99 * old + 0.01 * new for old, new in zip(seen.get(layer, (0, 1)), now)]
         else:
-            mean, var = seen[len(kept)]
-            kept.append(None)
-        return (x - mean) / (var + 1e-3).sqrt()
+            mean, var = seen[layer]
+        return (x - mean) / (var + 1e-3).sqrt() * layer.weight.reshape(x.shape[1:]) + layer.bias.reshape(x.shape[1:])
 
     for block in model.model:
-        x = x + block.temporal(norm(x).transpose(1, 2)).transpose(1, 2)
-        x = x + block.channel(norm(x))
-    return model.projection(x.transpose(1, 2)).transpose(1, 2), kept
+        x = x + block.temporal(norm(block.norm1, x).transpose(1, 2)).transpose(1, 2)
+        x = x + block.channel(norm(block.norm2, x))
+    return model.projection(x.transpose(1, 2)).transpose(1, 2)
 
 
 def test_tsmixer_normalises_each_step_of_each_channel_before_both_mlps():
-    model, x = build("TSMixer").train(), windows()
+    model, seen, x = build("TSMixer").train(), {}, windows(20)
     with torch.no_grad():
-        expected, seen = tsmixer(model, x)
-        close(forecast(model, x), expected)
-        close(forecast(model.eval(), x), tsmixer(model, x, seen)[0])
+        for name, weight in model.named_parameters():
+            if "norm" in name:
+                weight.uniform_(0.5, 1.5)  # another scale and shift for every step and channel
+        for batch in (x[:8], 3 * x[8:11], x[11:12] - 9):  # the last batch of a run may hold one window
+            close(forecast(model, batch), tsmixer(model, batch, seen, training=True))
+        close(forecast(model.eval(), x[12:]), tsmixer(model, x[12:], seen, training=False))
+    assert len(seen) == 4
+    for layer, (mean, var) in seen.items():
+        close(layer.running_mean.reshape(96, 3), mean)
+        close(layer.running_var.reshape(96, 3), var)
+
+
+def test_tsmixer_normalises_a_batch_of_one_window_by_itself():
+    # by hand: 5 everywhere has mean 5 and variance 0, so only the shift is left; 0.99 * 0 + 0.01 * 5 and 0.99 * 1 + 0.01 * 0
+    model = build("TSMixer").train()
+    layer = model.model[0].norm1
+    with torch.no_grad():
+        layer.bias.fill_(0.25)
+    close(layer(torch.full((1, 96, 3), 5.0)), torch.full((1, 96, 3), 0.25))
+    close(layer.running_mean, torch.full_like(layer.running_mean, 0.05))
+    close(layer.running_var, torch.full_like(layer.running_var, 0.99))
+    forecast(model, windows(1)).square().sum().backward()
+    assert all(weight.grad.isfinite().all() for weight in model.parameters())
 
 
 def test_tsmixer_learns_a_scale_and_a_shift_per_step_and_channel():
     linear = lambda n, m: n * m + m
     block = linear(96, 16) + linear(16, 96) + linear(3, 16) + linear(16, 3) + 2 * (2 * 96 * 3)
-    assert sum(p.numel() for p in build("TSMixer", e_layers=2).parameters()) == 2 * block + linear(96, 24)
+    model = build("TSMixer", e_layers=2)
+    assert sum(p.numel() for p in model.parameters()) == 2 * block + linear(96, 24)
+    assert all(p.ndim == 1 for name, p in model.named_parameters() if "norm" in name)  # how --no_decay_norm_bias tells them
 
 
-def test_tsmixer_trains_on_a_last_batch_of_one_window():
-    # a run keeps the rest of its windows as a smaller batch; one window has no batch statistics, so the running ones serve
-    model, x = build("TSMixer").train(), windows()
-    forecast(model, x)
-    before = {key: value.clone() for key, value in model.state_dict().items()}
-    out = forecast(model, x[:1])
-    out.sum().backward()
-    assert all(p.grad.isfinite().all() for p in model.parameters())
-    assert all(torch.equal(value, before[key]) for key, value in model.state_dict().items())
-    close(out, forecast(model.eval(), x[:1]))
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_tsmixer_trains_in_mixed_and_in_double_precision(dtype):
+    model = build("TSMixer").to(dtype).train()
+    with torch.autocast("cpu", torch.bfloat16, enabled=dtype == torch.float32):
+        forecast(model, windows().to(dtype)).sum().backward()
+    assert {value.dtype for name, value in model.named_buffers() if "running" in name} == {dtype}
+    assert all(weight.grad.isfinite().all() for weight in model.parameters())
 
 
 # --- MultiPatchFormer: paper, equation 4; bioinfoUQAM/MultiPatchFormer model/MultiPatchFormer_Encoder.py at 965e6bd
 
-def test_multipatchformer_attends_from_every_channel_to_every_channel():
-    layer = build("MultiPatchFormer").eval().encoder_list_ch[0]
+# the heads lie side by side here and are interleaved there: the same up to the order of the output projection's weights
+
+@pytest.mark.parametrize("training", [False, True])
+def test_multipatchformer_attends_from_every_channel_to_every_channel(training):
+    layer = build("MultiPatchFormer").train(training).encoder_list_ch[0]
     x, attention = torch.randn(4, 3, 16), layer.MHA
+    attention.inner_attention.dropout.p = 0  # the library drops attention weights in training, whatever --dropout is
     heads = lambda t: t.reshape(4, 3, 2, 8).transpose(1, 2)
     with torch.no_grad():
         reduced = layer.conv(x.transpose(1, 2)).transpose(1, 2)
@@ -122,12 +145,18 @@ def test_the_order_of_the_channels_does_not_matter_to_multipatchformer():
         assert ((forecast(model, changed) - forecast(model, x)).abs().amax((0, 1)) > 1e-4).all()  # every channel hears the last one
 
 
-def test_multipatchformer_stays_causal_in_time():  # as the authors' code: a patch attends to itself and earlier ones
-    layer, x = build("MultiPatchFormer").eval().encoder_list[0], torch.randn(2, 12, 16)
-    changed = x.clone()
-    changed[:, -1] += 1
-    with torch.no_grad():
-        assert torch.equal(layer(changed)[0][:, :-1], layer(x)[0][:, :-1])
+@pytest.mark.parametrize("training", [False, True])
+def test_multipatchformer_stays_causal_in_time(training):  # as the authors' code: a patch attends to itself and all earlier ones
+    layers, x = build("MultiPatchFormer", e_layers=3).train(training).encoder_list, torch.randn(2, 12, 16)
+    assert len(layers) == 3
+    for layer in layers:
+        layer.MHA.inner_attention.dropout.p = 0
+        for patch in range(12):
+            changed = x.clone()
+            changed[:, patch] += 1
+            with torch.no_grad():
+                moved = (layer(changed)[0] - layer(x)[0]).abs().amax((0, 2))
+            assert (moved[:patch] == 0).all() and (moved[patch:] > 1e-5).all()
 
 
 # --- MICN: wanghq21/MICN models/local_global.py at 370c69b, FeedForwardNetwork and MIC.forward
@@ -136,141 +165,190 @@ def run_micn(training):
     """What goes into and comes out of the parts of each MIC layer during a forecast."""
     model, seen = build("MICN", d_layers=2).train(training), []
     for layer in model.conv_trans.mic:
-        record = {"layer": layer}
-        seen.append(record)
+        with torch.no_grad():
+            layer.norm2.weight.uniform_(0.5, 1.5), layer.norm2.bias.uniform_(-1, 1)
         for name, module in dict(merge=layer.merge, first=layer.conv1, second=layer.conv2, mic=layer).items():
-            module.register_forward_hook(lambda _, inputs, out, name=name, record=record: record.update({name: (inputs[0], out)}))
+            module.register_forward_hook(lambda _, inputs, out, name=name, layer=layer: seen.append((name, layer, inputs[0], out)))
     with torch.no_grad():
         forecast(model, windows(), torch.zeros(8, 96, 4), torch.zeros(8, 120, 4))
-    return seen
+    assert [name for name, *_ in seen] == ["merge", "first", "second", "mic"] * 2  # --d_layers 2, each layer once
+    return [(seen[i][1], {name: (into, out) for name, _, into, out in seen[i:i + 4]}) for i in (0, 4)]
 
 
-def test_the_feed_forward_of_micn_has_a_relu_and_one_norm_after_the_residual():
-    for seen in run_micn(training=False):
-        layer, merged = seen["layer"], seen["merge"][1].squeeze(-2).transpose(1, 2)
+@pytest.mark.parametrize("training", [False, True])
+def test_the_feed_forward_of_micn_has_a_relu_and_one_norm_after_the_residual(training):
+    for layer, seen in run_micn(training):
+        merged = seen["merge"][1].squeeze(-2).transpose(1, 2)
         hidden = F.relu(F.linear(merged, layer.conv1.weight[..., 0], layer.conv1.bias))
-        close(seen["mic"][1], layer.norm2(merged + F.linear(hidden, layer.conv2.weight[..., 0], layer.conv2.bias)))
+        if training:  # which units dropped out is the next test's; nothing drops out after the second layer
+            hidden = seen["second"][0].transpose(1, 2)
+        out = merged + F.linear(hidden, layer.conv2.weight[..., 0], layer.conv2.bias)
+        close(seen["mic"][1], F.layer_norm(out, (16,), layer.norm2.weight, layer.norm2.bias, 1e-5))
 
 
 def test_the_feed_forward_of_micn_drops_out_after_the_relu():
-    for seen in run_micn(training=True):  # the authors' rate there is 0.05, whatever --dropout is
+    masks = []
+    for _, seen in run_micn(training=True):  # the authors' rate there is 0.05, whatever --dropout is
         hidden, entered = F.relu(seen["first"][1]), seen["second"][0]
         kept = entered != 0
         close(entered[kept], hidden[kept] / 0.95)
-        assert 0.03 < 1 - kept.sum() / (hidden > 0).sum() < 0.07
+        dropped = (hidden > 0) & ~kept
+        assert 0.03 < dropped.sum() / (hidden > 0).sum() < 0.07
+        assert (dropped.any(0) & (kept & (hidden > 0)).any(0)).any()  # drawn for each window
+        masks.append(dropped)
+    assert not torch.equal(*masks)
 
 
 # --- WPMixer: paper, "Instance Normalization" and equations 1 to 10;
 # --- Secure-and-Intelligent-Systems-Lab/WPMixer models/wavelet_patch_mixer.py at 74104c9
 
-def wpmixer_branch(branch, w):
+def wpmixer_branch(branch, w, patch_len, stride):
     """One wavelet series [B, C, L] through its branch: RevIN, patches, embedding, two mixers, head, RevIN back."""
     learned = {name.rsplit(".", 1)[-1]: value[:, None] for name, value in branch.named_parameters() if "affine" in name}
     scale, shift = learned.get("affine_weight", 1), learned.get("affine_bias", 0)
     mean, std = w.mean(-1, keepdim=True), (w.var(-1, unbiased=False, keepdim=True) + 1e-5).sqrt()
     z = (w - mean) / std * scale + shift
-    z = torch.cat([z, z[..., -1:].expand(-1, -1, branch.patch_stride)], -1)
-    first = branch.mixer1(branch.patch_embedding_layer(branch.patch_norm(z.unfold(-1, branch.patch_len, branch.patch_stride))))
+    z = torch.cat([z, z[..., -1:].expand(-1, -1, stride)], -1).unfold(-1, patch_len, stride)
+    first = branch.mixer1(branch.patch_embedding_layer(branch.patch_norm(z)))
     return (branch.head(branch.norm(first + branch.mixer2(first))) - shift) / (scale + 1e-10) * std + mean
 
 
-def test_wpmixer_normalises_the_window_and_each_wavelet_series():
-    pywt = pytest.importorskip("pywt")  # an own transform, not the model's
-    model, x = build("WPMixer").eval(), windows()
-    branches = model.wpmixerCore.resolutionBranch
+@pytest.mark.parametrize("sizes, wavelet, level, stride", [
+    (dict(), "db2", 1, 8),
+    (dict(seq_len=512, pred_len=336, tfactor=5, dfactor=3), "db2", 5, 8),                # the scripts' ETTh2 at 336
+    (dict(seq_len=512, pred_len=720, patch_len=48, tfactor=3, dfactor=8), "db5", 4, 24),  # ETTm1 at 720
+    (dict(seq_len=512, pred_len=96, patch_len=48, tfactor=3, dfactor=8), "bior3.1", 1, 24)])  # ETTm2 at 96
+def test_wpmixer_normalises_the_window_and_each_wavelet_series(sizes, wavelet, level, stride):
+    model = build("WPMixer", **sizes, wavelet=wavelet, level=level, stride=[stride]).eval()
+    x, branches = windows(4, model.args.seq_len), model.wpmixerCore.resolutionBranch
     with torch.no_grad():
         for branch in branches:
             for name, value in branch.named_parameters():
                 if "affine" in name:
                     value.uniform_(0.5, 1.5)
         mean, std = x.mean(1, keepdim=True), (x.var(1, unbiased=False, keepdim=True) + 1e-5).sqrt()
-        coefficients = pywt.dwt(((x - mean) / std).transpose(1, 2).numpy(), "db2", mode="zero")
-        out = [wpmixer_branch(branch, torch.tensor(w)).numpy() for branch, w in zip(branches, coefficients)]
-        expected = torch.tensor(pywt.idwt(*out, "db2", mode="zero"))[..., -24:].transpose(1, 2) * std + mean
-        close(forecast(model, x), expected)
+        smooth, *details = pywt.wavedec(((x - mean) / std).transpose(1, 2).numpy(), wavelet, mode="zero", level=level)  # an own transform
+        assert len(branches) == level + 1
+        smooth, *details = [wpmixer_branch(branch, torch.tensor(w), model.args.patch_len, stride).numpy()
+                            for branch, w in zip(branches, [smooth, *details[::-1]])]  # the finest detail has the first branch
+        expected = torch.tensor(pywt.waverec([smooth, *details[::-1]], wavelet, mode="zero"))[..., -model.args.pred_len:]
+        close(forecast(model, x), expected.transpose(1, 2) * std + mean, atol=1e-4)
 
 
 def test_a_branch_of_wpmixer_follows_the_level_and_the_spread_of_its_series():
-    for branch in build("WPMixer").eval().wpmixerCore.resolutionBranch:
+    for branch in build("WPMixer", level=3, patch_len=8).eval().wpmixerCore.resolutionBranch:
         z = torch.randn(4, 3, branch.input_seq)
         with torch.no_grad():
             close(branch(3 * z + 7), 3 * branch(z) + 7, rtol=1e-3, atol=1e-3)
 
 
 def test_each_branch_of_wpmixer_learns_a_scale_and_a_shift_per_channel():
-    model = build("WPMixer")
-    learned = {name: tuple(p.shape) for name, p in model.named_parameters() if "affine" in name}
-    assert learned == {f"wpmixerCore.resolutionBranch.{i}.revin.affine_{part}": (3,) for i in (0, 1) for part in ("weight", "bias")}
+    model = build("WPMixer", level=2)
+    learned = {name: tuple(p.shape) for name, p in model.named_parameters() if "resolutionBranch" in name and "affine" in name}
+    assert learned == {f"wpmixerCore.resolutionBranch.{i}.revin.affine_{part}": (3,) for i in (0, 1, 2) for part in ("weight", "bias")}
     forecast(model, windows()).square().sum().backward()
-    assert all(p.grad.abs().sum() > 0 for name, p in model.named_parameters() if "affine" in name)
+    assert all(p.grad.abs().sum() > 0 for name, p in model.named_parameters() if name in learned)
 
 
-def wavelet_settings(model):
-    """What the network was built from, read off its layers."""
+def check_wpmixer(model, wavelet="db2", level=1, tfactor=5, dfactor=5, stride=8, dropout=0.0, embedding_dropout=0.0):
+    """Every branch and mixer is built from these settings (the defaults: the authors' run_LTF.py), and the wavelet is PyWavelets'."""
     core = model.wpmixerCore
-    branch = core.resolutionBranch[0]
-    return dict(taps=core.Decomposition_model.dwt.h0.numel(), level=len(core.resolutionBranch) - 1, stride=branch.patch_stride,
-                tfactor=branch.mixer1.tMixer.layers[0].out_features / branch.patch_num,
-                dfactor=branch.mixer1.embeddingMixer[0].out_features / branch.d_model)
+    x = torch.randn(1, 2, core.input_length)
+    smooth, details = core.Decomposition_model.transform(x)
+    expected = pywt.wavedec(x.numpy(), wavelet, mode="zero", level=level)
+    assert len(details) == level == len(core.resolutionBranch) - 1
+    for got, want in zip([smooth, *details[::-1]], expected, strict=True):
+        close(got, torch.tensor(want))
+    series = [torch.randn(1, 2, steps) for steps in core.pred_w_dim]
+    back = pywt.waverec([part.numpy() for part in [series[0], *series[:0:-1]]], wavelet, mode="zero")
+    close(core.Decomposition_model.inv_transform(series[0], series[1:]), torch.tensor(back))
+    for branch in core.resolutionBranch:
+        length, patch_len = branch.input_seq, model.args.patch_len
+        starts = branch.do_patching(torch.arange(float(length)).expand(1, 1, -1))[0, 0, :, 0].tolist()
+        assert starts == [min(i * stride, length - 1) for i in range((length - patch_len) // stride + 2)]
+        assert branch.dropoutLayer.p == embedding_dropout
+        for mixer in (branch.mixer1, branch.mixer2):
+            assert mixer.tMixer.layers[0].out_features == len(starts) * tfactor
+            assert mixer.embeddingMixer[0].out_features == branch.d_model * dfactor
+            assert {module.p for module in mixer.modules() if isinstance(module, torch.nn.Dropout)} == {dropout}
 
 
-USUAL = dict(taps=4, level=1, stride=8, tfactor=5, dfactor=5)  # db2 has 4 taps; the defaults of the authors' run_LTF.py
-
-
-@pytest.mark.parametrize("flags, changed", [
-    ("", {}), ("--stride 24", dict(stride=24)), ("--wavelet db5", dict(taps=10)), ("--level 3", dict(level=3)),
+@pytest.mark.parametrize("flags, settings", [
+    ("", {}), ("--stride 24", dict(stride=24)), ("--wavelet db5", dict(wavelet="db5")), ("--level 3", dict(level=3)), ("--level 0", dict(level=0)),
     ("--tfactor 7", dict(tfactor=7)), ("--dfactor 8", dict(dfactor=8)),
-    ("--wavelet bior3.1 --level 2 --tfactor 3 --dfactor 7 --stride 4", dict(level=2, tfactor=3, dfactor=7, stride=4))])
-def test_the_settings_of_wpmixer_reach_it_from_the_command_line(flags, changed):
-    need = "--task_name long_term_forecast --is_training 1 --model_id t --model WPMixer --data custom"
+    ("--dropout 0.2", dict(dropout=0.2, embedding_dropout=0.2)), ("--embedding_dropout 0.3", dict(embedding_dropout=0.3)),
+    ("--dropout 0.4 --embedding_dropout 0", dict(dropout=0.4, embedding_dropout=0.0)),
+    ("--wavelet bior3.1 --level 2 --tfactor 3 --dfactor 7 --stride 4", dict(wavelet="bior3.1", level=2, tfactor=3, dfactor=7, stride=4))])
+def test_the_settings_of_wpmixer_reach_it_from_the_command_line(flags, settings):
+    need = "--task_name long_term_forecast --is_training 1 --model_id t --model WPMixer --data custom --dropout 0"
     args, unknown = build_parser().parse_known_args([*need.split(), *flags.split()])
     assert not unknown
-    options = {name: value for name, value in vars(args).items() if name in ("wavelet", "level", "tfactor", "dfactor", "stride")}
+    options = {name: value for name, value in vars(args).items() if name in (*TUNABLE, "dropout")}
     model = build("WPMixer", **options).eval()
-    assert wavelet_settings(model) == {**USUAL, **changed}
+    check_wpmixer(model, **settings)
     assert forecast(model, windows()).isfinite().all()
 
 
+TUNABLE = ("wavelet", "level", "tfactor", "dfactor", "stride", "embedding_dropout")
+
+
 def test_wpmixer_takes_its_settings_from_python_too():
-    from tslib.models.WPMixer import Model
-    assert wavelet_settings(build("WPMixer", stride=24)) == {**USUAL, "stride": 24}  # a number as well as run.py's list
-    model = Model(default_args(**SMALL), wavelet="db5", level=2, tfactor=3, dfactor=8, stride=4)
-    assert wavelet_settings(model) == dict(taps=10, level=2, stride=4, tfactor=3, dfactor=8)
+    check_wpmixer(build("WPMixer", stride=24), stride=24)  # a number as well as run.py's list
+    settings = dict(wavelet="db5", level=2, tfactor=3, dfactor=8, stride=4, embedding_dropout=0.3)
+    check_wpmixer(WPMixer.Model(default_args(**SMALL), **settings), **settings)
 
 
-def test_wpmixer_refuses_settings_that_cannot_work():
-    with pytest.raises(ValueError, match="one --stride"):
-        build("WPMixer", stride=[8, 4])
-    with pytest.raises(ValueError, match="--patch_len 48 .*--level"):  # the coarsest of five levels has 5 values
-        build("WPMixer", level=5, patch_len=48)
+@pytest.mark.parametrize("arguments", [SimpleNamespace, dotdict])
+def test_wpmixer_takes_arguments_that_lack_its_settings(arguments):  # built by hand, or saved before the options existed
+    former = dict(task_name="long_term_forecast", seq_len=96, pred_len=24, batch_size=2, enc_in=3, c_out=3, d_model=16,
+                  dropout=0.2, patch_len=16, use_amp=False)
+    check_wpmixer(WPMixer.Model(arguments(**former)), dropout=0.2, embedding_dropout=0.2)
+
+
+@pytest.mark.parametrize("settings, message", [
+    (dict(stride=[8, 4]), "one --stride"), (dict(level=5, patch_len=48), "--patch_len 48 .*--level"),  # the coarsest of five levels has 5 values
+    (dict(stride=[0]), "--stride .* 1 or more"), (dict(stride=-8), "--stride .* 1 or more"), (dict(level=-1), "--level .* 0 or more"),
+    (dict(tfactor=0), "--tfactor .* 1 or more"), (dict(dfactor=0), "--dfactor .* 1 or more"), (dict(wavelet="morl"), "discrete")])
+def test_wpmixer_refuses_settings_that_cannot_work(settings, message):
+    with pytest.raises(ValueError, match=message):
+        build("WPMixer", **settings)
 
 
 # --- KANAD: paper, equation 5 (cos(2 pi n i / T)); CSTCloudOps/KAN-AD kanad/kanad.py at 7c3a0d9
 
-@pytest.mark.parametrize("window, order", [(96, 4), (25, 3), (100, 1), (49, 2)])
-def test_the_time_basis_of_kanad_is_the_harmonics_of_the_window(window, order):
-    model = build("KANAD", seq_len=window, d_model=order).eval()
-    steps = np.arange(window)
-    basis = np.stack([np.cos(2 * np.pi * n * steps / window) for n in range(1, order + 1)])
-    state, x = model.enc.state_dict(), windows(steps=window)
+def kanad(model, x, basis):
+    """The network of the paper on this time basis [order, window], with the weights of the model."""
+    state, order, window = model.enc.state_dict(), *basis.shape
     weight = lambda name: state[name + ".weight"]
     norm = lambda h, name: F.gelu(F.batch_norm(h, *(state[f"{name}.{part}"] for part in ("running_mean", "running_var", "weight", "bias"))))
+    series = x.transpose(1, 2).reshape(-1, 1, window)
+    features = torch.cat([torch.tensor(basis, dtype=torch.float32).expand(len(series), -1, -1),
+                          *(torch.cos(n * series) for n in range(1, order + 1)), series], 1)
+    h = norm(F.conv1d(features, weight("init_conv"), padding=1), "bn1")
+    h = norm(F.conv1d(h, weight("inner_conv"), padding=1) + features, "bn2")
+    h = norm(F.conv1d(h, weight("out_conv")) + series, "bn3")
+    return F.linear(h, weight("final_conv"), state["final_conv.bias"]).reshape(-1, x.shape[2], window).transpose(1, 2)
+
+
+def harmonics(window, order):
+    return np.stack([np.cos(2 * np.pi * n * np.arange(window) / window) for n in range(1, order + 1)])
+
+
+@pytest.mark.parametrize("window, order", [(96, 4), (64, 6), (25, 3), (100, 1), (49, 2)])  # 64 and 6: the script for PSM
+def test_the_time_basis_of_kanad_is_the_harmonics_of_the_window(window, order):
+    model, x, basis = build("KANAD", seq_len=window, d_model=order).eval(), windows(steps=window), harmonics(window, order)
     with torch.no_grad():
-        series = x.transpose(1, 2).reshape(-1, 1, window)
-        features = torch.cat([torch.tensor(basis, dtype=torch.float32).expand(len(series), -1, -1),
-                              *(torch.cos(n * series) for n in range(1, order + 1)), series], 1)
-        h = norm(F.conv1d(features, weight("init_conv"), padding=1), "bn1")
-        h = norm(F.conv1d(h, weight("inner_conv"), padding=1) + features, "bn2")
-        h = norm(F.conv1d(h, weight("out_conv")) + series, "bn3")
-        expected = F.linear(h, weight("final_conv"), state["final_conv.bias"]).reshape(-1, 3, window).transpose(1, 2)
-        close(model(x, None, None, None), expected)
-    np.testing.assert_allclose(state["orders"][0].numpy(), basis, atol=1e-5)
+        close(model(x, None, None, None), kanad(model, x, basis))
+    np.testing.assert_allclose(model.enc.orders[0].numpy(), basis, atol=1e-5)
 
 
 def test_a_checkpoint_of_kanad_keeps_the_basis_it_was_trained_with(tmp_path):
     model, x = build("KANAD", d_model=3).eval(), windows()  # it is saved with the weights, so older runs reconstruct as trained
-    steps = torch.arange(96) / 96
-    model.enc.orders.copy_(torch.stack([torch.cos(2 * math.pi * steps / n) for n in (1, 2, 3)]))  # the former basis
+    former = np.stack([np.cos(2 * np.pi * np.arange(96) / 96 / n) for n in (1, 2, 3)])
+    model.enc.orders.copy_(torch.tensor(former))
     loaded = load_model(run_folder(tmp_path / "run", model))
+    assert torch.equal(loaded.enc.orders[0], torch.tensor(former, dtype=torch.float32))
     with torch.no_grad():
-        assert torch.equal(loaded(x, None, None, None), model(x, None, None, None))
+        out = loaded(x, None, None, None)
+        close(out, kanad(loaded, x, former))
+        assert (out - kanad(loaded, x, harmonics(96, 3))).abs().max() > 0.01
