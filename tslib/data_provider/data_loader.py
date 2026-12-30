@@ -6,7 +6,7 @@ import re
 import torch
 from torch.utils.data import Dataset, DataLoader
 from sklearn.preprocessing import StandardScaler
-from tslib.utils.timefeatures import base_freq, time_features
+from tslib.utils.timefeatures import base_freq, read_dates, time_features
 from tslib.data_provider.m4 import M4Dataset, M4Meta
 from tslib.data_provider.uea import subsample, interpolate_missing, Normalizer
 from tslib.utils.lazy import lazy
@@ -53,6 +53,9 @@ class WindowDataset(Dataset):
         imputation = self.history() == 0
         self.horizon = 0 if imputation and self.set_type != 0 else self.pred_len
         self.start_tokens = min(self.label_len, self.seq_len) if imputation else self.label_len  # imputation reads none
+        if self.start_tokens > self.seq_len:
+            raise ValueError(f'--label_len {self.label_len} is longer than the window of --seq_len {self.seq_len}, whose last steps '
+                             f'the decoder starts from: pass a --label_len of at most {self.seq_len}')
         if len(data) < self.seq_len + self.horizon:
             raise ValueError(f'the {["train", "val", "test"][self.set_type]} split has {len(data)} rows for its windows, one needs '
                              f'{self.seq_len + self.horizon}: pass a smaller --seq_len or --pred_len, or a longer table')
@@ -158,7 +161,7 @@ class Dataset_ETT_hour(WindowDataset):
             data = df_data.values
 
         df_stamp = df_raw[['date']][border1:border2]
-        df_stamp['date'] = pd.to_datetime(df_stamp.date)
+        df_stamp['date'] = read_dates(df_stamp.date)
         if self.timeenc == 0:
             df_stamp['month'] = df_stamp.date.apply(lambda row: row.month, 1)
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
@@ -236,7 +239,7 @@ class Dataset_ETT_minute(WindowDataset):
             data = df_data.values
 
         df_stamp = df_raw[['date']][border1:border2]
-        df_stamp['date'] = pd.to_datetime(df_stamp.date)
+        df_stamp['date'] = read_dates(df_stamp.date)
         if self.timeenc == 0:
             df_stamp['month'] = df_stamp.date.apply(lambda row: row.month, 1)
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
@@ -324,7 +327,7 @@ class Dataset_Custom(WindowDataset):
             data = df_data.values
 
         df_stamp = df_raw[['date']][border1:border2]
-        df_stamp['date'] = pd.to_datetime(df_stamp.date)
+        df_stamp['date'] = read_dates(df_stamp.date)
         if self.timeenc == 0:
             df_stamp['month'] = df_stamp.date.apply(lambda row: row.month, 1)
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
@@ -581,9 +584,9 @@ class SMAPSegLoader(Dataset):
 
 
 class SMDSegLoader(Dataset):
-    def __init__(self, args, root_path, win_size, step=100, flag="train"):
+    def __init__(self, args, root_path, win_size, step=None, flag="train"):
         self.flag = flag
-        self.step = step
+        self.step = step or win_size  # windows side by side: every step once, but for a rest shorter than a window
         self.win_size = win_size
         self.scaler = StandardScaler()
         
