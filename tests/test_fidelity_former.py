@@ -387,10 +387,11 @@ def test_fedformer_scores_in_full_precision_under_mixed_precision(wavelets, half
     assert 1e4 < plain.abs().max() < 65504 and expected.any()
     if half_inputs:  # as the projections before it leave them
         q, k = q.detach().half().requires_grad_(), k.half()
-    with torch.autocast("cpu", dtype=torch.float16):  # stands in for CUDA's
-        out = layer(q, k, k, None)[0]
-    torch.testing.assert_close(out, plain, rtol=1e-3, atol=1e-3)
-    torch.testing.assert_close(slope(out, q).float(), expected, rtol=2e-3, atol=1e-3)
+    for autocast in (True, False):  # stands in for CUDA's, which unlike this one leaves a Fourier transform in 16 bits
+        with torch.autocast("cpu", dtype=torch.float16, enabled=autocast):
+            out = layer(q, k, k, None)[0]
+        torch.testing.assert_close(out, plain, rtol=1e-3, atol=1e-3)
+        torch.testing.assert_close(slope(out, q).float(), expected, rtol=2e-3, atol=1e-3)
 
 
 @pytest.mark.parametrize("version", ["fourier", "Wavelets"])
