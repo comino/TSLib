@@ -85,7 +85,11 @@ class EncoderLayer(nn.Module):
         self.slf_attn = AttentionLayer(
             FullAttention(mask_flag=True, factor=0,
                           attention_dropout=dropout, output_attention=False),
-            d_model, n_head)
+            d_model, n_head, bias=False)
+        self.slf_attn.out_projection = Linear(d_model // n_head * n_head, d_model)  # the only one with a bias
+        for projection in self.slf_attn.children():
+            if isinstance(projection, Linear):
+                nn.init.xavier_uniform_(projection.weight)
         self.normalize_before = normalize_before
         self.layer_norm = nn.LayerNorm(d_model, eps=1e-6)
         self.dropout = nn.Dropout(dropout)
@@ -121,7 +125,7 @@ class Encoder(nn.Module):
         ])  # naive pyramid attention
 
         self.enc_embedding = DataEmbedding(
-            configs.enc_in, configs.d_model, configs.embed, configs.freq, configs.dropout)
+            configs.enc_in, configs.d_model, configs.embed, configs.freq, configs.dropout, bias=True)
         self.conv_layers = Bottleneck_Construct(
             configs.d_model, window_size, d_bottleneck)
 
