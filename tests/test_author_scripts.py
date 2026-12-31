@@ -1,14 +1,15 @@
-"""The scripts of WPMixer, TimeMixer, Times2D, SegRNN, Koopa and, on Exchange, of Nonstationary Transformer train with the settings of
-the models' authors: the values here are those of the scripts and argument defaults in the authors' repositories."""
+"""The scripts of eight models train with the settings of the models' authors: the values here are those of the scripts and argument
+defaults in the authors' repositories, and of TSMixer's paper where its repository refers to it."""
 from types import SimpleNamespace
 
 import pytest
 import torch
 import torch.nn.functional as F
 
+from tests.test_fidelity_mixers import tsmixer
 from tests.test_scripts import PARSER, commands, parsed  # noqa: F401  (commands is a fixture)
 from tslib import build_model, default_args
-from tslib.models import SegRNN, Koopa, Nonstationary_Transformer, TimeMixer, Times2D
+from tslib.models import MICN, SegRNN, Koopa, Nonstationary_Transformer, TimeMixer, Times2D, TSMixer
 from tslib.utils import recipe
 from tslib.utils.tools import dotdict
 
@@ -84,19 +85,58 @@ KOOPA = {
     **koopa("national_illness.csv", (128, 512, 256, 64), (512, 512, 512, 256), (2, 3, 2, 4), (4, 3, 2, 3), (24, 36, 48, 60))}
 
 
-# github.com/thuml/Nonstationary_Transformers at c4ec406: scripts/Exchange_script/ns_Transformer.sh and the defaults of run.py
-EXCHANGE = runs(
-    "Nonstationary_Transformer", "exchange_rate.csv", p_hidden_dims=([16, 16], [16, 16], [64], [64, 64]), p_hidden_layers=(2, 2, 1, 2),
-    seq_len=96, label_len=48, e_layers=2, d_layers=1, d_model=512, d_ff=2048, n_heads=8, factor=3, dropout=0.05, batch_size=32,
-    learning_rate=0.0001, lradj="type1", train_epochs=10, patience=3, loss="MSE")
+# github.com/thuml/Nonstationary_Transformers at c4ec406: scripts/*/ns_Transformer.sh and the defaults of run.py
+def nonstationary(data, p_hidden_dims, p_hidden_layers=2, horizons=LONG, seq_len=96, label_len=48, factor=3):
+    return runs("Nonstationary_Transformer", data, horizons, p_hidden_dims=p_hidden_dims, p_hidden_layers=p_hidden_layers, seq_len=seq_len,
+                label_len=label_len, e_layers=2, d_layers=1, d_model=512, d_ff=2048, n_heads=8, factor=factor, dropout=0.05, batch_size=32,
+                learning_rate=0.0001, lradj="type1", train_epochs=10, patience=3, loss="MSE")
+
+
+NONSTATIONARY = {
+    **nonstationary("exchange_rate.csv", ([16, 16], [16, 16], [64], [64, 64]), (2, 2, 1, 2)),
+    **nonstationary("electricity.csv", ([256, 256], [256, 256], [128, 128], [128, 128])),
+    **nonstationary("ETTh2.csv", ([256, 256], [64, 64], [256, 256], [256, 256]), factor=1),
+    **nonstationary("traffic.csv", ([128, 128], [128, 128], [256, 256], [128, 128])),
+    **nonstationary("weather.csv", ([256, 256], [128, 128], [128, 128], [128, 128])),
+    **nonstationary("national_illness.csv", ([32, 32], [32, 32], [16, 16], [8, 8]), 2, (24, 36, 48, 60), 36, 18)}
+
+
+# github.com/wanghq21/MICN at 370c69b: scripts/*.sh and the defaults of run.py, which derives the other kernels from conv_kernel as
+# the model here does. Its lradj is type1 with a decay of 0.75 (utils/tools.py), which is --lradj micn here; --mode regre is the model's
+def micn(data, freq, horizons=LONG, seq_len=96, d_model=512, conv_kernel=[12, 16]):
+    return runs("MICN", data, horizons, freq=freq, seq_len=seq_len, label_len=seq_len, d_model=d_model, conv_kernel=conv_kernel, d_layers=1,
+                dropout=0.05, embed="timeF", batch_size=32, learning_rate=0.001, lradj="micn", train_epochs=15, patience=3, loss="MSE")
+
+
+MICNS = {
+    **micn("ETTh1.csv", "h"), **micn("ETTh2.csv", "h"), **micn("ETTm1.csv", "t"), **micn("ETTm2.csv", "t"), **micn("weather.csv", "t"),
+    **micn("electricity.csv", "h"), **micn("traffic.csv", "h"), **micn("exchange_rate.csv", "d"),
+    **micn("national_illness.csv", "d", (24, 36, 48, 60), 36, 64, [18, 12])}
+
+
+# github.com/google-research/google-research, tsmixer/tsmixer_basic: run_tuned_hparam.sh (horizon 96 of ETTm2, weather, electricity and
+# traffic) and the defaults of run.py, which has no learning rate schedule. For all other runs its README refers to the paper
+# (arxiv.org/abs/2303.06053), table 8. n_block and ff_dim are --e_layers and --d_model here
+def tsmixer_runs(data, learning_rate, e_layers, dropout, d_model):
+    return runs("TSMixer", data, learning_rate=learning_rate, e_layers=e_layers, dropout=dropout, d_model=d_model, seq_len=512, revin=1,
+                batch_size=32, lradj="constant", train_epochs=100, patience=5, loss="MSE")
+
+
+TSMIXER = {
+    **tsmixer_runs("ETTh1.csv", (0.0001, 0.001, 0.001, 0.001), (6, 4, 4, 2), 0.9, (512, 256, 256, 64)),
+    **tsmixer_runs("ETTh2.csv", (0.0001, 0.001, 0.0001, 0.0001), (4, 1, 1, 2), 0.9, (8, 8, 16, 64)),
+    **tsmixer_runs("ETTm1.csv", 0.0001, (6, 4, 4, 4), 0.9, (16, 32, 64, 16)),
+    **tsmixer_runs("ETTm2.csv", (0.001, 0.0001, 0.0001, 0.0001), (2, 1, 8, 8), (0.9, 0.9, 0.9, 0.1), (64, 256, 512, 256)),
+    **tsmixer_runs("weather.csv", 0.0001, (4, 8, 2, 8), (0.3, 0.7, 0.7, 0.7), (32, 32, 8, 16)),
+    **tsmixer_runs("electricity.csv", (0.0001, 0.0001, 0.0001, 0.001), (4, 8, 6, 6), 0.7, (64, 16, 64, 64)),
+    **tsmixer_runs("traffic.csv", 0.0001, (8, 8, 6, 2), (0.7, 0.7, 0.7, 0.9), (64, 256, 512, 256))}
 
 
 # github.com/Secure-and-Intelligent-Systems-Lab/WPMixer at 74104c9: scripts/Full_HyperSearch/*.sh and the defaults of run_LTF.py. The
-# wavelet, the expansion factors, the stride and the two dropouts are in tests/test_scripts.py; only the weather script has no --use_amp.
-# Its loss, smoothL1, is not in the table: long-term forecasting trains with the MSE only
+# wavelet, the expansion factors, the stride and the two dropouts are in tests/test_scripts.py; only the weather script has no --use_amp
 def wpmixer(data, learning_rate, d_model, train_epochs, batch_size=256, seq_len=512, patch_len=16, use_amp=True):
     return runs("WPMixer", data, learning_rate=learning_rate, d_model=d_model, train_epochs=train_epochs, batch_size=batch_size,
-                seq_len=seq_len, label_len=0, patch_len=patch_len, use_amp=use_amp, lradj="type3", patience=12)
+                seq_len=seq_len, label_len=0, patch_len=patch_len, use_amp=use_amp, lradj="type3", patience=12, loss="smoothL1")
 
 
 WPMIXER = {
@@ -108,16 +148,16 @@ WPMIXER = {
     **wpmixer("electricity.csv", (0.00328086, 0.000493286, 0.002505375, 0.001977516), 32, 100, 32),
     **wpmixer("traffic.csv", (0.0010385, 0.000567053, 0.001026715, 0.001496217), (16, 32, 32, 32), (60, 60, 50, 60), 16, 1200)}
 
-AUTHORS = dict(TimeMixer=TIMEMIXER, Times2D=TIMES2D, SegRNN=SEGRNN, Koopa=KOOPA, Nonstationary_Transformer=EXCHANGE, WPMixer=WPMIXER)
+AUTHORS = dict(TimeMixer=TIMEMIXER, Times2D=TIMES2D, SegRNN=SEGRNN, Koopa=KOOPA, Nonstationary_Transformer=NONSTATIONARY, WPMixer=WPMIXER,
+               MICN=MICNS, TSMixer=TSMIXER)
 # without a script of the authors: they keep the settings they came with
-OWN = {("Times2D", "electricity.csv"), *(("Koopa", f"{name}.csv") for name in ("ETTh1", "ETTm1", "ETTm2"))}
+OWN = {("Times2D", "electricity.csv"), *((model, f"{name}.csv") for model in ("Koopa", "Nonstationary_Transformer") for name in ("ETTh1", "ETTm1", "ETTm2"))}
 
 
 def shipped(commands, model):  # noqa: F811
-    found = [args for script, args in parsed(commands) if args.model == model and args.task_name in ("long_term_forecast", "short_term_forecast")
-             and (model != "Nonstationary_Transformer" or "Exchange" in script)]
+    found = [args for _, args in parsed(commands) if args.model == model and args.task_name in ("long_term_forecast", "short_term_forecast")]
     named = [((model, args.seasonal_patterns, "m4") if args.data == "m4" else (model, args.data_path, args.pred_len), args) for args in found]
-    named = [(run, args) for run, args in named if run[:2] not in OWN and not (model == "Times2D" and args.data == "m4")]
+    named = [(run, args) for run, args in named if run[:2] not in OWN and not (model != "TimeMixer" and args.data == "m4")]
     assert len(dict(named)) == len(named)  # no command twice
     return dict(named)
 
@@ -154,9 +194,18 @@ def sizes(model, args):
     elif args.model == "Nonstationary_Transformer":
         widths = [layer.out_features for layer in model.tau_learner.backbone if isinstance(layer, torch.nn.Linear)]
         assert widths == [*args.p_hidden_dims, 1]
+    elif args.model == "MICN":  # its run.py: (seq_len + pred_len + kernel) // kernel steps, and the next odd length to decompose
+        steps, layer = args.seq_len + args.pred_len, model.conv_trans.mic[0]
+        assert [conv.kernel_size[0] for conv in layer.conv] == [conv.kernel_size[0] for conv in layer.conv_trans] == args.conv_kernel
+        assert [conv.kernel_size[0] for conv in layer.isometric_conv] == [(steps + kernel) // kernel for kernel in args.conv_kernel]
+        assert [part.moving_avg.kernel_size for part in layer.decomp] == [kernel + 1 for kernel in args.conv_kernel]
+        assert model.dec_embedding.temporal_embedding.embed.in_features == dict(h=4, t=5, d=3)[args.freq]
+    elif args.model == "TSMixer":
+        assert len(model.model) == args.e_layers and model.model[0].channel[0].out_features == args.d_model
+        assert "norm.affine_weight" in model.state_dict()
 
 
-@pytest.mark.parametrize("Model", [TimeMixer, Times2D, SegRNN, Koopa, Nonstationary_Transformer], ids=lambda module: module.__name__.split(".")[-1])
+@pytest.mark.parametrize("Model", [TimeMixer, Times2D, SegRNN, Koopa, Nonstationary_Transformer, MICN, TSMixer], ids=lambda module: module.__name__.split(".")[-1])
 def test_the_model_of_every_script_is_built(commands, monkeypatch, Model):  # noqa: F811  (WPMixer's: tests/test_scripts.py)
     monkeypatch.setattr(Koopa.Model, "_get_mask_spectrum", lambda *_: torch.tensor([0, 1]))  # it reads the data set
     for args in shipped(commands, Model.__name__.split(".")[-1]).values():
@@ -233,3 +282,52 @@ def test_koopa_reads_multistep_and_the_segment_length(monkeypatch):
 def test_koopa_refuses_a_window_of_a_single_segment(seg_len):  # its operator is fitted on pairs of segments
     with pytest.raises(ValueError, match="koopa_seg_len"):
         Koopa.Model(default_args(seq_len=24, pred_len=12, enc_in=3, koopa_seg_len=seg_len))
+
+
+def test_tsmixer_normalises_each_window_around_the_whole_model():
+    # tsmixer/tsmixer_basic/models: tsmixer_rev_in.py and rev_in.py; the statistics take no gradient, their epsilon is 1e-5
+    settings = dict(seq_len=96, pred_len=24, enc_in=3, d_model=16, dropout=0.0)
+    torch.manual_seed(0)
+    model, seen = build_model("TSMixer", revin=1, **settings).train(), {}
+    x = torch.randn(8, 96, 3, generator=torch.Generator().manual_seed(1)).cumsum(1) * torch.tensor([1.0, 10.0, 0.1]) + 5
+    scale, shift = model.norm.affine_weight, model.norm.affine_bias
+    assert torch.equal(scale, torch.ones(3)) and torch.equal(shift, torch.zeros(3))
+    with torch.no_grad():
+        scale.copy_(torch.tensor([0.5, 1.5, 2.0])), shift.copy_(torch.tensor([1.0, -1.0, 0.5]))
+    x.requires_grad_()
+    mean, std = x.detach().mean(1, keepdim=True), (x.detach().var(1, keepdim=True, unbiased=False) + 1e-5).sqrt()
+
+    def authors():
+        return (tsmixer(model, (x - mean) / std * scale + shift, seen, True) - shift) / scale * std + mean
+    out, want = model(x, None, None, None), authors()
+    torch.testing.assert_close(out, want, rtol=1e-4, atol=1e-4)
+    wrt = [x, scale, shift]
+    for got, expected in zip(torch.autograd.grad(out.square().mean(), wrt), torch.autograd.grad(want.square().mean(), wrt)):
+        torch.testing.assert_close(got, expected, rtol=1e-3, atol=1e-4)
+
+
+def test_tsmixer_without_the_option_has_the_weights_it_had():
+    models = []
+    for given in ({}, dict(revin=0), dict(revin=1)):
+        torch.manual_seed(0)
+        models.append(build_model("TSMixer", **SMALL, **given))
+    plain, off, on = (model.state_dict() for model in models)
+    assert plain.keys() == off.keys() and on.keys() - plain.keys() == {"norm.affine_weight", "norm.affine_bias"}
+    assert all(torch.equal(plain[name], off[name]) and torch.equal(plain[name], on[name]) for name in plain)
+
+
+def test_micns_default_kernels_are_the_ones_it_had():
+    args = default_args(seq_len=24, pred_len=12, enc_in=3, dec_in=3, c_out=3, d_model=8)
+    models, older = [], {name: value for name, value in vars(args).items() if name != "conv_kernel"}  # arguments made by hand
+    for given in (args, SimpleNamespace(**older), SimpleNamespace(**{**vars(args), "conv_kernel": [12, 16]})):
+        torch.manual_seed(0)
+        models.append(MICN.Model(given))
+    for model in models:
+        assert [conv.kernel_size[0] for conv in model.conv_trans.mic[0].conv] == [12, 16]
+        assert all(torch.equal(*pair) for pair in zip(model.state_dict().values(), models[0].state_dict().values(), strict=True))
+
+
+@pytest.mark.parametrize("kernels", [[0, 12], [12, -4]])
+def test_micn_refuses_a_kernel_of_no_step(kernels):
+    with pytest.raises(ValueError, match="conv_kernel"):
+        MICN.Model(default_args(seq_len=24, pred_len=12, conv_kernel=kernels))

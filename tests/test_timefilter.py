@@ -181,7 +181,7 @@ def test_the_reported_losses_are_the_criterion_alone(tmp_path, monkeypatch):
         values.append(loss.item())
         return loss
 
-    monkeypatch.setattr(exp, "_select_criterion", lambda: recorded)
+    monkeypatch.setattr(exp, "_select_criterion", lambda *_: recorded)
     exp.train("run")
     batches = [len(exp._get_data(flag)[1]) for flag in ("train", "val", "test")]
     train, val, test = map(np.mean, np.split(values, np.cumsum(batches)[:2]))

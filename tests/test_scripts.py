@@ -69,9 +69,9 @@ def test_scripts_name_datasets_that_exist_in_the_documented_folder(commands):  #
 
 
 def test_scripts_pass_no_option_their_experiment_refuses(commands, monkeypatch):
-    # 120 of them name a loss and WPMixer's mixed precision; an experiment looks its model up after it has checked the options
+    # 148 of them name a loss and WPMixer's mixed precision; an experiment looks its model up after it has checked the options
     given = [args for _, args in parsed(commands)]
-    assert sum(args.loss != "MSE" for args in given) == 120 and any(args.use_amp for args in given)
+    assert sum(args.loss != "MSE" for args in given) == 148 and any(args.use_amp for args in given)
     for args in given:
         starts(monkeypatch, **vars(args))
 

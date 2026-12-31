@@ -170,6 +170,13 @@ def test_segrnn_warms_for_an_epoch_keeps_the_rate_for_three_and_decays_by_a_fift
     same(steps, [(rate, 0.95) for rate in rates for _ in range(BATCHES)])
 
 
+def test_micn_keeps_the_rate_for_two_epochs_and_then_loses_a_quarter_of_it_per_epoch(csv_dir, monkeypatch):
+    # MICN at 370c69b, utils/tools.py: its type1 sets, after epoch n, the rate to learning_rate * 0.75 ** (n - 1)
+    steps = watched(monkeypatch)
+    trained(csv_dir, monkeypatch, train_epochs=4, patience=4, lradj='micn')
+    same(steps, [(RATE * factor, 0.9) for factor in (1, 1, 0.75, 0.75 ** 2) for _ in range(BATCHES)])
+
+
 def test_m4_trains_with_the_one_cycle_too(tmp_path, monkeypatch):  # TimeMixer at e246105, exp/exp_short_term_forecasting.py
     def load(training=True, dataset_file=None):  # stands in for the M4 files, which are a download
         return SimpleNamespace(ids=np.arange(5).astype(str), groups=np.array(['Yearly'] * 5), values=np.full((5, 30 if training else 6), 100.0))
@@ -257,6 +264,7 @@ def test_init_of_weights_of_another_shape_is_an_error(csv_dir, monkeypatch):
     (dict(pct_start=float('nan'), lradj='TST'), 'pct_start'),
     (dict(warmup_steps=5, lradj='TST'), 'warmup_steps'),  # it has its own
     (dict(warmup_steps=5, lradj='segrnn'), 'warmup_steps'),
+    (dict(warmup_steps=5, lradj='micn'), 'warmup_steps'),
     (dict(lradj='no_such'), 'lradj'),  # training reads it: upstream crashed after the first epoch
 ])
 def test_a_flag_that_would_change_nothing_or_cannot_work_is_refused(csv_dir, flags, named):
@@ -270,7 +278,7 @@ def test_a_flag_that_would_change_nothing_or_cannot_work_is_refused(csv_dir, fla
     (Exp_Zero_Shot_Forecast, 'zero_shot_forecast')])
 @pytest.mark.parametrize('flags, named', [
     (dict(optim='adamw'), 'optim'), (dict(clip_grad=1.0), 'clip_grad'), (dict(init='start.pth'), 'init'),
-    (dict(lradj='warmup_cosine'), 'lradj'), (dict(lradj='constant'), 'lradj'), (dict(lradj='segrnn'), 'lradj'),
+    (dict(lradj='warmup_cosine'), 'lradj'), (dict(lradj='constant'), 'lradj'), (dict(lradj='segrnn'), 'lradj'), (dict(lradj='micn'), 'lradj'),
     (dict(lradj='TST', clip_grad=1.0), 'clip_grad'), (dict(pct_start=0.2), 'pct_start'), (dict(report=True), 'report')])
 def test_the_other_tasks_refuse_the_recipe_instead_of_ignoring_it(Other, task, flags, named):
     with pytest.raises(ValueError, match=f'{named}.*long_term_forecast'):
@@ -305,6 +313,7 @@ def test_arguments_made_by_hand_without_the_new_fields_train_as_before(csv_dir, 
 
 
 @pytest.mark.parametrize('flags', [dict(is_training=0), dict(is_training=0, lradj='segrnn'), dict(is_training=0, lradj='TST', pct_start=0.2),
+                                   dict(is_training=0, lradj='constant'), dict(is_training=0, lradj='micn'),
                                    dict(task_name='classification', lradj='type4')])
 def test_an_lradj_that_a_run_never_reads_is_not_refused(csv_dir, flags):  # main accepted it there; a script may pass one
     args = default_args(num_workers=0, **{**forecast_args(csv_dir), 'lradj': 'TST', **flags})
@@ -352,7 +361,7 @@ def test_an_empty_or_missing_init_is_refused_before_anything_is_built(csv_dir): 
             Exp(default_args(num_workers=0, init=path, **forecast_args(csv_dir)))
 
 
-@pytest.mark.parametrize('flags', [dict(optim='adamw'), dict(clip_grad=1.0), dict(lradj='constant'),
+@pytest.mark.parametrize('flags', [dict(optim='adamw'), dict(clip_grad=1.0), dict(lradj='warmup_cosine', lr_min=1e-5),
                                    dict(lradj='warmup_cosine', warmup_steps=2)])
 def test_a_test_only_run_refuses_what_only_a_training_reads(csv_dir, flags):
     with pytest.raises(ValueError, match='is_training'):
