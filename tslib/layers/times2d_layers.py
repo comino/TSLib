@@ -6,18 +6,10 @@ import numpy as np
 
 
 def positional_encoding(pe, learn_pe, q_len, d_model):
-    if pe is None:
-        W_pos = torch.empty((q_len, d_model))
-        nn.init.uniform_(W_pos, -0.02, 0.02)
-        learn_pe = False
-
-    elif pe in ['zero', 'zeros']:
-        W_pos = torch.zeros((q_len, d_model))
-
-    else:
+    if pe not in (None, 'zero', 'zeros'):
         raise ValueError(f"Unsupported positional encoding type: {pe}")
-
-    return nn.Parameter(W_pos, requires_grad=learn_pe)
+    W_pos = nn.init.uniform_(torch.empty((q_len, d_model)), -0.02, 0.02)  # what the authors' code calls 'zeros'
+    return nn.Parameter(W_pos, requires_grad=learn_pe and pe is not None)
 
 def get_activation_fn(activation):
     if callable(activation):
@@ -64,14 +56,7 @@ class TSTiEncoder(nn.Module):
         x = self.W_P(x)  
         u = torch.reshape(x, (x.shape[0] * x.shape[1], x.shape[2], x.shape[3]))  
 
-       
-        W_pos = self.W_pos.to(u.device)
-
-        
-        if u.shape[1] != W_pos.shape[0]:
-            W_pos = positional_encoding('zeros', True, u.shape[1], W_pos.shape[1]).to(u.device)
-
-        u = self.dropout(u + W_pos)  
+        u = self.dropout(u + self.W_pos)
 
         # Encoder
         z = self.encoder(u)  

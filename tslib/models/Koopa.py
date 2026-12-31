@@ -268,6 +268,8 @@ class Model(nn.Module):
         self.dynamic_dim = first(dynamic_dim, getattr(configs, 'dynamic_dim', None), 128)
         self.hidden_dim = first(hidden_dim, getattr(configs, 'hidden_dim', None), 64)
         self.hidden_layers = first(hidden_layers, getattr(configs, 'hidden_layers', None), 2)
+        if self.hidden_layers < 2:
+            raise ValueError(f'--hidden_layers {self.hidden_layers}: the encoders and decoders of Koopa have an input and an output layer, take 2 or more')
         self.multistep = first(multistep, getattr(configs, 'multistep', None), False)
         self.alpha = 0.2
         self.disentanglement = FourierFilter(self._get_mask_spectrum(configs))

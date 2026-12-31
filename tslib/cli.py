@@ -173,7 +173,7 @@ def build_parser():
     # GCN
     parser.add_argument('--node_dim', type=int, default=10, help='each node embbed to dim dimentions')
     parser.add_argument('--gcn_depth', type=int, default=2, help='')
-    parser.add_argument('--gcn_dropout', type=float, default=0.3, help='')
+    parser.add_argument('--gcn_dropout', type=float, default=0.3, help='not read by any model here')
     parser.add_argument('--propalpha', type=float, default=0.3, help='')
     parser.add_argument('--conv_channel', type=int, default=32, help='')
     parser.add_argument('--skip_channel', type=int, default=32, help='')
@@ -206,7 +206,7 @@ def build_parser():
     # Koopa
     parser.add_argument('--dynamic_dim', type=int, default=128, help='Koopa: dimension of the Koopman embedding')
     parser.add_argument('--hidden_dim', type=int, default=64, help='Koopa: width of the encoders and decoders')
-    parser.add_argument('--hidden_layers', type=int, default=2, help='Koopa: layers of the encoders and decoders')
+    parser.add_argument('--hidden_layers', type=int, default=2, help='Koopa: layers of the encoders and decoders, 2 or more')
     parser.add_argument('--num_blocks', type=int, default=3, help='Koopa: number of blocks')
     parser.add_argument('--koopa_seg_len', type=int, default=None,
                         help='Koopa: segment length (default: the horizon, or half the window if the horizon is not shorter than it)')

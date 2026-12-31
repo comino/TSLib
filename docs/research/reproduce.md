@@ -38,7 +38,12 @@ Where a paper and its repository disagree, the scripts follow the repository:
 - **TSMixer:** at horizon 96 the repository has other sizes than table 8: two blocks of width 64 for ETTm2 (the table: 8 and 256), width 32 for Weather (64), four blocks of 64 for ECL (6 and 32), width 64 for Traffic (256).
 - **Times2D:** the repository's traffic script forecasts 338 steps where the paper has 336; ours has 336. On M4 the repository's script trains one epoch at a rate that never moves. That is left out on purpose: ours keeps 100 epochs and `--lradj type1`.
 
-What still differs from the authors' runs: the loaders of all but TSMixer drop the last, incomplete batch of the training data, some also that of the test data, and all draw other random numbers.
+What still differs from the authors' runs:
+
+- **Incomplete batches:** the loaders of all but TSMixer's authors drop the last, incomplete batch in training and validation, some also in the test. Here every window counts, and the validation loss is the mean of the batch losses: a last batch of one window weighs as much as a full one. TSMixer's authors weigh every window equally. Another epoch can therefore be chosen as the best.
+- **Times2D on Exchange, ILI and Traffic:** the authors' loader goes through all windows once per series in one epoch (8, 7 and 862 times), here once. Their one cycle has as many times more steps.
+- **TSMixer:** the authors train with the Adam of Keras, whose epsilon is 1e-7 and added before the bias correction; PyTorch's is 1e-8 and added after it.
+- **Random numbers:** all draw others.
 
 ## Where the numbers land
 

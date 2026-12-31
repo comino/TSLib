@@ -106,7 +106,7 @@
 | `--patch_len` | `16` | patch length |
 | `--node_dim` | `10` | each node embbed to dim dimentions |
 | `--gcn_depth` | `2` |  |
-| `--gcn_dropout` | `0.3` |  |
+| `--gcn_dropout` | `0.3` | not read by any model here |
 | `--propalpha` | `0.3` |  |
 | `--conv_channel` | `32` |  |
 | `--skip_channel` | `32` |  |
@@ -128,7 +128,7 @@
 | `--embedding_dropout` |  | WPMixer: dropout after the patch embedding (default: the value of --dropout) |
 | `--dynamic_dim` | `128` | Koopa: dimension of the Koopman embedding |
 | `--hidden_dim` | `64` | Koopa: width of the encoders and decoders |
-| `--hidden_layers` | `2` | Koopa: layers of the encoders and decoders |
+| `--hidden_layers` | `2` | Koopa: layers of the encoders and decoders, 2 or more |
 | `--num_blocks` | `3` | Koopa: number of blocks |
 | `--koopa_seg_len` |  | Koopa: segment length (default: the horizon, or half the window if the horizon is not shorter than it) |
 | `--multistep` |  | Koopa: one operator for the whole horizon instead of one per segment |
