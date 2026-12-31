@@ -215,10 +215,12 @@ def save_recipe(frame):
 
 
 @pytest.mark.parametrize("features, outputs", [("M", 2), ("M", 1), ("MS", 2), ("MS", 1)])  # one output stands for every series
-@pytest.mark.parametrize("dates", ["B", "h", "zone", "compact"])
+@pytest.mark.parametrize("dates", ["B", "h", "zone", "zones", "compact"])
 def test_the_recipe_of_the_save_page_reads_the_dates_and_gives_the_series_of_the_run(tmp_path, monkeypatch, dates, features, outputs):
     monkeypatch.chdir(tmp_path)
     index = pd.date_range("2024-01-01", periods=400, freq="B" if dates == "B" else "h")
+    if dates == "zones":  # the clock changes on March 31
+        index = pd.date_range("2024-03-20", periods=400, freq="h", tz="Europe/Berlin")
     written = {"zone": [f"{date}+02:00" for date in index], "compact": index.strftime("%Y%m%d%H").astype(int)}
     frame = pd.DataFrame({"date": written.get(dates, index.astype(str)),
                           "a": np.random.default_rng(0).normal(10, 1, 400), "OT": np.random.default_rng(1).normal(100, 5, 400)})

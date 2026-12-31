@@ -20,6 +20,7 @@ from tslib.exp.exp_classification import Exp_Classification
 from tslib.exp.exp_imputation import Exp_Imputation
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
 from tslib.exp.exp_short_term_forecasting import Exp_Short_Term_Forecast
+from tslib.exp.exp_zero_shot_forecasting import Exp_Zero_Shot_Forecast
 from tslib.utils import recipe
 from tslib.utils.auxiliary import Auxiliary
 from tslib.utils.tools import EarlyStopping, dotdict, load_weights, save_config
@@ -663,3 +664,56 @@ def test_a_run_of_no_epoch_does_not_pass_off_the_checkpoint_of_an_earlier_one_as
     experiment(task).train('run')
     with pytest.raises(ValueError, match='--train_epochs.*--is_training 0'):
         experiment(task, train_epochs=0).train('run')
+
+
+def test_the_best_weights_come_back_with_the_state_that_is_no_tensor(tmp_path):
+    # torch, Module.get_extra_state: a state dict may hold any picklable object of a module
+    class Counts(nn.Linear):
+        seen = {'epochs': [1]}
+
+        def get_extra_state(self):
+            return self.seen
+
+        def set_extra_state(self, state):
+            self.seen = state
+    model, stopping = Counts(1, 1), EarlyStopping()
+    with torch.no_grad():
+        model.weight.fill_(3)
+        stopping(0.5, model, tmp_path)
+        model.weight.fill_(4)
+        model.seen['epochs'].append(2)
+    stopping.restore(model)
+    assert model.weight.item() == 3 and model.seen == {'epochs': [1]}
+
+
+@pytest.fixture
+def raced(monkeypatch):
+    """Another run creates every folder right before this one does; the names of the folders."""
+    names, makedirs = [], os.makedirs
+
+    def second(path, *how, **more):
+        if os.path.dirname(os.path.normpath(path)) and not os.path.isdir(path):  # makedirs calls itself for the folder above
+            names.append(os.path.normpath(path))
+            makedirs(path)
+        return makedirs(path, *how, **more)
+    monkeypatch.setattr(os, 'makedirs', second)
+    return names
+
+
+@every_task
+def test_two_first_runs_may_create_a_folder_at_the_same_time(work, raced, task):
+    exp = experiment(task, train_epochs=1)
+    exp.train('run')
+    exp.test('run')
+    results = {'short_term_forecast': ['m4_results/DLinear'], 'anomaly_detection': []}.get(task, ['results/run'])
+    assert raced == ['checkpoints/run', 'test_results/run', *results]
+
+
+def test_two_first_zero_shot_runs_may_create_a_folder_at_the_same_time(work, raced):
+    class Last(nn.Module):
+        def forward(self, x, *_):
+            return x[:, -1:].expand(-1, 4, -1)
+    exp = bare(Exp_Zero_Shot_Forecast, Last())
+    exp.args = arguments('long_term_forecast', task_name='zero_shot_forecast')
+    exp.test('run')
+    assert raced == ['test_results/run', 'results/run']

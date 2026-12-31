@@ -8,7 +8,8 @@ import torch
 
 from tests.test_bughunt_exp import bare
 from tests.test_registry import RUNNABLE, SMALL, offered, sizes
-from tslib import build_model, cli
+from tslib import build_model, cli, default_args
+from tslib.data_provider.data_factory import data_provider
 from tslib.exp.exp_imputation import Exp_Imputation
 from tslib.layers.StandardNorm import masked_standardize
 
@@ -193,3 +194,22 @@ def test_run_py_imputes_a_table_with_gaps(holes, monkeypatch, tmp_path, name):
     assert np.isfinite(np.load(next(tmp_path.glob("results/*/metrics.npy")))[:3]).all()
     weights = torch.load(next(tmp_path.glob("checkpoints/*/checkpoint.pth")), weights_only=True)
     assert all(weight.isfinite().all() for weight in weights.values())
+
+
+@pytest.mark.parametrize("flag", ["train", "val", "test"])
+@pytest.mark.parametrize("data, rows, train", [("custom", 100, 70), ("ETTh1", 14400, 8640), ("ETTm1", 57600, 34560)])
+def test_a_series_that_starts_after_the_training_part_is_refused_by_name(tmp_path, data, rows, train, flag):
+    # nothing gives its scale: its real values would turn into gaps, and the score would leave them out without a word
+    late, whole = np.arange(float(rows)), np.arange(float(rows))
+    late[:train] = np.nan
+    pd.DataFrame({"date": pd.date_range("2024-01-01", periods=rows, freq="15min" if data == "ETTm1" else "h"), "late": late, "OT": whole}
+                 ).to_csv(tmp_path / "data.csv", index=False)
+    args = dict(task_name="imputation", data=data, root_path=str(tmp_path), data_path="data.csv", seq_len=8, label_len=0, pred_len=0, num_workers=0)
+    for features, target in ("M", "OT"), ("MS", "OT"), ("S", "late"):
+        with pytest.raises(ValueError, match=f"late .*{train} rows"):
+            data_provider(default_args(**args, features=features, target=target), flag)
+    data_set, _ = data_provider(default_args(**args, features="S"), flag)  # the other series alone
+    assert np.isfinite(data_set.data_x).all()
+    late[train - 1] = 1  # one value is enough to go on
+    pd.DataFrame({"date": pd.date_range("2024-01-01", periods=rows, freq="h"), "late": late, "OT": whole}).to_csv(tmp_path / "data.csv", index=False)
+    assert np.isfinite(data_provider(default_args(**args, features="M"), "test")[0].data_x).all()

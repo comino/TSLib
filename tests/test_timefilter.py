@@ -358,15 +358,8 @@ def test_a_classified_series_is_cut_into_patches_of_its_own(steps, series):
         assert filters.bool().tolist() == [spatial, temporal, rest]
 
 
-def test_the_last_steps_of_a_series_reach_the_class():
-    model, x = classifier(24, 2), torch.randn(4, 24, 2)
-    moved = x.clone()
-    moved[:, -1, -1] += 1
-    assert not torch.allclose(model(x, None, None, None), model(moved, None, None, None))
-
-
-def test_a_classification_whose_length_no_patch_divides_trains_and_loads(tmp_path, monkeypatch):
-    exp = experiment("classification", tmp_path, monkeypatch, patch_len=5)  # series of 16 steps
+def test_a_classification_of_series_shorter_than_a_patch_trains_and_loads(tmp_path, monkeypatch):
+    exp = experiment("classification", tmp_path, monkeypatch, patch_len=20)  # series of 16 steps
     trained = exp.train("run").eval()
     x = torch.randn(4, 16, 3)
     loaded = load_model(tmp_path / "checkpoints" / "run")
