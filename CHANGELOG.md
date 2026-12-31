@@ -36,12 +36,12 @@ Speed:
 
   The gain is on Apple Silicon; on x86 Linux it is within the noise. Not measured on a GPU.
 
-Models as their authors published them. The forward pass of the library's models was compared with the paper and the authors' code. The thirteen models below differed and were corrected: with the same weights copied into both, each now gives the output of the authors' code up to rounding. **Their results change**, on every task unless noted, and no longer equal upstream's. Checkpoints from before are refused with a message that says why, and the model keeps the weights it had: train again, or load them with the version that trained them.
+Models as their authors published them. The forward pass of the library's models was compared with the paper and the authors' code. The thirteen models below differed and were corrected: with the same weights copied into both, each now gives the output of the authors' code up to rounding. **Their results change**, on every task unless noted, and no longer equal upstream's. Checkpoints from before are refused, unless noted, with a message that says why, and the model keeps the weights it had: train again, or load them with the version that trained them.
 
-- **PatchTST** has BatchNorm after each residual and learned positions; it had LayerNorm and fixed sinusoids. Dropout falls on the attention's projected output, there and again before the residual, and no longer on the attention weights. `--dropout` is no longer applied to the finished forecast or reconstruction, which pulled the values towards the window's mean: `--head_dropout` (default 0, as in the authors' scripts) sets that now; it was ignored.
+- **PatchTST** has BatchNorm after each residual and learned positions; it had LayerNorm and fixed sinusoids. Dropout falls on the attention's projected output, there and again before the residual, and no longer on the attention weights. `--dropout` is no longer applied to the finished forecast or reconstruction, which pulled the values towards the window's mean: `--head_dropout` (default 0, as in the authors' scripts) sets that now; it was ignored. The projection of a patch has a bias, as in the authors' code. With two or more encoder layers, each layer adds the attention scores of the one before to its own (residual attention), as the authors' supervised code does; the paper does not mention it.
 - **PAttn** is one attention layer with residual and norm, with projections without bias; it had a feed-forward part as well. `--d_ff` and `--activation` no longer affect it.
 - **Informer**'s decoder reads the encoder with full attention; it was ProbSparse, which gave most steps the plain mean. Its value and time embeddings have a bias.
-- **Crossformer** fills up a window that is no multiple of 12 steps in front, with its first step, and reads a forecast from the first step of its segments; it filled up behind the newest step and returned the last steps. Only windows or horizons that are no multiple of 12 change (most M4 groups, MSL), and only their old weights are refused.
+- **Crossformer** fills up a window that is no multiple of 12 steps in front, with its first step, and reads a forecast from the first step of its segments; it filled up behind the newest step and returned the last steps. Its embedding is the authors': a projection with a bias and the learned positions; it had no bias and added a fixed sinusoid, so new training runs give other results. Old weights are refused only where the window or horizon is no multiple of 12 (most M4 groups, MSL); all others load and forecast as before, up to rounding.
 - **TSMixer** normalises each step and channel over the batch before both MLPs of a block, as Keras does, has one layer over time instead of two, dropout after the hidden activation too, and Keras's start values. `--d_model` is the width of the feature MLP alone.
 - **MICN**: the feed-forward layers have their ReLU and dropout and no extra normalisation before them, and start from the authors' values; they were one linear map. The value and time embeddings have a bias, which matters in training with dropout. Imputation reads the calendar of the window; it was dropped. Imputation, anomaly detection and classification no longer depend on `--pred_len`: with the default of 96 the global convolution shrank to one position for windows of about 96 steps, without an error, and shorter windows stopped with one. Runs with `--pred_len 0`, as in the scripts, are not affected by that.
 - **WPMixer** normalises the window and each wavelet series with a learned scale and shift per channel; the branches had no normalisation and the outer one learned nothing. Its scripts train with the authors' tuned wavelet, level, expansion factors, stride and embedding dropout, which never reached the model. New options `--wavelet`, `--level`, `--tfactor`, `--dfactor` and `--embedding_dropout` (default: the value of `--dropout`), and WPMixer reads `--stride` (one number). The other defaults are the former fixed values. For weather at horizon 720 the script follows the authors' script, which differs from the paper's table.
@@ -52,6 +52,10 @@ Models as their authors published them. The forward pass of the library's models
 - **FEDformer** adds no positional encodings, and its cross-attention takes the complex tanh of its scores (Fourier and wavelet version). With `--label_len 0` the decoder's queries always include frequency 0; without it a forecast could ignore the window except for its mean. With `--label_len 0`, a checkpoint whose decoder frequencies lie beyond the horizon's spectrum, or whose decoder queries lack frequency 0, is refused. A decoder of very few steps whose drawn frequencies all lie beyond its spectrum is refused when the model is built: its forecast would not read the window. With `--use_amp` the frequency products are computed in full precision.
 - **TemporalFusionTransformer** computes what the authors' code does, but for the normalisation per window and a point forecast instead of quantiles. Corrected: the embeddings (one linear map with bias per value), the gated residual networks behind the variable selection, the dropouts on the attention heads and before the gates, the LSTMs' static start states, LayerNorm's epsilon and all start values. Static series are no longer scaled per window, which turned them into zeros.
 
+A fourteenth model changes in new training only:
+
+- **TiDE** starts its dense layers from the authors' values (Glorot uniform, no bias) and normalises with their epsilon of 1e-3. Newly trained models differ; existing checkpoints load and forecast exactly as before.
+
 Models with pretrained weights:
 
 - TimeMoE and Sundial forecast with the pinned `transformers` 4.57.3; every forecast crashed (`'DynamicCache' object has no attribute 'seen_tokens'`). Their wrappers run the authors' rollout without the cache, and with the real weights the forecasts equal those of the authors' code on 4.40.1 up to rounding. They need `transformers` 4.40 or a newer 4, which the extra asks for; other versions are refused, since version 5 loads both and forecasts NaN. The code that comes with their weights is loaded from a fixed commit.
@@ -61,13 +65,42 @@ Models with pretrained weights:
 
 - `requirements.txt` pins `timesfm` 3.0.2, and the extra asks for 2 or newer: 1.3.0 lacks the TimesFM 2.5 classes the model uses. The requirements now install on Python 3.11 to 3.13.
 - TiRex forecasts with `--pred_len 1`; it crashed with an `IndexError`.
+- TimeMoE forecasts from a history of a single value; it returned NaN.
+- Zero-shot evaluation of a table works with a `--seq_len` shorter than `--label_len`, whose default is 48; it stopped while loading the first batch. The start tokens are cut to the window. The pretrained models do not read them, so no forecast changes.
 
 Found on the way, no result changes:
 
 - PatchTST and PAttn pass a gradient on to their input, with mean and deviation held fixed as in the authors' code; it stopped with an error.
-- The recipe for a saved run in the documentation knows business days from the run's `--freq` and refuses business hours; it named wrong future dates.
+- The recipe for a saved run in the documentation knows business days from the run's `--freq`, also written `1B` or `2B`, and refuses business hours; it named wrong future dates.
 
-Bugs found by a review of the whole fork, by a second AI model and with every finding checked again. Every fix of the code has a test that fails without it, and was read against the paper and the authors' code. Of 351 fingerprints (weights, forecasts and gradients of the models the tests can build, on every task), only TimeFilter's moved.
+Scripts with the settings of the models' authors:
+
+- **Changes results:** the scripts of WPMixer, TimeMixer, TSMixer, MICN, SegRNN, Times2D (all but ECL; on M4 only Quarterly), Koopa (ECL, ETTh2, Exchange, ILI, Traffic) and Nonstationary Transformer (ECL, ETTh2, Exchange, ILI, Traffic, Weather) train with the settings of the models' authors. On M4 this covers TimeMixer in full; TSMixer, MICN and Nonstationary Transformer keep theirs. The defaults of the command line are unchanged.
+- **Changes results:** new trainings of Times2D start with small random position codes (uniform, ±0.02), as in the authors' code, instead of zeros. Saved checkpoints forecast as before.
+- `--lradj TST` with `--pct_start`: PyTorch's one-cycle schedule per optimizer step, for long-term forecasting and M4. `--lradj segrnn` and `--lradj micn`: the schedules of the SegRNN and MICN repositories, for long-term forecasting.
+- `--loss smoothL1` for long-term forecasting: trains with the smooth L1 loss, validation keeps the MSE.
+- TSMixer: `--revin 1` adds the reversible instance normalisation of its paper. SegRNN: `--channel_id` and `--revin`; in imputation `--revin 1` normalises by the observed steps. MICN: `--conv_kernel`.
+- Koopa: `--dynamic_dim`, `--hidden_dim`, `--hidden_layers` (2 or more), `--num_blocks`, `--koopa_seg_len`, `--multistep`.
+- `--lradj TST` is refused in tasks that do not train with it; `--is_training 0` accepts every schedule of long-term forecasting. A `Forecaster` refuses `pct_start`, as it does the other settings of a run.
+- `docs/research/reproduce.md` lists which scripts follow the authors and what still differs from their runs: incomplete batches, Times2D's repeated windows, Keras' Adam, random numbers.
+
+Older bugs, found while the models were compared, most of them upstream's too:
+
+- **Changes results:** TimeFilter's classification cuts each series into patches of its own when `--patch_len` does not divide the length; the last patch is padded. Before, a patch could mix two series. Checkpoints trained with such lengths are refused; others load as before.
+- **Changes results:** imputation of a file with gaps: a gap is shown to the model as missing and is never scored, in training or in the test. Before, the errors were NaN. A series without any value in the training part is refused by name. Files without gaps give the same numbers.
+- **Changes results:** SMD windows lie side by side for every `--seq_len`, so each step counts once; a rest shorter than a window is left out. Before, the step was always 100. Results with `--seq_len 100` are unchanged.
+- **Changes results:** dates without separators (`20240101`, `2024010112`, also with minutes and seconds) are read as dates, whether stored as numbers or as text; they were read as nanoseconds since 1970. All dates of a split have one length. With a yearly `--freq`, years alone (`2024`) are read too. Other numbers, among them impossible times, mixed lengths and a split without a date are refused.
+- A run tests the weights it trained, also when another run of the same name writes to its checkpoint folder meanwhile. Their result files can still be mixed when they overlap: give each run its own `--des`. That does not help on M4, whose forecast files and printed scores go through `./m4_results/<model>/` whatever the name; start such runs in different working directories. `--train_epochs 0` is refused instead of testing an older checkpoint.
+- Two runs of one name that start at the same time no longer stop because the other one created a folder first.
+- Long-term forecasting refuses a `--label_len` longer than `--seq_len` with a clear message; it stopped while stacking the first batch.
+- `--loss` is refused where the task does not train with it; it was ignored. Short-term forecasting takes MSE, MAPE, MASE and SMAPE, long-term forecasting MSE and smoothL1; the other tasks have one loss each.
+- `--use_amp` is refused by the tasks that ignored it. Long-term and zero-shot forecasting support it, and so does WPMixer on M4, whose wavelet layers use it themselves.
+- SMAPE is no longer finite for a forecast that is NaN or infinite, so a diverged M4 model cannot replace a good one. Its gradient is finite where forecast and target are both 0.
+- Time stamps with a zone may cross a clock change (`+01:00` and `+02:00` in one column) with `--embed timeF`; the loader stopped.
+- The recipe for forecasting with a saved run (`docs/use/save.md`) refuses business days that are other days in UTC; it could continue them on a weekend.
+- Threads can share a `Forecaster`: the normalisation layer keeps nothing of a call. `Normalize` (`tslib/layers/StandardNorm.py`) now returns its statistics with `norm` and takes them with `denorm`; a model of your own that uses it needs both.
+
+Bugs found by a review of the whole fork, by a second AI model and with every finding checked again. Every fix of the code has a test that fails without it, and was read against the paper and the authors' code. Of 351 fingerprints (weights, forecasts and gradients of the models the tests can build, on every task), only TimeFilter's moved, and the last bits of FiLM's fixed matrices, which leave its forecasts and gradients as they were.
 
 Results change in:
 
@@ -120,6 +153,7 @@ Options, errors and scripts:
 - DLinear takes `individual` as a constructor argument again, as upstream does. `Decomposition` and `WPMixerCore` lost their `device` argument; the arguments after it are keyword-only, so an old positional call fails instead of shifting.
 - The two augmentation scripts name the switch in `--des`: their runs overwrote each other's results.
 - The WPMixer scripts for electricity, traffic and weather run; they named datasets that do not exist. All WPMixer scripts and `ETSformer_M4.sh` read from `./dataset`. A test runs every script that calls `run.py` with a recording `python` and checks flags, models, tasks, datasets, folders and sizes.
+- FiLM no longer hangs when it is built in a process that has had loader processes, as the second run of `--itr` has on M4: scipy's solver does not return there on several threads, so it runs on one (`threadpoolctl` is a dependency now, which scikit-learn already brought).
 - The package requires PyTorch 2.3 and einops 0.5 or newer; CI runs the oldest versions. `requirements.txt` needs Python 3.11. The Docker image imports `tslib` from any folder. `benchmarks/speed.py` runs without matplotlib and trains TimeFilter with its routing loss.
 - Documentation: the page on saving is one recipe that repeats a run's forecast for M, MS and S, with the run's own dates (business days, or dates with a UTC offset) and with every series of a run with `--c_out 1`; the walkthrough runs M4 and says which results it overwrites; the TimesNet tutorial matches the package, its early stopping and inverse scaling included, and a test runs its cells. Its loader draws the augmentation of a window once, not in every epoch.
 - Documentation: the anomaly threshold is a percentile of the training and test errors together, as in the Anomaly Transformer's code; its paper takes a validation set.
@@ -163,7 +197,7 @@ Not taken: PPDformer ([#691](https://github.com/thuml/Time-Series-Library/pull/6
 Fixes found while taking the models in:
 
 - `scripts/short_term_forecast/TSMixer_M4.sh` asked for the model `MTSMixer`, which has no model file, in its six commands; it names `TSMixer` now. A test checks that every `run.py` command in `scripts/` runs a model on a task the registry offers.
-- Two scripts stopped in the argument parser and run now: `scripts/imputation/ETT_script/MICN_ETTh1.sh` passed `--conv_kernel 12 16` in its four commands, which `run.py` does not know (the values are MICN's fixed ones); `scripts/long_term_forecast/ILI_script/Crossformer.sh` wrote `-dropout 0.6` with one dash in three of its four commands. A test checks the flags of all 1132 `run.py` commands in `scripts/`; it does not check their values.
+- Two scripts stopped in the argument parser and run now: `scripts/imputation/ETT_script/MICN_ETTh1.sh` passed `--conv_kernel 12 16` in its four commands, which `run.py` did not know then (the values are MICN's defaults); `scripts/long_term_forecast/ILI_script/Crossformer.sh` wrote `-dropout 0.6` with one dash in three of its four commands. A test checks the flags of all 1132 `run.py` commands in `scripts/`; it does not check their values.
 - Classification: a feature that is constant in the training split no longer blows up in the test split (it was divided by machine epsilon once the test split used the training statistics).
 - `run.py` finds the models when started from another directory than the repository root.
 - `run.py` falls back to the CPU when CUDA is not there; before, it crashed unless `--no_use_gpu` was passed.

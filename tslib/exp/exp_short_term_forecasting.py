@@ -60,8 +60,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
         vali_data, vali_loader = self._get_data(flag='val')
 
         path = os.path.join(self.args.checkpoints, setting)
-        if not os.path.exists(path):
-            os.makedirs(path)
+        os.makedirs(path, exist_ok=True)
 
         time_now = time.time()
 
@@ -131,7 +130,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
             if not rate:
                 adjust_learning_rate(model_optim, epoch + 1, self.args)
 
-        early_stopping.restore(self.model)
+        early_stopping.restore(self.model, self.device)
         return self.model
 
     def vali(self, train_loader, vali_loader, criterion):
@@ -178,8 +177,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
             load_weights(self.model, os.path.join(self.args.checkpoints, setting, 'checkpoint.pth'), self.device)
 
         folder_path = './test_results/' + setting + '/'
-        if not os.path.exists(folder_path):
-            os.makedirs(folder_path)
+        os.makedirs(folder_path, exist_ok=True)
 
         self.model.eval()
         with torch.no_grad():
@@ -215,8 +213,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
 
         # result save
         folder_path = './m4_results/' + self.args.model + '/'
-        if not os.path.exists(folder_path):
-            os.makedirs(folder_path)
+        os.makedirs(folder_path, exist_ok=True)
 
         forecasts_df = pandas.DataFrame(preds[:, :, 0], columns=[f'V{i + 1}' for i in range(self.args.pred_len)])
         forecasts_df.index = test_loader.dataset.ids[:preds.shape[0]]

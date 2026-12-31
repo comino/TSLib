@@ -20,7 +20,7 @@ Install the package with the `plot` extra, then:
 python -m tslib.cli --task_name long_term_forecast --is_training 1 --model_id my_data --model DLinear --data custom --root_path ./ --data_path my_data.csv --features M --target load --freq h --seq_len 96 --label_len 48 --pred_len 24 --enc_in 3 --dec_in 3 --c_out 3 --train_epochs 10
 ```
 
-- `date`: any format that pandas reads. Dates without separators are read by their digits: `20240101`, `2024010112`, also with minutes and seconds. Other numbers, such as a count or Unix time, are refused.
+- `date`: any format that pandas reads, as text. Dates without separators are read by their digits: `20240101`, `2024010112`, also with minutes and seconds, one length for the whole column; with a yearly `--freq` also `2024`. Other numbers, such as a count or Unix time, are refused.
 - `--features`: `M` forecasts all series from all series, `S` one series from itself, `MS` one series from all.
 - `--enc_in`, `--dec_in`, `--c_out`: the number of series the model sees: all of the file with `M` (here 3), 1 with `S`.
 - `--freq`: the step of your data: `h` hourly, `t` minutely, `d` daily, `w` weekly, `m` monthly, `A` or `YE` yearly. Yearly dates carry no calendar feature: the models get one column of zeros for it, which iTransformer and others that treat a feature as a series read as an extra series of zeros.
@@ -44,6 +44,6 @@ The command line tests on the end of your file; it does not forecast beyond it. 
 
 To use the trained model from Python, with the scaling of the run: [`load_model`](save.md).
 
-Two runs whose `<run name>` is the same share these folders, for example two that differ in `--run_seed` or `--learning_rate` only. Each tests and prints the errors of its own weights, but the folders keep the files of the one that wrote last: give each its own `--des`.
+Two runs whose `<run name>` is the same share these folders, for example two that differ in `--run_seed` or `--learning_rate` only. Each tests the weights it trained, but if they overlap, the folders can hold files of both: give each its own `--des`.
 
 All arguments: [command line reference](../reference/cli.md).

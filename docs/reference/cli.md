@@ -65,7 +65,7 @@
 | `--loss` | `MSE` | loss function of the training. Long-term forecasting: MSE or smoothL1 (validation keeps the MSE); short-term forecasting: MSE, MAPE, MASE or SMAPE; the other tasks have one each |
 | `--lradj` | `type1` | learning rate schedule. Per epoch: type1 (halves), type2, type3, cosine. Per optimizer step, long-term forecasting only: constant, warmup_cosine, TST (one cycle, as the code of PatchTST, TimeMixer and Times2D; also on M4), segrnn and micn (those of the code of SegRNN and MICN) |
 | `--pct_start` | `0.3` | with --lradj TST: share of the steps over which the rate rises |
-| `--use_amp` |  | use automatic mixed precision; long-term and zero-shot forecasting only |
+| `--use_amp` |  | use automatic mixed precision; long-term and zero-shot forecasting, and WPMixer on M4 |
 | `--optim` | `adam` | optimizer |
 | `--weight_decay` |  | decoupled weight decay of --optim adamw (its own default: 0.01) |
 | `--no_decay_norm_bias` |  | no weight decay on parameters with one dimension: biases and normalisation weights |

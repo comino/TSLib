@@ -23,9 +23,9 @@ import pdb
 
 def divide_no_nan(a, b):
     """
-    a/b, and 0 where b is 0. A NaN or Inf of a or b stays: a model that has diverged must not score 0.
+    a/b, and 0 where b is 0 or so near to it that a/b overflows. A NaN stays: a model that has diverged must not score 0.
     """
-    zero = b == 0
+    zero = (b == 0) | (a / b).isinf()
     return (a / b.masked_fill(zero, 1)).masked_fill(zero, 0)
 
 

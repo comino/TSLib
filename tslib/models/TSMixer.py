@@ -5,11 +5,12 @@ from tslib.layers.StandardNorm import Normalize
 from tslib.utils.revision import Corrected
 
 
-def dense(n_in, n_out):
+def dense(n_in, n_out, bias=True):
     """A linear layer that starts as the authors' (Keras's Dense)."""
-    layer = nn.Linear(n_in, n_out)
+    layer = nn.Linear(n_in, n_out, bias=bias)
     nn.init.xavier_uniform_(layer.weight)
-    nn.init.zeros_(layer.bias)
+    if bias:
+        nn.init.zeros_(layer.bias)
     return layer
 
 

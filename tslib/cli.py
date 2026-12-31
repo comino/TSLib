@@ -105,7 +105,7 @@ def build_parser():
                              'segrnn and micn (those of the code of SegRNN and MICN)')
     parser.add_argument('--pct_start', type=float, default=0.3, help='with --lradj TST: share of the steps over which the rate rises')
     parser.add_argument('--use_amp', action='store_true', default=False,
-                        help='use automatic mixed precision; long-term and zero-shot forecasting only')
+                        help='use automatic mixed precision; long-term and zero-shot forecasting, and WPMixer on M4')
 
     # training recipe of long-term forecasting; without these a run trains as upstream's
     parser.add_argument('--optim', type=str, default='adam', choices=['adam', 'adamw'], help='optimizer')

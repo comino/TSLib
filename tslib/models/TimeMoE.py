@@ -29,7 +29,8 @@ class Model(nn.Module):
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         means = x_enc.mean(1, keepdim=True).detach()
         x_enc = x_enc.sub(means)
-        stdev = x_enc.std(1, keepdim=True).clamp(min=1e-5)  # the authors' normalisation; the floor is for a constant window
+        # the authors' normalisation; the floor is for a constant window, such as a single value, which has no sample deviation
+        stdev = x_enc.std(1, keepdim=True, unbiased=x_enc.shape[1] > 1).clamp(min=1e-5)
         x_enc = x_enc.div(stdev)
 
         outputs = []

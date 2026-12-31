@@ -70,6 +70,7 @@ A task is offered when the model runs it with some arguments. A model can still 
 | MambaSingleLayer | `mamba_ssm` |  |
 | Moirai | `uni2ts` | downloads weights |
 | MultiPatchFormer |  | forecasts from a window of 96 steps |
+| PatchTST |  | each layer adds the attention scores of the one before to its own, as in the authors' code; the paper does not mention it |
 | PAttn |  | anomaly detection: pred_len = seq_len |
 | Reformer | `reformer_pytorch` |  |
 | Sundial | `transformers` | downloads weights |

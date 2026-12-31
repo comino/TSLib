@@ -1,4 +1,4 @@
-"""TSMixer, MultiPatchFormer, MICN, WPMixer and KANAD compute what their authors published, in the parts named here: each
+"""TSMixer, TiDE, MultiPatchFormer, MICN, WPMixer and KANAD compute what their authors published, in the parts named here: each
 reference is written from the paper's equations or the authors' forward pass and runs on the weights of the model."""
 import math
 from types import SimpleNamespace
@@ -142,6 +142,44 @@ def test_tsmixer_trains_in_mixed_and_in_double_precision(dtype):
         forecast(model, windows().to(dtype)).sum().backward()
     assert {value.dtype for name, value in model.named_buffers() if "running" in name} == {dtype}
     assert all(weight.grad.isfinite().all() for weight in model.parameters())
+
+
+# --- TiDE: google-research tide/models.py at b58316b, MLPResidual and TideModel (Keras' Dense and LayerNormalization)
+
+TIDE = pytest.mark.parametrize("task, pred_len", [("long_term_forecast", 24), ("imputation", 0)])
+
+
+@TIDE
+def test_every_block_of_tide_normalises_as_keras(task, pred_len):
+    model, seen = build("TiDE", task_name=task, pred_len=pred_len, e_layers=2, d_layers=2).eval(), []
+    blocks = [model.feature_encoder, *model.encoders, *model.decoders, model.temporalDecoder]
+    with torch.no_grad():
+        for block in blocks:
+            block.ln.weight.uniform_(0.5, 1.5), block.ln.bias.uniform_(-1, 1)
+            block.register_forward_hook(lambda block, inputs, out: seen.append((block, inputs[0], out)))
+        marks = torch.rand(8, 120, 4) / 10
+        model(windows(), marks[:, :96], None, marks[:, 72:], *([torch.ones(8, 96, 3)] if task == "imputation" else []))
+        assert {block for block, *_ in seen} == set(blocks)
+        for block, x, out in seen:
+            y = block.fc2(F.relu(block.fc1(x))) + block.fc3(x)
+            spread = (y.var(-1, unbiased=False, keepdim=True) + 1e-3).sqrt()
+            close(out, (y - y.mean(-1, keepdim=True)) / spread * block.ln.weight + block.ln.bias)
+
+
+@TIDE
+def test_every_layer_of_tide_starts_as_keras_dense(task, pred_len):  # Glorot uniform and a bias of 0, as TSMixer's
+    drawn = {}
+    for seed in range(40):  # the smallest layer has 8 weights
+        torch.manual_seed(seed)
+        for name, layer in build_model("TiDE", **{**SMALL, "pred_len": pred_len}, task_name=task, e_layers=2, d_layers=2).named_modules():
+            if isinstance(layer, torch.nn.Linear):
+                assert not layer.bias.any(), name
+                drawn.setdefault(name, []).append(layer.weight.flatten() / math.sqrt(6 / (layer.in_features + layer.out_features)))
+    assert len(drawn) == 6 * 3 + 1
+    for name, values in drawn.items():
+        values = torch.cat(values)
+        assert 0.95 < values.abs().max() <= 1.00001, name
+        assert values.std().item() == pytest.approx(1 / math.sqrt(3), rel=0.15), name
 
 
 # --- MultiPatchFormer: paper, equation 4; bioinfoUQAM/MultiPatchFormer model/MultiPatchFormer_Encoder.py at 965e6bd

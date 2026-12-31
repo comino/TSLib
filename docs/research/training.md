@@ -72,8 +72,10 @@ so its `val` can differ slightly from `val.mse`, which weighs every window equal
 units of the scaled data, also with `--inverse`. With `--is_training 0` there
 is no training: `history` and `best_epoch` are `null`.
 
-`run.json` always belongs to the results beside it: a later run or test with the same run name replaces both, and
-without `--report` it removes the old `run.json`. Copy a report you want to keep.
+A later run or test with the same run name replaces `run.json` and the results beside it, and without `--report` it
+removes the old `run.json`. Copy a report you want to keep. If two runs of one name overlap, the folder can hold files of
+both: give each its own `--des`. That does not help on M4, whose forecasts and scores go through
+`./m4_results/<model>/` whatever the name: start overlapping M4 runs of one model in different working directories.
 
 No window is left out of the test: the loaders keep an incomplete last batch.
 

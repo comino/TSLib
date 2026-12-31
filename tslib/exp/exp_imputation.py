@@ -81,8 +81,7 @@ class Exp_Imputation(Exp_Basic):
         test_data, test_loader = self._get_data(flag='test')
 
         path = os.path.join(self.args.checkpoints, setting)
-        if not os.path.exists(path):
-            os.makedirs(path)
+        os.makedirs(path, exist_ok=True)
 
         time_now = time.time()
 
@@ -145,7 +144,7 @@ class Exp_Imputation(Exp_Basic):
                 break
             adjust_learning_rate(model_optim, epoch + 1, self.args)
 
-        early_stopping.restore(self.model)
+        early_stopping.restore(self.model, self.device)
         return self.model
 
     def test(self, setting, test=0):
@@ -158,8 +157,7 @@ class Exp_Imputation(Exp_Basic):
         trues = []
         scores = []
         folder_path = './test_results/' + setting + '/'
-        if not os.path.exists(folder_path):
-            os.makedirs(folder_path)
+        os.makedirs(folder_path, exist_ok=True)
 
         self.model.eval()
         with torch.no_grad():
@@ -198,8 +196,7 @@ class Exp_Imputation(Exp_Basic):
 
         # result save
         folder_path = './results/' + setting + '/'
-        if not os.path.exists(folder_path):
-            os.makedirs(folder_path)
+        os.makedirs(folder_path, exist_ok=True)
 
         mae, mse, rmse, mape, mspe = metric(preds[scores], trues[scores])
         print('mse:{}, mae:{}'.format(mse, mae))

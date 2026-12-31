@@ -393,3 +393,21 @@ def test_mixed_precision_is_refused_where_nothing_uses_it(monkeypatch, task, is_
 @pytest.mark.parametrize('task', ['long_term_forecast', 'zero_shot_forecast'])
 def test_mixed_precision_is_taken_where_the_model_runs_in_it(monkeypatch, task):
     starts(monkeypatch, task_name=task, use_amp=True)
+
+
+@pytest.mark.parametrize('is_training', [1, 0])
+def test_wpmixer_uses_mixed_precision_of_its_own_on_m4(work, monkeypatch, is_training):
+    # The authors' wavelet layers enter autocast themselves with use_amp. Autocast is on for a GPU only: the CPU's stands in for it
+    entered = []
+
+    def autocast():
+        entered.append(torch.autocast('cpu', dtype=torch.bfloat16))
+        return entered[-1]
+    monkeypatch.setattr('torch.cuda.amp.autocast', autocast)
+    write_m4(['Yearly'], 9)
+    exp = Exp_Short_Term_Forecast(m4_args(model='WPMixer', use_amp=True, is_training=is_training, patch_len=4))
+    entered.clear()  # building it measures the layers
+    if is_training:
+        exp.train('run')
+    exp.test('run')
+    assert entered and np.isfinite(pd.read_csv('m4_results/WPMixer/Yearly_forecast.csv').iloc[:, 1:].to_numpy(float)).all()

@@ -53,3 +53,14 @@ def test_a_model_that_has_turned_nan_replaces_no_good_one(work, capsys, loss):  
     told = [float(line.split('Vali Loss: ')[1].split()[0]) for line in capsys.readouterr().out.splitlines() if 'Vali Loss' in line]
     assert np.isfinite(told[0]) and len(told) == 2 and np.isnan(told[1])  # patience 1: the first epoch without a better loss ends it
     assert all(weight.isfinite().all() for weight in kept.values())
+
+
+@pytest.mark.parametrize('loss, far', [('MAPE', (0 + 1 / 2) / 2), ('MASE', 0), ('SMAPE', 200 * (2 / 4 + 1 / 5) / 2)])
+def test_a_scale_near_0_gives_no_loss_that_is_no_number(loss, far):
+    # 1 / 1e-40 is beyond a float32. No error over it is still none; one over it counts as over 0, but SMAPE's quotient is an ordinary number
+    tiny = 1e-40
+    for forecast, expected in ([tiny, 2.], 0), ([3 * tiny, 3.], far):
+        forecast = torch.tensor(forecast, requires_grad=True)
+        value = loss_of(loss, forecast, [tiny, 2.], insample=(0., tiny))
+        value.backward()
+        assert value.item() == pytest.approx(expected, rel=1e-4) and (loss == 'SMAPE' or forecast.grad.isfinite().all())
