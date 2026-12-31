@@ -7,6 +7,7 @@ from tslib.layers.Embed import PositionalEmbedding
 from tslib.layers.StandardNorm import Normalize, masked_standardize
 from tslib.layers.TimeFilter_layers import TimeFilter_Backbone
 from tslib.utils.auxiliary import Auxiliary
+from tslib.utils.revision import Corrected
 
 
 class PatchEmbed(nn.Module):
@@ -30,7 +31,9 @@ class PatchEmbed(nn.Module):
         return x
 
 
-class Model(nn.Module):
+class Model(Corrected):
+    corrected = 'in classification a patch holds steps of one series, also where --patch_len does not divide the length'
+
     def __init__(self, configs):
         super().__init__()
         self.args = configs
@@ -42,7 +45,12 @@ class Model(nn.Module):
         self.d_ff = configs.d_ff
         self.patch_len = configs.patch_len
         self.stride = self.patch_len
-        self.num_patches = int((self.seq_len - self.patch_len) / self.stride + 1)  # L
+        self.length = self.seq_len  # of a series as it is cut into patches
+        if self.task_name == 'classification':  # the data set decides it: rounded up, as the paper counts patches
+            self.length = math.ceil(self.seq_len / self.patch_len) * self.patch_len
+        if self.length == self.seq_len:
+            self.corrected = None
+        self.num_patches = int((self.length - self.patch_len) / self.stride + 1)  # L
 
         # Filter
         self.alpha = 0.1 if configs.alpha is None else configs.alpha
@@ -54,7 +62,7 @@ class Model(nn.Module):
         # TimeFilter.sh Backbone
         self.backbone = TimeFilter_Backbone(self.dim, self.n_vars, self.d_ff,
                                             configs.n_heads, configs.e_layers, self.top_p, configs.dropout,
-                                            self.seq_len * self.n_vars // self.patch_len)
+                                            self.length * self.n_vars // self.patch_len)
 
         self.auxiliary = Auxiliary()  # the routing loss, which alone trains the router
 
@@ -66,7 +74,7 @@ class Model(nn.Module):
         elif self.task_name == 'imputation' or self.task_name == 'anomaly_detection':
             self.head = nn.Linear(self.dim * self.num_patches, self.seq_len)
         elif self.task_name == 'classification':
-            self.num_patches = int((self.seq_len * configs.enc_in - self.patch_len) / self.stride + 1)  # L
+            self.num_patches *= configs.enc_in
             self.dropout = nn.Dropout(configs.dropout)
             self.projection = nn.Linear(
                 self.dim * self.num_patches, configs.num_class)
@@ -77,8 +85,8 @@ class Model(nn.Module):
 
     def _get_mask(self, device):
         dtype = torch.float32
-        L = self.args.seq_len * self.n_vars // self.args.patch_len
-        N = self.args.seq_len // self.args.patch_len
+        L = self.length * self.n_vars // self.patch_len
+        N = self.length // self.patch_len
         masks = []
         for k in range(L):
             S = ((torch.arange(L) % N == k % N) & (torch.arange(L) != k)).to(dtype).to(device)
@@ -101,7 +109,7 @@ class Model(nn.Module):
         # x: [B, T, C]
         B, T, C = x.shape
         # Normalization
-        x = self.norm(x, 'norm')
+        x, statistics = self.norm(x, 'norm')
         # x: [B, C, T]
         x = x.permute(0, 2, 1).reshape(-1, C * T)  # [B, C*T]
         x = self.patch_embed(x)  # [B, N, D]  N = [C*T / P]
@@ -112,7 +120,7 @@ class Model(nn.Module):
         x = self.head(x.reshape(-1, self.n_vars, self.num_patches, self.dim).flatten(start_dim=-2))  # [B, C, T]
         x = x.permute(0, 2, 1)
         # De-Normalization
-        x = self.norm(x, 'denorm')
+        x = self.norm(x, 'denorm', statistics)
 
         return x
 
@@ -139,9 +147,9 @@ class Model(nn.Module):
         # x: [B, T, C]
         B, T, C = x.shape
         # Normalization
-        x = self.norm(x, 'norm')
+        x, _ = self.norm(x, 'norm')
         # x: [B, C, T]
-        x = x.permute(0, 2, 1).reshape(-1, C * T)  # [B, C*T]
+        x = F.pad(x.permute(0, 2, 1), (0, self.length - self.seq_len)).flatten(1)  # [B, C*length]
         x = self.patch_embed(x)  # [B, N, D]  N = [C*T / P]
         x = self.filter(x)
 
@@ -154,7 +162,7 @@ class Model(nn.Module):
         # x: [B, T, C]
         B, T, C = x.shape
         # Normalization
-        x = self.norm(x, 'norm')
+        x, statistics = self.norm(x, 'norm')
         # x: [B, C, T]
         x = x.permute(0, 2, 1).reshape(-1, C * T)  # [B, C*T]
         x = self.patch_embed(x)  # [B, N, D]  N = [C*T / P]
@@ -165,7 +173,7 @@ class Model(nn.Module):
         x = self.head(x.reshape(-1, self.n_vars, self.num_patches, self.dim).flatten(start_dim=-2))  # [B, C, T]
         x = x.permute(0, 2, 1)
         # De-Normalization
-        x = self.norm(x, 'denorm')
+        x = self.norm(x, 'denorm', statistics)
 
         return x
 

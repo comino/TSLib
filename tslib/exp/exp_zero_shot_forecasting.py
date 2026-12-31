@@ -18,6 +18,8 @@ warnings.filterwarnings('ignore')
 
 
 class Exp_Zero_Shot_Forecast(Exp_Basic):
+    AMP = True
+
     def __init__(self, args):
         super(Exp_Zero_Shot_Forecast, self).__init__(args)
 

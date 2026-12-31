@@ -18,7 +18,7 @@ warnings.filterwarnings('ignore')
 
 
 class Exp_Long_Term_Forecast(Exp_Basic):
-    RECIPE = True
+    RECIPE = AMP = True
 
     def __init__(self, args):
         super(Exp_Long_Term_Forecast, self).__init__(args)
@@ -186,9 +186,7 @@ class Exp_Long_Term_Forecast(Exp_Basic):
             if not rate:
                 adjust_learning_rate(model_optim, epoch + 1, self.args)
 
-        best_model_path = path + '/' + 'checkpoint.pth'
-        load_weights(self.model, best_model_path, self.device)
-
+        early_stopping.restore(self.model)
         return self.model
 
     @torch.no_grad()

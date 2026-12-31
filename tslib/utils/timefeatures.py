@@ -152,6 +152,21 @@ def time_features_from_frequency_str(freq_str: str) -> List[TimeFeature]:
     raise RuntimeError(supported_freq_msg)
 
 
+def read_dates(column):
+    """A table's dates. pandas takes a number for nanoseconds since 1970, so 20240101 and 2024010112 are read by their digits."""
+    if column.empty or not pd.api.types.is_numeric_dtype(column):
+        return pd.to_datetime(column)
+    digits = column.astype(str)
+    written = {8: '%Y%m%d', 10: '%Y%m%d%H', 12: '%Y%m%d%H%M', 14: '%Y%m%d%H%M%S'}.get(len(digits.iloc[0]))
+    try:
+        if written:
+            return pd.to_datetime(digits, format=written)
+    except ValueError:  # another number: a count, Unix time
+        pass
+    raise ValueError(f'the column date holds numbers, {digits.iloc[0]} and so on, that are no dates like 20240101 or 2024010112: '
+                     'write the dates as %Y-%m-%d %H:%M:%S')
+
+
 def time_features(dates, freq='h'):
     if base_freq(freq) == 'a':  # yearly dates have no features; the embedding takes one, 0 adds nothing
         return np.zeros((1, len(dates)))

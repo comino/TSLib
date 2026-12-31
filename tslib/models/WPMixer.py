@@ -156,8 +156,8 @@ class ResolutionBranch(nn.Module):
         out : predicted coefficient series: [Batch, channel, length_of_pred_coeff_series]
         '''
 
-        x = self.revin(x.transpose(1, 2), 'norm').transpose(1, 2)
-        x_patch = self.do_patching(x)
+        x, statistics = self.revin(x.transpose(1, 2), 'norm')
+        x_patch = self.do_patching(x.transpose(1, 2))
         x_patch = self.patch_norm(x_patch)
         x_emb = self.dropoutLayer(self.patch_embedding_layer(x_patch))
 
@@ -167,7 +167,7 @@ class ResolutionBranch(nn.Module):
         out = self.norm(out)
 
         out = self.head(out)
-        return self.revin(out.transpose(1, 2), 'denorm').transpose(1, 2)
+        return self.revin(out.transpose(1, 2), 'denorm', statistics).transpose(1, 2)
 
     def do_patching(self, x):
         x_end = x[:, :, -1:]
@@ -253,7 +253,8 @@ class WPMixerCore(nn.Module):
         -------
         xT : Prediction time series: [Batch, prediction_length, output_channel]
         '''
-        x = self.revin(xL, 'norm').transpose(1, 2)  # [batch, channel, look_back_length]
+        x, statistics = self.revin(xL, 'norm')
+        x = x.transpose(1, 2)  # [batch, channel, look_back_length]
 
         # xA: approximation coefficient series,
         # xD: detail coefficient series
@@ -271,7 +272,7 @@ class WPMixerCore(nn.Module):
         y = self.Decomposition_model.inv_transform(yA, yD)
         y = y.transpose(1, 2)
         y = y[:, -self.pred_length:, :]  # decomposition output is always even, but pred length can be odd
-        xT = self.revin(y, 'denorm')
+        xT = self.revin(y, 'denorm', statistics)
 
         return xT
 

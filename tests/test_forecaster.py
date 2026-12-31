@@ -3,6 +3,7 @@ import datetime as dt
 import json
 import re
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -772,3 +773,43 @@ def test_two_fits_from_the_same_seed_are_the_same():
     first = run()
     assert first.shape == (PRED, 2)
     pd.testing.assert_frame_equal(run(), first)
+
+
+@pytest.mark.parametrize("name", [name for name in FORECASTERS if name not in REFUSED])
+def test_a_forecast_keeps_nothing_in_the_model_that_another_one_could_change(name):
+    # Threads that share a Forecaster switch at any point. Here a whole second forecast runs wherever the first enters a layer
+    frame = signal(160)[0]
+    other = frame + 1000  # a forecast that takes the statistics of the other frame is far off
+    model = Forecaster(name, pred_len=PRED, train_epochs=1, verbose=False, **{**SMALL, "e_layers": 1}).fit(frame)
+
+    def predict(frame):
+        torch.manual_seed(0)  # Informer and Reformer draw numbers in every forecast
+        return model.predict(frame)
+    alone, other_alone = predict(frame), predict(other)
+    assert (other_alone - alone).abs().max().max() > 0.01, "precondition: the two forecasts differ"
+    inside, meanwhile = [], []
+
+    def enter(*_):
+        if not inside:
+            inside.append(True)
+            with torch.random.fork_rng():
+                meanwhile.append(predict(other))
+            inside.clear()
+    for layer in model.model.modules():
+        layer.register_forward_pre_hook(enter)
+    pd.testing.assert_frame_equal(predict(frame), alone, check_exact=True)
+    assert len(meanwhile) > 3
+    for forecast in meanwhile:
+        pd.testing.assert_frame_equal(forecast, other_alone, check_exact=True)
+
+
+@pytest.mark.parametrize("name", ["TimeMixer", "TimeFilter", "LMSAutoTSF", "Times2D"])
+def test_threads_share_a_forecaster(name):
+    frame = signal(160)[0]
+    frames = [frame + by for by in (0, 1000, 2000, 3000)]
+    model = Forecaster(name, pred_len=PRED, train_epochs=1, verbose=False, **{**SMALL, "e_layers": 1}).fit(frame)
+    alone = [model.predict(frame) for frame in frames]
+    with ThreadPoolExecutor(4) as pool:
+        together = list(pool.map(lambda turn: model.predict(frames[turn % 4]), range(80)))
+    for turn, forecast in enumerate(together):
+        pd.testing.assert_frame_equal(forecast, alone[turn % 4], check_exact=True)

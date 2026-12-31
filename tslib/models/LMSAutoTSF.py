@@ -127,7 +127,7 @@ class Model(nn.Module):
     
     
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
-        x_enc = self.normalize_layer(observed(x_enc, mask if self.task_name == 'imputation' else None), 'norm')
+        x_enc, statistics = self.normalize_layer(observed(x_enc, mask if self.task_name == 'imputation' else None), 'norm')
 
         output_list = []
         # ******************* SCALED INPUTS *******************************
@@ -153,5 +153,5 @@ class Model(nn.Module):
         output = torch.cat(output_list, dim=1)
         output = self.projection(output.permute(0,2,1)).permute(0,2,1)
 
-        output = self.normalize_layer(output, 'denorm')
+        output = self.normalize_layer(output, 'denorm', statistics)
         return output

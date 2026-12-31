@@ -13,7 +13,7 @@ import torch
 from torch import nn
 
 from tests.test_bughunt_data import write_ts
-from tslib import Forecaster, build_model, default_args, forecast
+from tslib import Forecaster, build_model, default_args, forecast, load_model
 from tslib.data_provider import data_loader
 from tslib.exp.exp_anomaly_detection import Exp_Anomaly_Detection
 from tslib.exp.exp_classification import Exp_Classification
@@ -323,3 +323,59 @@ def test_the_routing_losses_of_several_gpus_are_averaged_and_used_once():
     model.eval()
     forecast(model, torch.randn(8, 16, 3))
     assert with_auxiliary(model, loss) is loss  # an evaluation leaves none
+
+
+# --- classification: patches of one series --------------------------------------------------------------------------------
+
+def classifier(steps, series, patch=16):
+    return timefilter(task_name="classification", seq_len=steps, enc_in=series, dec_in=series, c_out=series, patch_len=patch, num_class=2,
+                      label_len=0, pred_len=0, e_layers=1).eval()
+
+
+@pytest.mark.parametrize("series", [1, 2, 3])
+@pytest.mark.parametrize("steps", [10, 24, 32, 45])
+def test_a_classified_series_is_cut_into_patches_of_its_own(steps, series):
+    # Paper, section 4.1: each channel is divided into N = ceil(L / P) patches, and the graph has C * N nodes. A series ends with
+    # zeros, as the shorter samples of a batch do; TimeFilter's zero is the mean of the series
+    model, seen = classifier(steps, series), {}
+    model.patch_embed.patch_proj.register_forward_pre_hook(lambda _, inputs: seen.update(patches=inputs[0]))
+    model.backbone.register_forward_pre_hook(lambda _, inputs: seen.update(filters=inputs[1]))
+    x = 5 * torch.randn(4, steps, series) + 3
+    logits = model(x, torch.ones(4, steps), None, None)
+    assert logits.shape == (4, 2) and logits.isfinite().all()
+    scaled = (x - x.mean(1, keepdim=True)) / (x.var(1, keepdim=True, unbiased=False) + 1e-5).sqrt()
+    per_series = math.ceil(steps / 16)
+    expected = torch.zeros(4, series, per_series, 16)
+    for channel in range(series):
+        for step in range(steps):
+            expected[:, channel, step // 16, step % 16] = scaled[:, step, channel]
+    torch.testing.assert_close(seen["patches"], expected.flatten(1, 2))
+    nodes = [(channel, patch) for channel in range(series) for patch in range(per_series)]
+    for one, filters in zip(nodes, seen["filters"], strict=True):
+        spatial = [other != one and other[1] == one[1] for other in nodes]
+        temporal = [other != one and other[0] == one[0] for other in nodes]
+        rest = [other[0] != one[0] and other[1] != one[1] for other in nodes]
+        assert filters.bool().tolist() == [spatial, temporal, rest]
+
+
+def test_the_last_steps_of_a_series_reach_the_class():
+    model, x = classifier(24, 2), torch.randn(4, 24, 2)
+    moved = x.clone()
+    moved[:, -1, -1] += 1
+    assert not torch.allclose(model(x, None, None, None), model(moved, None, None, None))
+
+
+def test_a_classification_whose_length_no_patch_divides_trains_and_loads(tmp_path, monkeypatch):
+    exp = experiment("classification", tmp_path, monkeypatch, patch_len=5)  # series of 16 steps
+    trained = exp.train("run").eval()
+    x = torch.randn(4, 16, 3)
+    loaded = load_model(tmp_path / "checkpoints" / "run")
+    torch.testing.assert_close(loaded(x, None, None, None), trained(x, None, None, None))
+
+
+def test_weights_from_before_load_only_where_the_patches_are_the_same():
+    older = lambda model: {name: weights for name, weights in model.state_dict().items() if name != "revision"}
+    for same in (lambda: classifier(32, 2), lambda: timefilter(), lambda: timefilter(seq_len=18, patch_len=6)):
+        same().load_state_dict(older(same()))
+    with pytest.raises(RuntimeError, match="before a correction of the model .*patch.*train it again"):
+        classifier(24, 2).load_state_dict(older(classifier(24, 2)))

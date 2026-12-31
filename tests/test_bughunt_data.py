@@ -1,10 +1,12 @@
 """Bug hunt, data loading: each test states a requirement the loaders broke."""
+import sys
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from tslib.data_provider.data_factory import data_provider
-from tslib import default_args
+from tslib import cli, default_args
 
 ETT_ROWS = {'ETTh1': 20 * 30 * 24, 'ETTm1': 20 * 30 * 24 * 4, 'custom': 200}
 ETT_TRAIN = {'ETTh1': 12 * 30 * 24, 'ETTm1': 12 * 30 * 24 * 4}
@@ -173,3 +175,89 @@ def test_forecasting_augmentation_is_drawn_from_seed(tmp_path, data):
         sets.append(data_provider(forecast_args(tmp_path, data, augmentation_ratio=1, jitter=True), 'train')[0].data_x)
     assert not np.array_equal(sets[0], plain.data_x), 'nothing was augmented'
     assert np.array_equal(sets[0], sets[1])
+
+
+# --- windows shorter than the start tokens --------------------------------------------------------------------------------
+
+@pytest.mark.parametrize('task', ['long_term_forecast', 'zero_shot_forecast'])
+@pytest.mark.parametrize('flag', ['train', 'val', 'test'])
+@pytest.mark.parametrize('data', ['ETTh1', 'ETTm1', 'custom'])
+def test_more_start_tokens_than_the_window_has_steps_are_refused(tmp_path, data, flag, task):
+    # tslib.forecast refuses the same: the start tokens are the end of the window (Informer, section 3.3)
+    ett_frame(tmp_path, data)
+    args = forecast_args(tmp_path, data)
+    args.task_name, args.label_len = task, 9
+    with pytest.raises(ValueError, match='--label_len 9.*--seq_len 8'):
+        data_provider(args, flag)
+    args.label_len = 8  # the whole window is fine
+    data_set, _ = data_provider(args, flag)
+    for x, y, x_mark, y_mark in (data_set[0], data_set[len(data_set) - 1]):
+        assert np.array_equal(y[:8], x) and np.array_equal(y_mark[:8], x_mark) and len(y) == len(y_mark) == 12
+
+
+def test_run_py_names_the_way_out_when_its_default_label_len_does_not_fit(tmp_path, monkeypatch):
+    ett_frame(tmp_path, 'custom')
+    monkeypatch.chdir(tmp_path)
+    command = ('run.py --task_name long_term_forecast --is_training 1 --model_id t --model DLinear --data custom --root_path . --data_path data.csv '
+               '--seq_len 24 --pred_len 4 --enc_in 3 --dec_in 3 --c_out 3 --train_epochs 1 --no_use_gpu')
+    monkeypatch.setattr(sys, 'argv', command.split())
+    with pytest.raises(ValueError, match='--label_len 48.*--seq_len 24'):
+        cli.main()
+    monkeypatch.setattr(sys, 'argv', [*command.split(), '--label_len', '12'])
+    cli.main()
+    assert len(list(tmp_path.glob('results/*/metrics.npy'))) == 1
+
+
+# --- SMD: windows side by side --------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize('window', [100, 96, 64, 50, 200, 7])
+def test_smd_reads_every_step_once_whatever_the_window(tmp_path, window):
+    # The Anomaly Transformer scores windows that lie side by side (its loader's last branch steps by win_size) and leaves out
+    # a rest shorter than a window. The files hold their row number
+    rows = np.arange(1030.)[:, None]
+    for name in ('train', 'test', 'test_label'):
+        np.save(tmp_path / f'SMD_{name}.npy', rows)
+    args = default_args(task_name='anomaly_detection', data='SMD', root_path=str(tmp_path), seq_len=window, num_workers=0)
+    for flag, first in (('train', 0), ('val', 824), ('test', 0)):  # val: the last fifth of the training rows
+        data_set, _ = data_provider(args, flag)
+        x, labels = map(np.concatenate, zip(*[data_set[i] for i in range(len(data_set))]))
+        read = data_set.scaler.inverse_transform(x).round()
+        assert np.array_equal(read, rows[first:][:(1030 - first) // window * window])
+        assert flag != 'test' or np.array_equal(labels, read)
+
+
+# --- dates written as numbers ---------------------------------------------------------------------------------------------
+
+def stamps(root, data, dates, embed, freq):
+    pd.DataFrame({'date': dates, 'OT': np.arange(float(len(dates)))}).to_csv(root / 'data.csv', index=False)
+    return [data_provider(forecast_args(root, data, features='S', embed=embed, freq=freq), flag)[0].data_stamp for flag in ('train', 'val', 'test')]
+
+
+@pytest.mark.parametrize('embed', ['timeF', 'fixed'])
+@pytest.mark.parametrize('data, step, freq, written', [
+    ('custom', 'D', 'd', '%Y%m%d'), ('custom', 'h', 'h', '%Y%m%d%H'), ('custom', '15min', 't', '%Y%m%d%H%M'), ('custom', '3637s', 's', '%Y%m%d%H%M%S'),
+    ('ETTh1', 'h', 'h', '%Y%m%d%H'), ('ETTm1', '15min', 't', '%Y%m%d%H%M')])
+def test_dates_without_separators_are_read_as_dates(tmp_path, data, step, freq, written, embed):
+    # ISO 8601's basic format, common in exports; a CSV reader takes such a column for numbers
+    dates = pd.date_range('2023-12-30', periods=ETT_ROWS[data], freq=step)
+    expected = stamps(tmp_path, data, dates.strftime('%Y-%m-%d %H:%M:%S'), embed, freq)
+    assert len(np.unique(expected[0], axis=0)) > 20, 'precondition: the features tell the rows apart'
+    for got, features in zip(stamps(tmp_path, data, dates.strftime(written), embed, freq), expected):
+        assert np.array_equal(got, features)
+
+
+SECONDS = 1704061200  # 2023-12-31 22:20, whose digits also read as 1704-06-12 00:00
+
+
+@pytest.mark.parametrize('numbers', [
+    np.arange(200), np.arange(1901, 2101), np.arange(202401, 202601), np.arange(10000000, 10000200), np.arange(20240101, 20240301),  # counts; the last passes 31
+    SECONDS + 3600 * np.arange(200), SECONDS + 86400 * np.arange(200), (SECONDS + 3600 * np.arange(200)) * 1000,  # Unix time
+    20240101 + np.arange(200) / 2, 45292 + np.arange(200) / 24, -np.arange(200)],
+    ids=['count', 'year', 'month', '8 digits', '8 digits from a date', 'seconds', 'seconds by day', 'milliseconds', 'halves', 'spreadsheet', 'negative'])
+@pytest.mark.parametrize('data', ['custom', 'ETTh1'])
+def test_other_numbers_are_no_dates(tmp_path, data, numbers):
+    numbers = np.concatenate([numbers[:1]] * (ETT_ROWS[data] - 200) + [numbers]) if data == 'ETTh1' else numbers
+    with pytest.raises(ValueError, match='column date.*%Y-%m-%d'):
+        for flag in ('train', 'val', 'test'):
+            pd.DataFrame({'date': numbers, 'OT': np.arange(float(len(numbers)))}).to_csv(tmp_path / 'data.csv', index=False)
+            data_provider(forecast_args(tmp_path, data, features='S'), flag)

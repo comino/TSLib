@@ -122,9 +122,7 @@ class Exp_Anomaly_Detection(Exp_Basic):
                 break
             adjust_learning_rate(model_optim, epoch + 1, self.args)
 
-        best_model_path = path + '/' + 'checkpoint.pth'
-        load_weights(self.model, best_model_path, self.device)
-
+        early_stopping.restore(self.model)
         return self.model
 
     def test(self, setting, test=0):

@@ -32,7 +32,7 @@ def build_parser():
 
     # forecasting task
     parser.add_argument('--seq_len', type=int, default=96, help='input sequence length')
-    parser.add_argument('--label_len', type=int, default=48, help='start token length')
+    parser.add_argument('--label_len', type=int, default=48, help='start token length, at most --seq_len')
     parser.add_argument('--pred_len', type=int, default=96, help='prediction sequence length')
     parser.add_argument('--seasonal_patterns', type=str, default='Monthly', help='subset for M4')
     parser.add_argument('--inverse', action='store_true', help='inverse output data', default=False)
@@ -94,13 +94,15 @@ def build_parser():
     parser.add_argument('--patience', type=int, default=3, help='early stopping patience')
     parser.add_argument('--learning_rate', type=float, default=0.0001, help='optimizer learning rate')
     parser.add_argument('--des', type=str, default='test', help='exp description')
-    parser.add_argument('--loss', type=str, default='MSE', help='loss function')
+    parser.add_argument('--loss', type=str, default='MSE',
+                        help='loss function of short-term forecasting: MSE, MAPE, MASE or SMAPE; the other tasks have one each')
     parser.add_argument('--lradj', type=str, default='type1',
                         help='learning rate schedule. Per epoch: type1 (halves), type2, type3, cosine. '
                              'Per optimizer step, long-term forecasting only: constant, warmup_cosine, '
                              'TST (one cycle, as the code of PatchTST, TimeMixer and Times2D; also on M4), segrnn (that of SegRNN)')
     parser.add_argument('--pct_start', type=float, default=0.3, help='with --lradj TST: share of the steps over which the rate rises')
-    parser.add_argument('--use_amp', action='store_true', help='use automatic mixed precision training', default=False)
+    parser.add_argument('--use_amp', action='store_true', default=False,
+                        help='use automatic mixed precision; long-term and zero-shot forecasting only')
 
     # training recipe of long-term forecasting; without these a run trains as upstream's
     parser.add_argument('--optim', type=str, default='adam', choices=['adam', 'adamw'], help='optimizer')

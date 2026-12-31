@@ -531,7 +531,7 @@ def test_every_experiment_loads_from_checkpoints_onto_its_device(work, monkeypat
     monkeypatch.setattr(torch, 'load', spy)
     experiment(task, checkpoints='elsewhere').train('run')
     experiment(task, checkpoints='elsewhere').test('run', test=1)
-    assert loads == [(os.path.normpath('elsewhere/run/checkpoint.pth'), 'cpu')] * 2
+    assert loads == [(os.path.normpath('elsewhere/run/checkpoint.pth'), 'cpu')]  # the test; a training keeps its weights itself
 
 
 # --- a training that diverges ----------------------------------------------------------------------------------------
@@ -623,3 +623,43 @@ def test_a_skipped_batch_leaves_no_loss_of_its_own_to_the_next(work, monkeypatch
     exp.train('run')
     assert grads == [[1.0, 0.0]], 'the step used the loss of the skipped batch'
     assert not exp.model.auxiliary
+
+
+# --- two runs of one name -----------------------------------------------------------------------------------------------
+
+@every_task
+def test_a_run_tests_the_weights_it_trained_while_another_of_its_name_trains(work, monkeypatch, capsys, task):
+    # The name of a run holds neither its seed nor its learning rate, so a sweep started in parallel shares one folder. Here a
+    # second run trains from start to end right after the first saved its best epoch
+    def run():
+        torch.manual_seed(1), np.random.seed(1)
+        exp = experiment(task, train_epochs=1)
+        weights = {name: value.clone() for name, value in exp.train('run').state_dict().items()}
+        capsys.readouterr()
+        exp.test('run')
+        return weights, capsys.readouterr().out, [file.read_text() for file in work.glob('m4_results/*/*.csv')]
+
+    weights, said, forecasts = run()
+    save, other = EarlyStopping.save_checkpoint, []
+
+    def overtaken(self, *given):
+        save(self, *given)
+        if not other:
+            other.append(None)
+            numpy_state = np.random.get_state()
+            with torch.random.fork_rng():
+                other[0] = experiment(task, train_epochs=1, learning_rate=0.5).train('run').state_dict()
+            np.random.set_state(numpy_state)
+    monkeypatch.setattr(EarlyStopping, 'save_checkpoint', overtaken)
+    got = run()
+    assert not same(other[0], weights), 'precondition: the second run trained other weights'
+    assert same(tslib.load_model('checkpoints/run').state_dict(), other[0]), 'precondition: the folder holds the second run'
+    assert same(got[0], weights), 'the run returns other weights than the same run alone'
+    assert got[1:] == (said, forecasts), 'the run reports other numbers than the same run alone'
+
+
+@every_task
+def test_a_run_of_no_epoch_does_not_pass_off_the_checkpoint_of_an_earlier_one_as_its_own(work, task):
+    experiment(task).train('run')
+    with pytest.raises(ValueError, match='--train_epochs.*--is_training 0'):
+        experiment(task, train_epochs=0).train('run')
