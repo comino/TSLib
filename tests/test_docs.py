@@ -255,6 +255,19 @@ def test_the_recipe_of_the_save_page_knows_business_days_from_the_run(tmp_path, 
     assert [str(day.date()) for day in names["ahead"]] == ["2024-01-08", "2024-01-09", "2024-01-10"]
 
 
+@pytest.mark.parametrize("zone", ["Europe/Berlin", "Etc/GMT-2"])  # with a clock change and without
+def test_the_recipe_of_the_save_page_refuses_business_days_that_are_others_in_utc(tmp_path, monkeypatch, zone):
+    days = pd.date_range("2024-03-20", "2024-04-10", freq="B", tz=zone)  # Monday 00:00 is a Sunday in UTC, whose Friday is followed by a Saturday
+    with pytest.raises(AssertionError, match="write the future ones down"):
+        save_recipe(dated_run(tmp_path, monkeypatch, days, freq="b"))
+
+
+def test_the_recipe_of_the_save_page_takes_business_days_that_are_the_same_in_utc(tmp_path, monkeypatch):
+    days = pd.date_range("2024-03-01", "2024-03-15", freq="B", tz="America/New_York")  # the clock changes on March 10
+    ahead = save_recipe(dated_run(tmp_path, monkeypatch, days, freq="b"))["ahead"]
+    assert [str(day.date()) for day in ahead] == ["2024-03-18", "2024-03-19", "2024-03-20"]
+
+
 def test_the_recipe_of_the_save_page_refuses_business_hours(tmp_path, monkeypatch):  # pandas' own end at 17:00, the file's need not
     hours = pd.date_range("2024-01-01", "2024-01-12 23:00", freq="h")
     hours = hours[(hours.weekday < 5) & (hours.hour >= 8) & (hours.hour < 16)]

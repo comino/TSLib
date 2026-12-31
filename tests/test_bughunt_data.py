@@ -300,3 +300,40 @@ def test_time_stamps_across_a_clock_change_are_read(tmp_path, data, step, freq):
     expected = stamps(tmp_path, data, dates.tz_convert('UTC').tz_localize(None), 'timeF', freq)
     for got, features in zip(stamps(tmp_path, data, dates, 'timeF', freq), expected, strict=True):
         assert np.array_equal(got, features)
+
+
+@pytest.mark.parametrize('stored', [object, 'string'])
+def test_text_with_a_separator_is_left_to_pandas(stored):
+    assert read_dates(pd.Series(['2024.01', '2024.02', '2024.12'], dtype=stored)).tolist() == [pd.Timestamp(2024, month, 1) for month in (1, 2, 12)]
+
+
+@pytest.mark.parametrize('values', [[2024010100.5, '2024-01-02'], [-5, '2024-01-02'], [2024.01, 2024.02]], ids=str)
+def test_a_number_that_is_no_text_is_no_date(values):  # pandas would count nanoseconds from 1970
+    with pytest.raises(ValueError, match='column date.*%Y-%m-%d'):
+        read_dates(pd.Series(values, dtype=object))
+
+
+@pytest.mark.parametrize('embed', ['timeF', 'fixed'])
+@pytest.mark.parametrize('nothing', [np.nan, 'NaT'])
+def test_a_table_without_a_single_date_is_refused(tmp_path, nothing, embed):
+    with pytest.raises(ValueError, match='column date.*%Y-%m-%d'):
+        stamps(tmp_path, 'custom', [nothing] * 200, embed, 'h')
+
+
+@pytest.mark.parametrize('task', ['imputation', 'long_term_forecast'])
+@pytest.mark.parametrize('flag', ['train', 'val', 'test'])
+@pytest.mark.parametrize('data', ['custom', 'ETTh1', 'ETTm1'])
+def test_every_split_refuses_a_column_with_two_lengths_of_dates(tmp_path, data, flag, task):
+    dates = pd.date_range('2024-01-01', periods=ETT_ROWS[data], freq='h')
+    train = 140 if data == 'custom' else len(dates) * 12 // 20
+    pd.DataFrame({'date': [*dates[:train].strftime('%Y%m%d%H'), *dates[train:].strftime('%Y%m%d%H%M')], 'OT': np.arange(float(len(dates)))}
+                 ).to_csv(tmp_path / 'data.csv', index=False)
+    args = forecast_args(tmp_path, data, features='S')
+    args.task_name = task
+    with pytest.raises(ValueError, match='column date'):
+        data_provider(args, flag)
+
+
+def test_one_missing_date_leaves_the_others_readable():
+    dates = read_dates(pd.Series(['2024-01-01', np.nan, '2024-01-03'], dtype=object))
+    assert dates.isna().tolist() == [False, True, False] and dates[2] == pd.Timestamp(2024, 1, 3)

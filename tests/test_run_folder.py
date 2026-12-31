@@ -1,5 +1,6 @@
 """What a run leaves behind belongs together: weights and config.json, results and run.json; and every experiment reads
 the weights back, whether one device or several GPUs wrote them."""
+import io
 import json
 import os
 import shutil
@@ -168,6 +169,8 @@ def at_step(patch, at, act):
 
     def step(name, do, half=lambda *_: None):
         def spied(*args, **kwargs):
+            if isinstance(args[-1], io.BytesIO):  # a copy in memory is no file
+                return do(*args, **kwargs)
             steps.append(name)
             if len(steps) - 1 == at:
                 act(lambda: half(*args))
@@ -527,12 +530,13 @@ def test_every_experiment_loads_from_checkpoints_onto_its_device(work, monkeypat
     loads, load = [], torch.load
 
     def spy(path, map_location=None, **how):
-        loads.append((os.path.normpath(path), str(map_location)))
+        if not isinstance(path, io.BytesIO):  # what a training kept in memory
+            loads.append((os.path.normpath(path), str(map_location)))
         return load(path, map_location=map_location, **how)
     monkeypatch.setattr(torch, 'load', spy)
     experiment(task, checkpoints='elsewhere').train('run')
     experiment(task, checkpoints='elsewhere').test('run', test=1)
-    assert loads == [(os.path.normpath('elsewhere/run/checkpoint.pth'), 'cpu')]  # the test; a training keeps its weights itself
+    assert loads == [(os.path.normpath('elsewhere/run/checkpoint.pth'), 'cpu')]  # the test
 
 
 # --- a training that diverges ----------------------------------------------------------------------------------------
@@ -717,3 +721,30 @@ def test_two_first_zero_shot_runs_may_create_a_folder_at_the_same_time(work, rac
     exp.args = arguments('long_term_forecast', task_name='zero_shot_forecast')
     exp.test('run')
     assert raced == ['test_results/run', 'results/run']
+
+
+def test_the_best_weights_come_back_as_from_their_checkpoint(tmp_path):
+    # the file holds a computed tensor and keeps two modules on one state; what comes back from memory does so too
+    class Keeper(nn.Linear):
+        def __init__(self, state):
+            super().__init__(2, 2)
+            self.state = state
+
+        def get_extra_state(self):
+            return self.state
+
+        def set_extra_state(self, state):
+            self.state = state
+    weight = nn.Parameter(torch.tensor([3.]))
+    shared = {'square': weight ** 2, 'seen': 1}
+    model, stopping = nn.DataParallel(nn.Sequential(Keeper(shared), Keeper(shared))), EarlyStopping()
+    stopping(0.5, model, tmp_path)
+    shared.update(square=weight * 0, seen=9)
+    with torch.no_grad():
+        [value.zero_() for value in model.parameters()]
+    stopping.restore(model)
+    file, got = torch.load(tmp_path / 'checkpoint.pth', weights_only=True), model.state_dict()
+    assert file.keys() == got.keys() and all(torch.equal(got[name], value) for name, value in file.items() if torch.is_tensor(value))
+    one, two = model.module
+    assert one.state['square'].item() == 9 and one.state['seen'] == 1
+    assert one.state is two.state, 'a count of one module is one of the other'

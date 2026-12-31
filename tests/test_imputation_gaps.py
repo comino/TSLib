@@ -208,6 +208,12 @@ def test_a_series_that_starts_after_the_training_part_is_refused_by_name(tmp_pat
     for features, target in ("M", "OT"), ("MS", "OT"), ("S", "late"):
         with pytest.raises(ValueError, match=f"late .*{train} rows"):
             data_provider(default_args(**args, features=features, target=target), flag)
+    for missing in ("NAN", "NaN ") if data == "custom" else ():  # text to pandas, no number to the scaler
+        table = pd.read_csv(tmp_path / "data.csv").assign(late=[missing] * train + list(range(train, rows)))
+        table.to_csv(tmp_path / "text.csv", index=False)
+        for features, target in ("M", "OT"), ("MS", "OT"), ("S", "late"):
+            with pytest.raises(ValueError, match=f"late .*{train} rows"):
+                data_provider(default_args(**{**args, "data_path": "text.csv"}, features=features, target=target), flag)
     data_set, _ = data_provider(default_args(**args, features="S"), flag)  # the other series alone
     assert np.isfinite(data_set.data_x).all()
     late[train - 1] = 1  # one value is enough to go on
