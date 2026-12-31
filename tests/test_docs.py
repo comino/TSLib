@@ -247,9 +247,11 @@ def dated_run(tmp_path, monkeypatch, dates, **settings):  # an untrained run in 
     return frame
 
 
-def test_the_recipe_of_the_save_page_knows_business_days_from_the_run(tmp_path, monkeypatch):
-    names = save_recipe(dated_run(tmp_path, monkeypatch, pd.date_range("2024-01-01", "2024-01-05"), freq="b"))  # Monday to Friday
-    assert [str(day.date()) for day in names["ahead"]] == ["2024-01-08", "2024-01-09", "2024-01-10"]
+@pytest.mark.parametrize("freq, days, ahead", [
+    *[(freq, [1, 2, 3, 4, 5], [8, 9, 10]) for freq in ("b", "B", "1B", "1b")], ("2B", [1, 3, 5, 9, 11], [15, 17, 19])])  # 1 January 2024 is a Monday
+def test_the_recipe_of_the_save_page_knows_business_days_from_the_run(tmp_path, monkeypatch, freq, days, ahead):
+    names = save_recipe(dated_run(tmp_path, monkeypatch, pd.DatetimeIndex([f"2024-01-{day:02}" for day in days]), freq=freq))
+    assert [str(day.date()) for day in names["ahead"]] == [f"2024-01-{day:02}" for day in ahead]
 
 
 def test_the_recipe_of_the_save_page_refuses_business_hours(tmp_path, monkeypatch):  # pandas' own end at 17:00, the file's need not
