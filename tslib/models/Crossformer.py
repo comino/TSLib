@@ -16,7 +16,7 @@ class SegmentEmbedding(nn.Module):
     def __init__(self, seg_len, d_model):
         super().__init__()
         self.seg_len = seg_len
-        self.value_embedding = nn.Linear(seg_len, d_model, bias=False)
+        self.value_embedding = nn.Linear(seg_len, d_model)
 
     def forward(self, x):  # [b d ts_len] -> [b d seg_num d_model]
         return self.value_embedding(x.unfold(-1, self.seg_len, self.seg_len))
@@ -94,10 +94,11 @@ class Model(Corrected):
                 self.head_nf * configs.enc_in, configs.num_class)
 
     def _load_from_state_dict(self, state_dict, prefix, *args):
-        """Older weights come with a fixed sinusoid beside the learned positions: these take it over, the sum stays."""
+        """Older weights come with a fixed sinusoid beside the learned positions, which take it over, and without a bias."""
         sinusoid, name = state_dict.pop(prefix + 'enc_value_embedding.position_embedding.pe', None), prefix + 'enc_pos_embedding'
         if sinusoid is not None and name in state_dict:
             state_dict[name] = state_dict[name] + sinusoid[:, :state_dict[name].shape[-2]]
+            state_dict[prefix + 'enc_value_embedding.value_embedding.bias'] = sinusoid.new_zeros(sinusoid.shape[-1])
         super()._load_from_state_dict(state_dict, prefix, *args)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):

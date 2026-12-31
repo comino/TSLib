@@ -72,7 +72,7 @@ class Model(Corrected):
     Each encoder layer adds the attention scores of the one before to its own (residual attention), as the authors'
     supervised code does; the paper does not mention it.
     """
-    corrected = 'BatchNorm and residual attention in the encoder, learned positions, as in the authors\' code'
+    corrected = 'BatchNorm and residual attention in the encoder, learned positions and a bias in the embedding, as in the authors\' code'
 
     def __init__(self, configs, patch_len=16, stride=8):
         """
@@ -88,7 +88,7 @@ class Model(Corrected):
 
         # patching and embedding
         self.patch_embedding = PatchEmbedding(
-            configs.d_model, patch_len, stride, padding, configs.dropout, LearnedPositions(patch_num, configs.d_model))
+            configs.d_model, patch_len, stride, padding, configs.dropout, LearnedPositions(patch_num, configs.d_model), bias=True)
 
         # Encoder
         self.encoder = ResidualEncoder(
