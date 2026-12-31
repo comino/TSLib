@@ -1,9 +1,8 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from einops import rearrange, repeat
+from einops import repeat
 from tslib.layers.Crossformer_EncDec import scale_block, Encoder, Decoder, DecoderLayer
-from tslib.layers.Embed import PatchEmbedding
 from tslib.layers.SelfAttention_Family import AttentionLayer, FullAttention, TwoStageAttentionLayer
 from tslib.models.PatchTST import FlattenHead
 from tslib.layers.StandardNorm import observed
@@ -11,6 +10,16 @@ from tslib.utils.revision import Corrected
 
 
 from math import ceil
+
+
+class SegmentEmbedding(nn.Module):
+    def __init__(self, seg_len, d_model):
+        super().__init__()
+        self.seg_len = seg_len
+        self.value_embedding = nn.Linear(seg_len, d_model, bias=False)
+
+    def forward(self, x):  # [b d ts_len] -> [b d seg_num d_model]
+        return self.value_embedding(x.unfold(-1, self.seg_len, self.seg_len))
 
 
 class Model(Corrected):
@@ -39,7 +48,7 @@ class Model(Corrected):
             self.corrected = None  # nothing to fill up
 
         # Embedding
-        self.enc_value_embedding = PatchEmbedding(configs.d_model, self.seg_len, self.seg_len, 0, 0)
+        self.enc_value_embedding = SegmentEmbedding(self.seg_len, configs.d_model)
         self.enc_pos_embedding = nn.Parameter(
             torch.randn(1, configs.enc_in, self.in_seg_num, configs.d_model))
         self.pre_norm = nn.LayerNorm(configs.d_model)
@@ -84,12 +93,16 @@ class Model(Corrected):
             self.projection = nn.Linear(
                 self.head_nf * configs.enc_in, configs.num_class)
 
-
+    def _load_from_state_dict(self, state_dict, prefix, *args):
+        """Older weights come with a fixed sinusoid beside the learned positions: these take it over, the sum stays."""
+        sinusoid, name = state_dict.pop(prefix + 'enc_value_embedding.position_embedding.pe', None), prefix + 'enc_pos_embedding'
+        if sinusoid is not None and name in state_dict:
+            state_dict[name] = state_dict[name] + sinusoid[:, :state_dict[name].shape[-2]]
+        super()._load_from_state_dict(state_dict, prefix, *args)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         # embedding
-        x_enc, n_vars = self.enc_value_embedding(self.pad_front(x_enc.permute(0, 2, 1)))
-        x_enc = rearrange(x_enc, '(b d) seg_num d_model -> b d seg_num d_model', d = n_vars)
+        x_enc = self.enc_value_embedding(self.pad_front(x_enc.permute(0, 2, 1)))
         x_enc += self.enc_pos_embedding
         x_enc = self.pre_norm(x_enc)
         enc_out, attns = self.encoder(x_enc)
@@ -101,8 +114,7 @@ class Model(Corrected):
     def imputation(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask):
         x_enc = observed(x_enc, mask)
         # embedding
-        x_enc, n_vars = self.enc_value_embedding(self.pad_front(x_enc.permute(0, 2, 1)))
-        x_enc = rearrange(x_enc, '(b d) seg_num d_model -> b d seg_num d_model', d=n_vars)
+        x_enc = self.enc_value_embedding(self.pad_front(x_enc.permute(0, 2, 1)))
         x_enc += self.enc_pos_embedding
         x_enc = self.pre_norm(x_enc)
         enc_out, attns = self.encoder(x_enc)
@@ -113,8 +125,7 @@ class Model(Corrected):
 
     def anomaly_detection(self, x_enc):
         # embedding
-        x_enc, n_vars = self.enc_value_embedding(self.pad_front(x_enc.permute(0, 2, 1)))
-        x_enc = rearrange(x_enc, '(b d) seg_num d_model -> b d seg_num d_model', d=n_vars)
+        x_enc = self.enc_value_embedding(self.pad_front(x_enc.permute(0, 2, 1)))
         x_enc += self.enc_pos_embedding
         x_enc = self.pre_norm(x_enc)
         enc_out, attns = self.encoder(x_enc)
@@ -124,9 +135,7 @@ class Model(Corrected):
 
     def classification(self, x_enc, x_mark_enc):
         # embedding
-        x_enc, n_vars = self.enc_value_embedding(self.pad_front(x_enc.permute(0, 2, 1)))
-
-        x_enc = rearrange(x_enc, '(b d) seg_num d_model -> b d seg_num d_model', d=n_vars)
+        x_enc = self.enc_value_embedding(self.pad_front(x_enc.permute(0, 2, 1)))
         x_enc += self.enc_pos_embedding
         x_enc = self.pre_norm(x_enc)
         enc_out, attns = self.encoder(x_enc)
