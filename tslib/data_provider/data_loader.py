@@ -6,7 +6,7 @@ import re
 import torch
 from torch.utils.data import Dataset, DataLoader
 from sklearn.preprocessing import StandardScaler
-from tslib.utils.timefeatures import base_freq, time_features
+from tslib.utils.timefeatures import base_freq, read_dates, time_features
 from tslib.data_provider.m4 import M4Dataset, M4Meta
 from tslib.data_provider.uea import subsample, interpolate_missing, Normalizer
 from tslib.utils.lazy import lazy
@@ -48,11 +48,23 @@ class WindowDataset(Dataset):
         """Rows before a split that its first window reads. Imputation scores its whole input, so it reads none."""
         return 0 if getattr(self.args, 'task_name', None) == 'imputation' else self.seq_len
 
+    def scaled(self, table, train):
+        """The table's values, each series scaled by its first `train` rows."""
+        self.scaler.fit(table[:train].values)
+        late = table.columns[np.isnan(self.scaler.mean_)]
+        if self.history() == 0 and len(late):  # imputation takes NaN for a gap: it would skip the values that have no scale
+            raise ValueError(f'{", ".join(map(str, late))} has no value in the first {train} rows, the training part, which gives '
+                             'the scale: leave the series out, or start the table where it has values')
+        return self.scaler.transform(table.values)
+
     def set_windows(self, data, data_stamp):
         # imputation has no horizon, so its scored windows reach the end of the split; its training windows stay upstream's
         imputation = self.history() == 0
         self.horizon = 0 if imputation and self.set_type != 0 else self.pred_len
         self.start_tokens = min(self.label_len, self.seq_len) if imputation else self.label_len  # imputation reads none
+        if self.start_tokens > self.seq_len:
+            raise ValueError(f'--label_len {self.label_len} is longer than the window of --seq_len {self.seq_len}, whose last steps '
+                             f'the decoder starts from: pass a --label_len of at most {self.seq_len}')
         if len(data) < self.seq_len + self.horizon:
             raise ValueError(f'the {["train", "val", "test"][self.set_type]} split has {len(data)} rows for its windows, one needs '
                              f'{self.seq_len + self.horizon}: pass a smaller --seq_len or --pred_len, or a longer table')
@@ -151,14 +163,11 @@ class Dataset_ETT_hour(WindowDataset):
             df_data = df_raw[[self.target]]
 
         if self.scale:
-            train_data = df_data[border1s[0]:border2s[0]]
-            self.scaler.fit(train_data.values)
-            data = self.scaler.transform(df_data.values)
+            data = self.scaled(df_data, border2s[0])
         else:
             data = df_data.values
 
-        df_stamp = df_raw[['date']][border1:border2]
-        df_stamp['date'] = pd.to_datetime(df_stamp.date)
+        df_stamp = read_dates(df_raw['date'][border1:border2], self.freq).to_frame()
         if self.timeenc == 0:
             df_stamp['month'] = df_stamp.date.apply(lambda row: row.month, 1)
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
@@ -166,7 +175,7 @@ class Dataset_ETT_hour(WindowDataset):
             df_stamp['hour'] = df_stamp.date.apply(lambda row: row.hour, 1)
             data_stamp = df_stamp.drop(columns=['date']).values
         elif self.timeenc == 1:
-            data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
+            data_stamp = time_features(pd.to_datetime(df_stamp['date'].values, utc=True), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0) 
 
         self.set_windows(data[border1:border2], data_stamp)
@@ -229,14 +238,11 @@ class Dataset_ETT_minute(WindowDataset):
             df_data = df_raw[[self.target]]
 
         if self.scale:
-            train_data = df_data[border1s[0]:border2s[0]]
-            self.scaler.fit(train_data.values)
-            data = self.scaler.transform(df_data.values)
+            data = self.scaled(df_data, border2s[0])
         else:
             data = df_data.values
 
-        df_stamp = df_raw[['date']][border1:border2]
-        df_stamp['date'] = pd.to_datetime(df_stamp.date)
+        df_stamp = read_dates(df_raw['date'][border1:border2], self.freq).to_frame()
         if self.timeenc == 0:
             df_stamp['month'] = df_stamp.date.apply(lambda row: row.month, 1)
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
@@ -246,7 +252,7 @@ class Dataset_ETT_minute(WindowDataset):
             df_stamp['minute'] = df_stamp.minute.map(lambda x: x // 15)
             data_stamp = df_stamp.drop(columns=['date']).values
         elif self.timeenc == 1:
-            data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
+            data_stamp = time_features(pd.to_datetime(df_stamp['date'].values, utc=True), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0)
 
         self.set_windows(data[border1:border2], data_stamp)
@@ -317,14 +323,11 @@ class Dataset_Custom(WindowDataset):
             df_data = df_raw[[self.target]]
 
         if self.scale:
-            train_data = df_data[border1s[0]:border2s[0]]
-            self.scaler.fit(train_data.values)
-            data = self.scaler.transform(df_data.values)
+            data = self.scaled(df_data, border2s[0])
         else:
             data = df_data.values
 
-        df_stamp = df_raw[['date']][border1:border2]
-        df_stamp['date'] = pd.to_datetime(df_stamp.date)
+        df_stamp = read_dates(df_raw['date'][border1:border2], self.freq).to_frame()
         if self.timeenc == 0:
             df_stamp['month'] = df_stamp.date.apply(lambda row: row.month, 1)
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
@@ -334,7 +337,7 @@ class Dataset_Custom(WindowDataset):
                 df_stamp['minute'] = df_stamp.date.apply(lambda row: row.minute // 15, 1)
             data_stamp = df_stamp.drop(columns=['date']).values
         elif self.timeenc == 1:
-            data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
+            data_stamp = time_features(pd.to_datetime(df_stamp['date'].values, utc=True), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0)
 
         self.set_windows(data[border1:border2], data_stamp)
@@ -581,9 +584,9 @@ class SMAPSegLoader(Dataset):
 
 
 class SMDSegLoader(Dataset):
-    def __init__(self, args, root_path, win_size, step=100, flag="train"):
+    def __init__(self, args, root_path, win_size, step=None, flag="train"):
         self.flag = flag
-        self.step = step
+        self.step = step or win_size  # windows side by side: every step once, but for a rest shorter than a window
         self.win_size = win_size
         self.scaler = StandardScaler()
         

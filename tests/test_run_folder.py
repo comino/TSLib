@@ -1,7 +1,9 @@
 """What a run leaves behind belongs together: weights and config.json, results and run.json; and every experiment reads
 the weights back, whether one device or several GPUs wrote them."""
+import io
 import json
 import os
+import pickle
 import shutil
 import sys
 
@@ -20,6 +22,7 @@ from tslib.exp.exp_classification import Exp_Classification
 from tslib.exp.exp_imputation import Exp_Imputation
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
 from tslib.exp.exp_short_term_forecasting import Exp_Short_Term_Forecast
+from tslib.exp.exp_zero_shot_forecasting import Exp_Zero_Shot_Forecast
 from tslib.utils import recipe
 from tslib.utils.auxiliary import Auxiliary
 from tslib.utils.tools import EarlyStopping, dotdict, load_weights, save_config
@@ -167,6 +170,8 @@ def at_step(patch, at, act):
 
     def step(name, do, half=lambda *_: None):
         def spied(*args, **kwargs):
+            if isinstance(args[-1], io.BytesIO):  # a copy in memory is no file
+                return do(*args, **kwargs)
             steps.append(name)
             if len(steps) - 1 == at:
                 act(lambda: half(*args))
@@ -526,12 +531,12 @@ def test_every_experiment_loads_from_checkpoints_onto_its_device(work, monkeypat
     loads, load = [], torch.load
 
     def spy(path, map_location=None, **how):
-        loads.append((os.path.normpath(path), str(map_location)))
+        loads.append(('memory' if isinstance(path, io.BytesIO) else os.path.normpath(path), str(map_location)))
         return load(path, map_location=map_location, **how)
     monkeypatch.setattr(torch, 'load', spy)
     experiment(task, checkpoints='elsewhere').train('run')
     experiment(task, checkpoints='elsewhere').test('run', test=1)
-    assert loads == [(os.path.normpath('elsewhere/run/checkpoint.pth'), 'cpu')] * 2
+    assert loads == [('memory', 'cpu'), (os.path.normpath('elsewhere/run/checkpoint.pth'), 'cpu')]  # the training's best weights, the test
 
 
 # --- a training that diverges ----------------------------------------------------------------------------------------
@@ -623,3 +628,169 @@ def test_a_skipped_batch_leaves_no_loss_of_its_own_to_the_next(work, monkeypatch
     exp.train('run')
     assert grads == [[1.0, 0.0]], 'the step used the loss of the skipped batch'
     assert not exp.model.auxiliary
+
+
+# --- two runs of one name -----------------------------------------------------------------------------------------------
+
+@every_task
+def test_a_run_tests_the_weights_it_trained_while_another_of_its_name_trains(work, monkeypatch, capsys, task):
+    # The name of a run holds neither its seed nor its learning rate, so a sweep started in parallel shares one folder. Here a
+    # second run trains from start to end right after the first saved its best epoch
+    def run():
+        torch.manual_seed(1), np.random.seed(1)
+        exp = experiment(task, train_epochs=1)
+        weights = {name: value.clone() for name, value in exp.train('run').state_dict().items()}
+        capsys.readouterr()
+        exp.test('run')
+        return weights, capsys.readouterr().out, [file.read_text() for file in work.glob('m4_results/*/*.csv')]
+
+    weights, said, forecasts = run()
+    save, other = EarlyStopping.save_checkpoint, []
+
+    def overtaken(self, *given):
+        save(self, *given)
+        if not other:
+            other.append(None)
+            numpy_state = np.random.get_state()
+            with torch.random.fork_rng():
+                other[0] = experiment(task, train_epochs=1, learning_rate=0.5).train('run').state_dict()
+            np.random.set_state(numpy_state)
+    monkeypatch.setattr(EarlyStopping, 'save_checkpoint', overtaken)
+    got = run()
+    assert not same(other[0], weights), 'precondition: the second run trained other weights'
+    assert same(tslib.load_model('checkpoints/run').state_dict(), other[0]), 'precondition: the folder holds the second run'
+    assert same(got[0], weights), 'the run returns other weights than the same run alone'
+    assert got[1:] == (said, forecasts), 'the run reports other numbers than the same run alone'
+
+
+@every_task
+def test_a_run_of_no_epoch_does_not_pass_off_the_checkpoint_of_an_earlier_one_as_its_own(work, task):
+    experiment(task).train('run')
+    with pytest.raises(ValueError, match='--train_epochs.*--is_training 0'):
+        experiment(task, train_epochs=0).train('run')
+
+
+def test_the_best_weights_come_back_with_the_state_that_is_no_tensor(tmp_path):
+    # torch, Module.get_extra_state: a state dict may hold any picklable object of a module
+    class Counts(nn.Linear):
+        seen = {'epochs': [1]}
+
+        def get_extra_state(self):
+            return self.seen
+
+        def set_extra_state(self, state):
+            self.seen = state
+    model, stopping = Counts(1, 1), EarlyStopping()
+    with torch.no_grad():
+        model.weight.fill_(3)
+        stopping(0.5, model, tmp_path)
+        model.weight.fill_(4)
+        model.seen['epochs'].append(2)
+    stopping.restore(model, 'cpu')
+    assert model.weight.item() == 3 and model.seen == {'epochs': [1]}
+
+
+@pytest.fixture
+def raced(monkeypatch):
+    """Another run creates every folder right before this one does; the names of the folders."""
+    names, makedirs = [], os.makedirs
+
+    def second(path, *how, **more):
+        if os.path.dirname(os.path.normpath(path)) and not os.path.isdir(path):  # makedirs calls itself for the folder above
+            names.append(os.path.normpath(path))
+            makedirs(path)
+        return makedirs(path, *how, **more)
+    monkeypatch.setattr(os, 'makedirs', second)
+    return names
+
+
+@every_task
+def test_two_first_runs_may_create_a_folder_at_the_same_time(work, raced, task):
+    exp = experiment(task, train_epochs=1)
+    exp.train('run')
+    exp.test('run')
+    results = {'short_term_forecast': ['m4_results/DLinear'], 'anomaly_detection': []}.get(task, ['results/run'])
+    assert raced == ['checkpoints/run', 'test_results/run', *results]
+
+
+def test_two_first_zero_shot_runs_may_create_a_folder_at_the_same_time(work, raced):
+    class Last(nn.Module):
+        def forward(self, x, *_):
+            return x[:, -1:].expand(-1, 4, -1)
+    exp = bare(Exp_Zero_Shot_Forecast, Last())
+    exp.args = arguments('long_term_forecast', task_name='zero_shot_forecast')
+    exp.test('run')
+    assert raced == ['test_results/run', 'results/run']
+
+
+def test_the_best_weights_come_back_as_from_their_checkpoint(tmp_path):
+    # the file holds a computed tensor and keeps two modules on one state; what comes back from memory does so too
+    class Keeper(nn.Linear):
+        def __init__(self, state):
+            super().__init__(2, 2)
+            self.state = state
+
+        def get_extra_state(self):
+            return self.state
+
+        def set_extra_state(self, state):
+            self.state = state
+    weight = nn.Parameter(torch.tensor([3.]))
+    shared = {'square': weight ** 2, 'seen': 1}
+    model, stopping = nn.DataParallel(nn.Sequential(Keeper(shared), Keeper(shared))), EarlyStopping()
+    stopping(0.5, model, tmp_path)
+    shared.update(square=weight * 0, seen=9)
+    with torch.no_grad():
+        [value.zero_() for value in model.parameters()]
+    stopping.restore(model, 'cpu')
+    file, got = torch.load(tmp_path / 'checkpoint.pth', weights_only=True), model.state_dict()
+    assert file.keys() == got.keys() and all(torch.equal(got[name], value) for name, value in file.items() if torch.is_tensor(value))
+    one, two = model.module
+    assert one.state['square'].item() == 9 and one.state['seen'] == 1
+    assert one.state is two.state, 'a count of one module is one of the other'
+
+
+def test_the_best_weights_go_through_the_loader_of_a_model(tmp_path):
+    class Squared(nn.Linear):  # its square is in no checkpoint: its loader works it out, which a wrapper around the model does not call
+        square = None
+
+        def load_state_dict(self, *state, **how):
+            done = super().load_state_dict(*state, **how)
+            self.square = self.weight.item() ** 2
+            return done
+    model, stopping = nn.DataParallel(Squared(1, 1)), EarlyStopping()
+    with torch.no_grad():
+        model.module.weight.fill_(3)
+        stopping(0.5, model, tmp_path)
+        model.module.weight.fill_(4)
+    stopping.restore(model, 'cpu')
+    assert model.module.weight.item() == 3 and model.module.square == 9
+
+
+class Holder(nn.Module):  # nothing but a state of its own
+    def __init__(self, state):
+        super().__init__()
+        self.state = state
+
+    def get_extra_state(self):
+        return self.state
+
+    def set_extra_state(self, state):
+        self.state = state
+
+
+def test_the_best_state_comes_back_on_the_device_of_the_run(tmp_path):
+    # a module may keep a copy of its table on the CPU for the checkpoint; the meta device stands in for a GPU
+    model, stopping = Holder({'table': torch.ones(2)}), EarlyStopping()
+    stopping(0.5, model, tmp_path)
+    stopping.restore(model, torch.device('meta'))
+    assert model.state['table'].device.type == 'meta'
+
+
+def test_a_state_that_no_checkpoint_gives_back_stops_the_run(tmp_path):  # rather than leave a folder that load_model cannot read
+    model, stopping = Holder({'day': pd.Timestamp('2024-01-01').date()}), EarlyStopping()
+    stopping(0.5, model, tmp_path)
+    with pytest.raises(pickle.UnpicklingError, match='datetime.date'):
+        load_weights(model, tmp_path / 'checkpoint.pth')
+    with pytest.raises(pickle.UnpicklingError, match='datetime.date'):
+        stopping.restore(model, 'cpu')

@@ -222,7 +222,7 @@ class Model(Corrected):
         self.revin = Normalize(self.d_channel, affine=True)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
-        x_enc = self.revin(x_enc, "norm")
+        x_enc, statistics = self.revin(x_enc, "norm")
 
         # Multi-scale embedding
         x_i = x_enc.permute(0, 2, 1)
@@ -339,7 +339,7 @@ class Model(Corrected):
             dim=-1,
         ).permute(0, 2, 1)
 
-        return self.revin(final_forecast, "denorm")
+        return self.revin(final_forecast, "denorm", statistics)
 
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
         if (

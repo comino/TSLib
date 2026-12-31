@@ -12,6 +12,7 @@ from tests.test_bughunt_exp import Level, bare
 from tslib import default_args, forecast
 from tslib.data_provider.m4 import M4Meta
 from tslib.exp.exp_anomaly_detection import Exp_Anomaly_Detection
+from tslib.exp.exp_classification import Exp_Classification
 from tslib.exp.exp_imputation import Exp_Imputation
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
 from tslib.exp.exp_short_term_forecasting import Exp_Short_Term_Forecast
@@ -310,3 +311,77 @@ def test_a_model_that_returns_its_input_steps_too_runs_the_m4_experiment(pattern
     written = pd.read_csv('m4_results/' + model + f'/{pattern}_forecast.csv')
     np.testing.assert_allclose(written[[f'V{i + 1}' for i in range(horizon)]], expected, rtol=1e-4)
     assert expected.std() > 0, 'precondition: a forecast, not the zeros SCINet puts in place of its input'
+
+
+# --- options an experiment does not have ---------------------------------------------------------------------------------
+
+EXPERIMENTS = {'long_term_forecast': Exp_Long_Term_Forecast, 'short_term_forecast': Exp_Short_Term_Forecast, 'imputation': Exp_Imputation,
+               'anomaly_detection': Exp_Anomaly_Detection, 'classification': Exp_Classification, 'zero_shot_forecast': Exp_Zero_Shot_Forecast}
+M4_LOSSES = ['MSE', 'MAPE', 'MASE', 'SMAPE']
+
+
+class Accepted(Exception):
+    pass
+
+
+def start(monkeypatch, **options):
+    """Builds an experiment up to the look at its model, which comes after the look at its options and is Accepted here."""
+    def check(*_):
+        raise Accepted
+    monkeypatch.setattr('tslib.registry.check', check)
+    EXPERIMENTS[options['task_name']](default_args(**options))
+
+
+def starts(monkeypatch, **options):
+    with pytest.raises(Accepted):
+        start(monkeypatch, **options)
+
+
+@pytest.mark.parametrize('loss', ['smoothL1', 'SMAPE', 'mse'])
+@pytest.mark.parametrize('task', [task for task in EXPERIMENTS if task not in ('short_term_forecast', 'zero_shot_forecast')])
+def test_a_loss_the_task_does_not_train_with_is_refused(monkeypatch, task, loss):  # run.py --loss: "loss function"
+    with pytest.raises(ValueError, match=f'--loss {loss}.*{task}'):
+        start(monkeypatch, task_name=task, loss=loss)
+
+
+@pytest.mark.parametrize('loss', ['smoothL1', 'smape'])
+def test_short_term_forecasting_names_its_losses(monkeypatch, loss):
+    with pytest.raises(ValueError, match=f'--loss {loss}.*MSE, MAPE, MASE, SMAPE'):
+        start(monkeypatch, task_name='short_term_forecast', loss=loss)
+
+
+def test_the_losses_of_a_task_and_a_test_without_training_are_taken(monkeypatch):
+    for task in EXPERIMENTS:
+        for loss in M4_LOSSES if task == 'short_term_forecast' else ['MSE']:
+            starts(monkeypatch, task_name=task, loss=loss)
+        starts(monkeypatch, task_name=task, loss='smoothL1', is_training=0)  # nothing reads it
+
+
+@pytest.mark.parametrize('is_training', [1, 0])
+@pytest.mark.parametrize('task', ['short_term_forecast', 'imputation', 'anomaly_detection', 'classification'])
+def test_mixed_precision_is_refused_where_nothing_uses_it(monkeypatch, task, is_training):  # run.py --use_amp: "use automatic mixed precision training"
+    with pytest.raises(ValueError, match=f'--use_amp.*{task}'):
+        start(monkeypatch, task_name=task, use_amp=True, is_training=is_training)
+
+
+@pytest.mark.parametrize('task', ['long_term_forecast', 'zero_shot_forecast'])
+def test_mixed_precision_is_taken_where_the_model_runs_in_it(monkeypatch, task):
+    starts(monkeypatch, task_name=task, use_amp=True)
+
+
+@pytest.mark.parametrize('is_training', [1, 0])
+def test_wpmixer_uses_mixed_precision_of_its_own_on_m4(work, monkeypatch, is_training):
+    # The authors' wavelet layers enter autocast themselves with use_amp. Autocast is on for a GPU only: the CPU's stands in for it
+    entered = []
+
+    def autocast():
+        entered.append(torch.autocast('cpu', dtype=torch.bfloat16))
+        return entered[-1]
+    monkeypatch.setattr('torch.cuda.amp.autocast', autocast)
+    write_m4(['Yearly'], 9)
+    exp = Exp_Short_Term_Forecast(m4_args(model='WPMixer', use_amp=True, is_training=is_training, patch_len=4))
+    entered.clear()  # building it measures the layers
+    if is_training:
+        exp.train('run')
+    exp.test('run')
+    assert entered and np.isfinite(pd.read_csv('m4_results/WPMixer/Yearly_forecast.csv').iloc[:, 1:].to_numpy(float)).all()

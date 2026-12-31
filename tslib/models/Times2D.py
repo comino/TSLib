@@ -127,7 +127,7 @@ class Times2DBackbone(nn.Module):
         x = x.permute(0, 2, 1)  # [B, T, N]
         #Period_list, Period_length, weights = FFT_for_Period(x, self.top_k)
         # Forward pass through the model
-        x = self.revin_layer(x, 'norm')
+        x, statistics = self.revin_layer(x, 'norm')
         # heatmap
         heatmap     = compute_derivative_heatmaps(x).permute(0,1,2,3)                          # [B, T, N, 2]
         heatmap_features = self.conv(heatmap).permute(0,2,1,3)                      # torch.Size([B, T, N, 2])
@@ -172,7 +172,7 @@ class Times2DBackbone(nn.Module):
         #combined  = z  
         combined  = z  + Final_heatmap            # [B, N, Pred_lem]
         combined = combined.permute(0, 2, 1)                            # [B,Pred_len, N]      
-        combined = self.revin_layer(combined, 'denorm')
+        combined = self.revin_layer(combined, 'denorm', statistics)
         combined = combined.permute(0, 2, 1)
         
         return combined

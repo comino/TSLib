@@ -26,7 +26,7 @@ A [run of the command line](csv.md) writes its arguments and the scaling of its 
 import pandas as pd
 import torch
 import tslib
-from tslib.utils.timefeatures import base_freq, time_features
+from tslib.utils.timefeatures import base_freq, read_dates, time_features
 
 model = tslib.load_model("checkpoints/<run name>")           # in eval mode
 args = model.args
@@ -42,9 +42,12 @@ mean, std = model.scaling["mean"], model.scaling["std"]      # per series, as th
 window = torch.tensor(frame[series].to_numpy()[-args.seq_len:])
 x = ((window - mean) / std)[None]                            # [1, seq_len, series]
 
-dates = pd.DatetimeIndex(pd.to_datetime(frame["date"]).values)
+written = read_dates(frame["date"], args.freq)               # as the run read them
+dates = pd.to_datetime(written.values, utc=True)
 step = args.freq if base_freq(args.freq) == "b" else pd.infer_freq(dates)  # business days as the run was told, else from the whole file
 assert step and not step.lower().endswith("bh"), "irregular dates or business hours: write the future ones down yourself"
+same = [day.date() for day in written] == list(dates.date)   # a Monday 00:00+02:00 is a Sunday in UTC
+assert base_freq(step) != "b" or same, "business days that are others in UTC: write the future ones down yourself"
 ahead = pd.date_range(dates[-1], periods=args.pred_len + 1, freq=step)[1:]
 stamps = dates[-args.seq_len:].append(ahead)
 marks = torch.tensor(time_features(stamps, freq=args.freq).T, dtype=torch.float32)[None]

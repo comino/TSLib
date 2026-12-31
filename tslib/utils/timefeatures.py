@@ -12,6 +12,7 @@
 # express or implied. See the License for the specific language governing
 # permissions and limitations under the License.
 
+from numbers import Real
 from typing import List
 
 import re
@@ -150,6 +151,26 @@ def time_features_from_frequency_str(freq_str: str) -> List[TimeFeature]:
         S   - secondly
     """
     raise RuntimeError(supported_freq_msg)
+
+
+def read_dates(column, freq='h'):
+    """The dates of a table or a split. pandas takes a number for nanoseconds since 1970, so 20240101 and 2024010112 are read
+    by their digits, and a yearly table's 2024. A number that is no such date is refused, and so are two lengths of them."""
+    text = column.astype(str)
+    number = text.str.fullmatch(r'\d+') | column.notna() & column.map(lambda value: isinstance(value, Real))
+    if not number.any():
+        dates = pd.to_datetime(column)
+        if len(dates) and dates.isna().all():
+            raise ValueError('the column date holds no date: write them as %Y-%m-%d %H:%M:%S')
+        return dates
+    formats = {8: '%Y%m%d', 10: '%Y%m%d%H', 12: '%Y%m%d%H%M', 14: '%Y%m%d%H%M%S', **({4: '%Y'} if base_freq(freq) == 'a' else {})}
+    written = formats.get(len(text.iloc[0]), '')
+    dates = pd.to_datetime(text, format=written, errors='coerce')
+    wrong = dates.dt.strftime(written) != text  # pandas reads 202401011 and a second 60 too, as another time
+    if wrong.any():
+        raise ValueError(f'the column date holds numbers, and {text[wrong].iloc[0]} is no date like the 20240101 or 2024010112 of a whole '
+                         'column: write the dates as %Y-%m-%d %H:%M:%S')
+    return dates
 
 
 def time_features(dates, freq='h'):

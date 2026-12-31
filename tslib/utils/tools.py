@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import os
 import tempfile
@@ -38,7 +39,7 @@ def arguments(args):
 
 
 def load_weights(model, file, device='cpu', strict=True):
-    """Load a checkpoint into a model, either of them of one device or of several GPUs; returns (state, unmatched names)."""
+    """Load a checkpoint (a path or an open file) into a model, either of one device or several GPUs; returns (state, unmatched names)."""
     state = torch.load(file, map_location=device, weights_only=True)
     inner = model.module if isinstance(model, nn.DataParallel) else model
     names, bare = inner.state_dict().keys(), {name.removeprefix('module.') for name in state}
@@ -96,6 +97,7 @@ class EarlyStopping:
         self.early_stop = False
         self.val_loss_min = np.inf
         self.delta = delta
+        self.best = None
 
     def __call__(self, val_loss, model, path):
         score = -val_loss
@@ -116,7 +118,16 @@ class EarlyStopping:
         if self.verbose:
             print(f'Validation loss decreased ({self.val_loss_min:.6f} --> {val_loss:.6f}).  Saving model ...')
         save_run(path, model, self.args, self.data)
+        self.best = io.BytesIO()  # the same as in the file
+        torch.save(model.state_dict(), self.best)
         self.val_loss_min = val_loss
+
+    def restore(self, model, device):
+        """Give the model its best weights back. Not from the folder: a run of the same name may have written there since."""
+        if self.best is None:
+            raise ValueError('nothing was trained: pass --train_epochs of at least 1, or --is_training 0 to test a saved model')
+        self.best.seek(0)
+        load_weights(model, self.best, device)
 
 
 class dotdict(dict):

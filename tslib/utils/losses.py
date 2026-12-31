@@ -18,18 +18,15 @@ Loss functions for PyTorch.
 
 import torch as t
 import torch.nn as nn
-import numpy as np
 import pdb
 
 
 def divide_no_nan(a, b):
     """
-    a/b where the resulted NaN or Inf are replaced by 0.
+    a/b, and 0 where b is 0 or so near to it that a/b overflows. A NaN stays: a model that has diverged must not score 0.
     """
-    result = a / b
-    result[result != result] = .0
-    result[result == np.inf] = .0
-    return result
+    zero = (b == 0) | (a / b).isinf()
+    return (a / b.masked_fill(zero, 1)).masked_fill(zero, 0)
 
 
 class mape_loss(nn.Module):

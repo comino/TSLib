@@ -18,7 +18,7 @@
 | `--freq` | `h` | freq for time features encoding, options:[s:secondly, t:minutely, h:hourly, d:daily, b:business days, w:weekly, m:monthly], you can also use more detailed freq like 15min or 3h |
 | `--checkpoints` | `./checkpoints/` | location of model checkpoints |
 | `--seq_len` | `96` | input sequence length |
-| `--label_len` | `48` | start token length |
+| `--label_len` | `48` | start token length, at most --seq_len |
 | `--pred_len` | `96` | prediction sequence length |
 | `--seasonal_patterns` | `Monthly` | subset for M4 |
 | `--inverse` |  | inverse output data |
@@ -60,9 +60,9 @@
 | `--patience` | `3` | early stopping patience |
 | `--learning_rate` | `0.0001` | optimizer learning rate |
 | `--des` | `test` | exp description |
-| `--loss` | `MSE` | loss function |
+| `--loss` | `MSE` | loss function of short-term forecasting: MSE, MAPE, MASE or SMAPE; the other tasks have one each |
 | `--lradj` | `type1` | learning rate schedule. Per epoch: type1 (halves), type2, type3, cosine. Per optimizer step, long-term forecasting only: constant, warmup_cosine |
-| `--use_amp` |  | use automatic mixed precision training |
+| `--use_amp` |  | use automatic mixed precision; long-term and zero-shot forecasting, and WPMixer on M4 |
 | `--optim` | `adam` | optimizer |
 | `--weight_decay` |  | decoupled weight decay of --optim adamw (its own default: 0.01) |
 | `--no_decay_norm_bias` |  | no weight decay on parameters with one dimension: biases and normalisation weights |

@@ -8,7 +8,7 @@ from tslib.utils.tools import load_weights
 
 OFF = dict(optim='adam', weight_decay=None, no_decay_norm_bias=False, warmup_steps=0, lr_min=0.0, clip_grad=None, init=None,
            report=False)
-LATER = dict(lradj='type1', run_seed=None, deterministic=False, is_training=1)  # other fields that arguments built by hand may lack
+LATER = dict(lradj='type1', run_seed=None, deterministic=False, is_training=1, loss='MSE', use_amp=False)  # other fields that arguments built by hand may lack
 PER_EPOCH, PER_STEP = ('type1', 'type2', 'type3', 'cosine'), ('constant', 'warmup_cosine')
 
 

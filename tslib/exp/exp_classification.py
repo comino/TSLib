@@ -92,8 +92,7 @@ class Exp_Classification(Exp_Basic):
         test_data, test_loader = self._get_data(flag='TEST')
 
         path = os.path.join(self.args.checkpoints, setting)
-        if not os.path.exists(path):
-            os.makedirs(path)
+        os.makedirs(path, exist_ok=True)
 
         time_now = time.time()
 
@@ -147,9 +146,7 @@ class Exp_Classification(Exp_Basic):
                 print("Early stopping")
                 break
 
-        best_model_path = path + '/' + 'checkpoint.pth'
-        load_weights(self.model, best_model_path, self.device)
-
+        early_stopping.restore(self.model, self.device)
         return self.model
 
     def test(self, setting, test=0):
@@ -161,8 +158,7 @@ class Exp_Classification(Exp_Basic):
         preds = []
         trues = []
         folder_path = './test_results/' + setting + '/'
-        if not os.path.exists(folder_path):
-            os.makedirs(folder_path)
+        os.makedirs(folder_path, exist_ok=True)
 
         self.model.eval()
         with torch.no_grad():
@@ -187,8 +183,7 @@ class Exp_Classification(Exp_Basic):
 
         # result save
         folder_path = './results/' + setting + '/'
-        if not os.path.exists(folder_path):
-            os.makedirs(folder_path)
+        os.makedirs(folder_path, exist_ok=True)
 
         print('accuracy:{}'.format(accuracy))
         file_name='result_classification.txt'

@@ -12,10 +12,17 @@ import pkgutil
 
 class Exp_Basic(object):
     RECIPE = False  # the experiment trains with tslib.utils.recipe
+    AMP = False  # it runs the model in mixed precision
+    LOSSES = ('MSE',)  # the values of --loss; classification trains with cross-entropy and takes the default only
 
     def __init__(self, args):
         self.args = args
         recipe.check(args, self.RECIPE)
+        if args.is_training and args.loss not in self.LOSSES:
+            choice = f'take one of {", ".join(self.LOSSES)}' if len(self.LOSSES) > 1 else 'leave --loss out'
+            raise ValueError(f'--loss {args.loss}: {args.task_name} does not train with it, {choice}')
+        if args.use_amp and not self.AMP and args.model != 'WPMixer':  # whose wavelet layers read it themselves
+            raise ValueError(f'--use_amp: {args.task_name} has no mixed precision, leave it out')
         registry.check(args.model, args.task_name)  # a clear refusal before anything is built
         registry.fit_state(args)
 

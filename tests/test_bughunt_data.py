@@ -1,10 +1,13 @@
 """Bug hunt, data loading: each test states a requirement the loaders broke."""
+import sys
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from tslib.data_provider.data_factory import data_provider
-from tslib import default_args
+from tslib import cli, default_args
+from tslib.utils.timefeatures import read_dates
 
 ETT_ROWS = {'ETTh1': 20 * 30 * 24, 'ETTm1': 20 * 30 * 24 * 4, 'custom': 200}
 ETT_TRAIN = {'ETTh1': 12 * 30 * 24, 'ETTm1': 12 * 30 * 24 * 4}
@@ -173,3 +176,179 @@ def test_forecasting_augmentation_is_drawn_from_seed(tmp_path, data):
         sets.append(data_provider(forecast_args(tmp_path, data, augmentation_ratio=1, jitter=True), 'train')[0].data_x)
     assert not np.array_equal(sets[0], plain.data_x), 'nothing was augmented'
     assert np.array_equal(sets[0], sets[1])
+
+
+# --- windows shorter than the start tokens --------------------------------------------------------------------------------
+
+@pytest.mark.parametrize('task', ['long_term_forecast', 'zero_shot_forecast'])
+@pytest.mark.parametrize('flag', ['train', 'val', 'test'])
+@pytest.mark.parametrize('data', ['ETTh1', 'ETTm1', 'custom'])
+def test_more_start_tokens_than_the_window_has_steps_are_refused(tmp_path, data, flag, task):
+    # tslib.forecast refuses the same: the start tokens are the end of the window (Informer, section 3.3)
+    ett_frame(tmp_path, data)
+    args = forecast_args(tmp_path, data)
+    args.task_name, args.label_len = task, 9
+    with pytest.raises(ValueError, match='--label_len 9.*--seq_len 8'):
+        data_provider(args, flag)
+    args.label_len = 8  # the whole window is fine
+    data_set, _ = data_provider(args, flag)
+    for x, y, x_mark, y_mark in (data_set[0], data_set[len(data_set) - 1]):
+        assert np.array_equal(y[:8], x) and np.array_equal(y_mark[:8], x_mark) and len(y) == len(y_mark) == 12
+
+
+def test_run_py_names_the_way_out_when_its_default_label_len_does_not_fit(tmp_path, monkeypatch):
+    ett_frame(tmp_path, 'custom')
+    monkeypatch.chdir(tmp_path)
+    command = ('run.py --task_name long_term_forecast --is_training 1 --model_id t --model DLinear --data custom --root_path . --data_path data.csv '
+               '--seq_len 24 --pred_len 4 --enc_in 3 --dec_in 3 --c_out 3 --train_epochs 1 --no_use_gpu')
+    monkeypatch.setattr(sys, 'argv', command.split())
+    with pytest.raises(ValueError, match='--label_len 48.*--seq_len 24'):
+        cli.main()
+    monkeypatch.setattr(sys, 'argv', [*command.split(), '--label_len', '12'])
+    cli.main()
+    assert len(list(tmp_path.glob('results/*/metrics.npy'))) == 1
+
+
+# --- SMD: windows side by side --------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize('window', [100, 96, 64, 50, 200, 7])
+def test_smd_reads_every_step_once_whatever_the_window(tmp_path, window):
+    # The Anomaly Transformer scores windows that lie side by side (its loader's last branch steps by win_size) and leaves out
+    # a rest shorter than a window. The files hold their row number
+    rows = np.arange(1030.)[:, None]
+    for name in ('train', 'test', 'test_label'):
+        np.save(tmp_path / f'SMD_{name}.npy', rows)
+    args = default_args(task_name='anomaly_detection', data='SMD', root_path=str(tmp_path), seq_len=window, num_workers=0)
+    for flag, first in (('train', 0), ('val', 824), ('test', 0)):  # val: the last fifth of the training rows
+        data_set, _ = data_provider(args, flag)
+        x, labels = map(np.concatenate, zip(*[data_set[i] for i in range(len(data_set))]))
+        read = data_set.scaler.inverse_transform(x).round()
+        assert np.array_equal(read, rows[first:][:(1030 - first) // window * window])
+        assert flag != 'test' or np.array_equal(labels, read)
+
+
+# --- dates written as numbers ---------------------------------------------------------------------------------------------
+
+def stamps(root, data, dates, embed, freq):
+    pd.DataFrame({'date': dates, 'OT': np.arange(float(len(dates)))}).to_csv(root / 'data.csv', index=False)
+    return [data_provider(forecast_args(root, data, features='S', embed=embed, freq=freq), flag)[0].data_stamp for flag in ('train', 'val', 'test')]
+
+
+@pytest.mark.parametrize('embed', ['timeF', 'fixed'])
+@pytest.mark.parametrize('data, step, freq, written', [
+    ('custom', 'D', 'd', '%Y%m%d'), ('custom', 'h', 'h', '%Y%m%d%H'), ('custom', '15min', 't', '%Y%m%d%H%M'), ('custom', '3637s', 's', '%Y%m%d%H%M%S'),
+    ('ETTh1', 'h', 'h', '%Y%m%d%H'), ('ETTm1', '15min', 't', '%Y%m%d%H%M')])
+def test_dates_without_separators_are_read_as_dates(tmp_path, data, step, freq, written, embed):
+    # ISO 8601's basic format, common in exports; a CSV reader takes such a column for numbers
+    dates = pd.date_range('2023-12-30', periods=ETT_ROWS[data], freq=step)
+    expected = stamps(tmp_path, data, dates.strftime('%Y-%m-%d %H:%M:%S'), embed, freq)
+    assert len(np.unique(expected[0], axis=0)) > 20, 'precondition: the features tell the rows apart'
+    for got, features in zip(stamps(tmp_path, data, dates.strftime(written), embed, freq), expected):
+        assert np.array_equal(got, features)
+
+
+SECONDS = 1704061200  # 2023-12-31 22:20, whose digits also read as 1704-06-12 00:00
+
+
+@pytest.mark.parametrize('numbers', [
+    np.arange(200), np.arange(1901, 2101), np.arange(202401, 202601), np.arange(10000000, 10000200), np.arange(20240101, 20240301),  # counts; the last passes 31
+    SECONDS + 3600 * np.arange(200), SECONDS + 86400 * np.arange(200), (SECONDS + 3600 * np.arange(200)) * 1000,  # Unix time
+    20240101 + np.arange(200) / 2, 45292 + np.arange(200) / 24, -np.arange(200)],
+    ids=['count', 'year', 'month', '8 digits', '8 digits from a date', 'seconds', 'seconds by day', 'milliseconds', 'halves', 'spreadsheet', 'negative'])
+@pytest.mark.parametrize('data', ['custom', 'ETTh1'])
+def test_other_numbers_are_no_dates(tmp_path, data, numbers):
+    numbers = np.concatenate([numbers[:1]] * (ETT_ROWS[data] - 200) + [numbers]) if data == 'ETTh1' else numbers
+    with pytest.raises(ValueError, match='column date.*%Y-%m-%d'):
+        for flag in ('train', 'val', 'test'):
+            pd.DataFrame({'date': numbers, 'OT': np.arange(float(len(numbers)))}).to_csv(tmp_path / 'data.csv', index=False)
+            data_provider(forecast_args(tmp_path, data, features='S'), flag)
+
+
+@pytest.mark.parametrize('stored', ['int64', object, str, 'string'])  # a data set of the hub brings any of them, a long CSV integers as objects
+@pytest.mark.parametrize('step, written', [('D', '%Y%m%d'), ('h', '%Y%m%d%H'), ('min', '%Y%m%d%H%M'), ('61s', '%Y%m%d%H%M%S')])
+def test_a_date_is_read_by_its_digits_however_it_is_stored(step, written, stored):
+    dates = pd.Series(pd.date_range('2024-02-27 22:00' if step != 'D' else '2024-02-27', periods=100, freq=step))
+    assert read_dates(dates.dt.strftime(written).astype('int64').astype(stored)).tolist() == dates.tolist()
+
+
+@pytest.mark.parametrize('values', [
+    [20240101, '2024-01-02'], ['2024-01-02', 20240101], ['2024-01-02', '7'], [7, '2024-01-02'],  # a number beside other dates
+    [20240101123059, 202401011231], [202401011230, 2024010113], ['20240101', '2024010112'],  # two lengths
+    [20240101123459, 20240101123460], ['20240101123461'], [20230228, 20230229], [2024010123, 2024010124]],  # no such time or day
+    ids=str)
+@pytest.mark.parametrize('stored', [object, 'string'])
+def test_digits_that_are_no_date_are_refused_wherever_they_stand(values, stored):
+    with pytest.raises(ValueError, match='column date.*%Y-%m-%d'):
+        read_dates(pd.Series(values, dtype=object).astype(stored))
+
+
+@pytest.mark.parametrize('embed', ['timeF', 'fixed'])
+@pytest.mark.parametrize('freq', ['YS', 'YE', 'a', 'BYE-MAR'])
+def test_a_yearly_table_may_give_the_year_alone(tmp_path, freq, embed):
+    years = np.arange(1801, 2001)
+    expected = stamps(tmp_path, 'custom', [f'{year}-01-01' for year in years], embed, freq)
+    for got, features in zip(stamps(tmp_path, 'custom', years, embed, freq), expected, strict=True):
+        assert np.array_equal(got, features)
+    with pytest.raises(ValueError, match='column date'):
+        stamps(tmp_path, 'custom', np.arange(200), embed, freq)
+
+
+@pytest.mark.parametrize('data, step, freq', [('custom', 'h', 'h'), ('ETTh1', 'h', 'h'), ('ETTm1', '15min', 't')])
+def test_time_stamps_across_a_clock_change_are_read(tmp_path, data, step, freq):
+    # the features of dates with one offset are those of UTC; +01:00 and +02:00 in one column are the same instants
+    dates = pd.date_range('2024-03-30', periods=ETT_ROWS[data], freq=step, tz='Europe/Berlin')
+    expected = stamps(tmp_path, data, dates.tz_convert('UTC').tz_localize(None), 'timeF', freq)
+    for got, features in zip(stamps(tmp_path, data, dates, 'timeF', freq), expected, strict=True):
+        assert np.array_equal(got, features)
+
+
+@pytest.mark.parametrize('stored', [object, 'string'])
+def test_text_with_a_separator_is_left_to_pandas(stored):
+    assert read_dates(pd.Series(['2024.01', '2024.02', '2024.12'], dtype=stored)).tolist() == [pd.Timestamp(2024, month, 1) for month in (1, 2, 12)]
+
+
+@pytest.mark.parametrize('values', [[2024010100.5, '2024-01-02'], [-5, '2024-01-02'], [2024.01, 2024.02]], ids=str)
+def test_a_number_that_is_no_text_is_no_date(values):  # pandas would count nanoseconds from 1970
+    with pytest.raises(ValueError, match='column date.*%Y-%m-%d'):
+        read_dates(pd.Series(values, dtype=object))
+
+
+@pytest.mark.parametrize('embed', ['timeF', 'fixed'])
+@pytest.mark.parametrize('nothing', [np.nan, 'NaT'])
+def test_a_table_without_a_single_date_is_refused(tmp_path, nothing, embed):
+    with pytest.raises(ValueError, match='column date.*%Y-%m-%d'):
+        stamps(tmp_path, 'custom', [nothing] * 200, embed, 'h')
+
+
+def daily(root, data, written):  # an imputation table of a row per day, the dates from `written(dates, first row after training)`; its first test row
+    rows = ETT_ROWS[data]
+    train, test = (rows * 7 // 10, rows * 8 // 10) if data == 'custom' else (rows * 12 // 20, rows * 16 // 20)
+    dates = pd.date_range('1900-01-01 23:59:59', periods=rows, freq='D')
+    pd.DataFrame({'date': written(dates, train, test), 'OT': np.arange(float(rows))}).to_csv(root / 'data.csv', index=False)
+    args = forecast_args(root, data, features='S', embed='fixed')
+    args.task_name = 'imputation'
+    return args, dates, dict(train=0, val=train, test=test)
+
+
+@pytest.mark.parametrize('data', ['custom', 'ETTh1', 'ETTm1'])
+def test_a_table_may_go_on_in_another_iso_format_after_a_split(tmp_path, data):
+    args, dates, first = daily(tmp_path, data, lambda dates, train, _: [*dates[:train].strftime('%Y-%m-%d'), *dates[train:].strftime('%Y-%m-%dT%H:%M:%S')])
+    for flag, row in first.items():
+        day = dates[row]
+        assert data_provider(args, flag)[0].data_stamp[0, :4].tolist() == [day.month, day.day, day.weekday(), 0 if flag == 'train' else 23]
+
+
+@pytest.mark.parametrize('data', ['custom', 'ETTh1', 'ETTm1'])
+def test_a_second_61_at_the_start_of_a_split_is_not_the_next_minute(tmp_path, data):
+    def written(dates, _, test):
+        dates = dates.strftime('%Y-%m-%d %H:%M:%S').tolist()
+        dates[test] = dates[test][:-2] + '61'
+        return dates
+    args, *_ = daily(tmp_path, data, written)
+    with pytest.raises(ValueError, match='second'):
+        data_provider(args, 'test')
+
+
+def test_one_missing_date_leaves_the_others_readable():
+    dates = read_dates(pd.Series(['2024-01-01', np.nan, '2024-01-03'], dtype=object))
+    assert dates.isna().tolist() == [False, True, False] and dates[2] == pd.Timestamp(2024, 1, 3)
