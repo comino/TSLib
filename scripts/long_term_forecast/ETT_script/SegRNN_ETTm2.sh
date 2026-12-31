@@ -22,5 +22,10 @@ python -u run.py \
   --dropout 0.5 \
   --learning_rate 0.0001 \
   --des 'Exp' \
-  --itr 1
+  --itr 1 \
+  --label_len 0 \
+  --batch_size 256 \
+  --train_epochs 30 \
+  --patience 10 \
+  --lradj segrnn
 done

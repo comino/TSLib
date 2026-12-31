@@ -38,7 +38,9 @@ python -u run.py \
   --batch_size 128 \
   --down_sampling_layers $down_sampling_layers \
   --down_sampling_method avg \
-  --down_sampling_window $down_sampling_window
+  --down_sampling_window $down_sampling_window \
+  --lradj TST \
+  --pct_start 0.2
 
 
 python -u run.py \
@@ -66,7 +68,9 @@ python -u run.py \
   --batch_size 128 \
   --down_sampling_layers $down_sampling_layers \
   --down_sampling_method avg \
-  --down_sampling_window $down_sampling_window
+  --down_sampling_window $down_sampling_window \
+  --lradj TST \
+  --pct_start 0.2
 
 
 python -u run.py \
@@ -94,7 +98,9 @@ python -u run.py \
   --batch_size 128 \
   --down_sampling_layers $down_sampling_layers \
   --down_sampling_method avg \
-  --down_sampling_window $down_sampling_window
+  --down_sampling_window $down_sampling_window \
+  --lradj TST \
+  --pct_start 0.2
 
 
 python -u run.py \
@@ -122,4 +128,6 @@ python -u run.py \
   --batch_size 128 \
   --down_sampling_layers $down_sampling_layers \
   --down_sampling_method avg \
-  --down_sampling_window $down_sampling_window
+  --down_sampling_window $down_sampling_window \
+  --lradj TST \
+  --pct_start 0.2

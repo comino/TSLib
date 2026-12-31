@@ -23,8 +23,10 @@ python -u run.py \
   --patch_length 48 32 16 6 3 \
   --des 'Exp' \
   --itr 1 \
-  --train_epochs 100 \
-  --patience 10
+  --train_epochs 50 \
+  --patience 5 \
+  --batch_size 64 \
+  --lradj TST
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -47,8 +49,10 @@ python -u run.py \
   --patch_length 48 32 16 6 3 \
   --des 'Exp' \
   --itr 1 \
-  --train_epochs 100 \
-  --patience 10
+  --train_epochs 50 \
+  --patience 5 \
+  --batch_size 64 \
+  --lradj TST
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -71,8 +75,10 @@ python -u run.py \
   --patch_length 48 32 16 6 3 \
   --des 'Exp' \
   --itr 1 \
-  --train_epochs 100 \
-  --patience 10
+  --train_epochs 50 \
+  --patience 5 \
+  --batch_size 64 \
+  --lradj TST
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -95,5 +101,7 @@ python -u run.py \
   --patch_length 48 32 16 6 3 \
   --des 'Exp' \
   --itr 1 \
-  --train_epochs 100 \
-  --patience 10
+  --train_epochs 50 \
+  --patience 5 \
+  --batch_size 64 \
+  --lradj TST

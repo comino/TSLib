@@ -1,6 +1,6 @@
 # Reproduce a paper number
 
-`./scripts` holds one script per model and dataset, with the settings upstream ships. They are not always those of the paper: compare them with the paper's table before you quote a number (the TimesNet scripts for ETTh1, for example, use a smaller width). The authors' code of MultiPatchFormer fixes `--d_model 256 --d_ff 512 --n_heads 16 --e_layers 1 --dropout 0.2`; the scripts here set 8 heads or leave them at the default, set no dropout, and take two layers for three horizons of ECL.
+`./scripts` holds one script per model and dataset. Those of eight models follow [the settings of the models' authors](#scripts-with-the-authors-settings); the others have the settings upstream ships. These are not always those of the paper: compare them with the paper's table before you quote a number (the TimesNet scripts for ETTh1, for example, use a smaller width). The authors' code of MultiPatchFormer fixes `--d_model 256 --d_ff 512 --n_heads 16 --e_layers 1 --dropout 0.2`; the scripts here set 8 heads or leave them at the default, set no dropout, and take two layers for three horizons of ECL.
 
 ```bash
 bash ./scripts/long_term_forecast/ETT_script/TimesNet_ETTh1.sh   # long-term forecasting
@@ -11,6 +11,39 @@ bash ./scripts/classification/TimesNet.sh                        # classificatio
 ```
 
 Some scripts set `CUDA_VISIBLE_DEVICES`; change or remove that line for your machine.
+
+## Scripts with the authors' settings
+
+These scripts train as the scripts in the authors' own repositories do, with the defaults of the authors' command line where a script leaves something out. TSMixer's repository has a script for horizon 96 of ETTm2, Weather, ECL and Traffic only and refers to its paper for the rest: those runs have the values of the paper's table 8. Their numbers differ from upstream's.
+
+| Model | Scripts | Still with upstream's settings |
+|---|---|---|
+| WPMixer | all seven datasets | |
+| TimeMixer | all seven datasets, M4 | |
+| TSMixer | all seven datasets, window of 512, `--revin 1` | M4 |
+| MICN | all nine datasets | M4 and the other tasks |
+| Times2D | ETT, Exchange, ILI, Traffic, Weather | M4 (below); ECL, for which the authors publish no script |
+| SegRNN | all seven datasets, window of 96 | |
+| Koopa | ECL, ETTh2, Exchange, ILI, Traffic | ETTh1, ETTm1, ETTm2, for which the authors publish no script |
+| Nonstationary Transformer | ECL, ETTh2, Exchange, ILI, Traffic, Weather | ETTh1, ETTm1, ETTm2, for which the authors publish no script; M4 and imputation |
+
+Where a paper and its repository disagree, the scripts follow the repository:
+
+- **TimeMixer, SegRNN, Koopa and Nonstationary Transformer:** the papers average three or five runs, the repositories' scripts start one.
+- **TimeMixer:** the paper trains 10 epochs on ETT and 20 on Traffic, the repository up to 100 on ETTh2, ETTm1, ETTm2 and Traffic, and with 16 windows per batch instead of 128 on ETTh2 and ETTm1. The paper names Adam's default betas; the repository's one cycle moves the first one. The paper has two mixing layers for long-term forecasting, the repository three on Weather, ECL and Traffic.
+- **SegRNN:** the paper's loss is the MAE, that of the repository's scripts for a window of 96 is the MSE. The paper keeps the rate for the first three epochs; the repository trains the first epoch at a 25th of it and the next three at the full rate.
+- **WPMixer:** level, dropouts, learning rate and width for Weather at 720 differ between the two.
+- **Koopa:** the paper has three blocks everywhere, the repository one to four.
+- **Nonstationary Transformer:** the paper searches projectors of two layers with 64 to 256 units, the repository's scripts for Exchange and ILI also have 8, 16 and 32, one of them with one layer.
+- **TSMixer:** at horizon 96 the repository has other sizes than table 8: two blocks of width 64 for ETTm2 (the table: 8 and 256), width 32 for Weather (64), four blocks of 64 for ECL (6 and 32), width 64 for Traffic (256).
+- **Times2D:** the repository's traffic script forecasts 338 steps where the paper has 336; ours has 336. On M4 the repository's script trains one epoch at a rate that never moves. That is left out on purpose: ours keeps 100 epochs and `--lradj type1`.
+
+What still differs from the authors' runs:
+
+- **Incomplete batches:** the loaders of all but TSMixer's authors drop the last, incomplete batch in training and validation, some also in the test. Here every window counts, and the validation loss is the mean of the batch losses: a last batch of one window weighs as much as a full one. TSMixer's authors weigh every window equally. Another epoch can therefore be chosen as the best. This is about long-term forecasting: on M4 TimeMixer's authors keep every series too, and both validate on all of them together.
+- **Times2D on Exchange, ILI and Traffic:** the authors' loader goes through all windows once per series in one epoch (8, 7 and 862 times), here once. Their one cycle has about as many times more steps.
+- **TSMixer:** the authors train with the Adam of Keras, whose epsilon is 1e-7 and added before the bias correction; PyTorch's is 1e-8 and added after it.
+- **Random numbers:** all draw others.
 
 ## Where the numbers land
 

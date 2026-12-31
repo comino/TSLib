@@ -19,6 +19,7 @@ warnings.filterwarnings('ignore')
 
 class Exp_Long_Term_Forecast(Exp_Basic):
     RECIPE = AMP = True
+    LOSSES = ('MSE', 'smoothL1')
 
     def __init__(self, args):
         super(Exp_Long_Term_Forecast, self).__init__(args)
@@ -37,12 +38,12 @@ class Exp_Long_Term_Forecast(Exp_Basic):
     def _select_optimizer(self):
         return recipe.optimizer(self.model, self.args)
 
-    def _select_criterion(self):
-        mse = nn.MSELoss()
+    def _select_criterion(self, loss='MSE'):
+        measure = {'MSE': nn.MSELoss, 'smoothL1': nn.SmoothL1Loss}[loss]()
 
         def criterion(pred, true):
             check_width(pred.shape[-1], true.shape[-1])
-            return mse(pred, true)
+            return measure(pred, true)
         return criterion
 
     def vali(self, vali_data, vali_loader, criterion):
@@ -95,7 +96,7 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         if self.args.init:
             recipe.start(self.model, self.args.init)
         model_optim = self._select_optimizer()
-        criterion = self._select_criterion()
+        criterion, mse = self._select_criterion(self.args.loss), self._select_criterion()
         rate = recipe.schedule(self.args, self.args.train_epochs * train_steps)
 
         if self.args.use_amp:
@@ -114,7 +115,7 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                 model_optim.zero_grad()
                 if rate:
                     for group in model_optim.param_groups:
-                        group['lr'] = rate(updates)
+                        group.update(rate(updates))
                 batch_x = batch_x.float().to(self.device)
                 batch_y = batch_y.float().to(self.device)
                 batch_x_mark = batch_x_mark.float().to(self.device)
@@ -169,8 +170,8 @@ class Exp_Long_Term_Forecast(Exp_Basic):
 
             print("Epoch: {} cost time: {}".format(epoch + 1, time.time() - epoch_time))
             train_loss = np.average(train_loss)
-            vali_loss = self.vali(vali_data, vali_loader, criterion)
-            test_loss = self.vali(test_data, test_loader, criterion)
+            vali_loss = self.vali(vali_data, vali_loader, mse)
+            test_loss = self.vali(test_data, test_loader, mse)
 
             print("Epoch: {0}, Steps: {1} | Train Loss: {2:.7f} Vali Loss: {3:.7f} Test Loss: {4:.7f}".format(
                 epoch + 1, train_steps, train_loss, vali_loss, test_loss))

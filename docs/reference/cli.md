@@ -53,6 +53,8 @@
 | `--down_sampling_window` | `1` | TimeMixer: down sampling window size |
 | `--down_sampling_method` |  | TimeMixer: down sampling method, only support avg, max, conv |
 | `--seg_len` | `96` | the length of segmen-wise iteration of SegRNN |
+| `--channel_id` | `1` | SegRNN: 1: the position code also names the series, 0: only the segment |
+| `--revin` | `0` | SegRNN: 1: standardise each window, 0: subtract its last value; TSMixer: 1: reversible instance normalisation around the model, 0: none |
 | `--num_workers` |  | processes that load the data; default: none, the data is in memory (10 for M4 and for classification with augmentation, which draw their samples in them) |
 | `--itr` | `1` | experiments times |
 | `--train_epochs` | `10` | train epochs |
@@ -60,8 +62,9 @@
 | `--patience` | `3` | early stopping patience |
 | `--learning_rate` | `0.0001` | optimizer learning rate |
 | `--des` | `test` | exp description |
-| `--loss` | `MSE` | loss function of short-term forecasting: MSE, MAPE, MASE or SMAPE; the other tasks have one each |
-| `--lradj` | `type1` | learning rate schedule. Per epoch: type1 (halves), type2, type3, cosine. Per optimizer step, long-term forecasting only: constant, warmup_cosine |
+| `--loss` | `MSE` | loss function of the training. Long-term forecasting: MSE or smoothL1 (validation keeps the MSE); short-term forecasting: MSE, MAPE, MASE or SMAPE; the other tasks have one each |
+| `--lradj` | `type1` | learning rate schedule. Per epoch: type1 (halves), type2, type3, cosine. Per optimizer step, long-term forecasting only: constant, warmup_cosine, TST (one cycle, as the code of PatchTST, TimeMixer and Times2D; also on M4), segrnn and micn (those of the code of SegRNN and MICN) |
+| `--pct_start` | `0.3` | with --lradj TST: share of the steps over which the rate rises |
 | `--use_amp` |  | use automatic mixed precision; long-term and zero-shot forecasting, and WPMixer on M4 |
 | `--optim` | `adam` | optimizer |
 | `--weight_decay` |  | decoupled weight decay of --optim adamw (its own default: 0.01) |
@@ -103,7 +106,7 @@
 | `--patch_len` | `16` | patch length |
 | `--node_dim` | `10` | each node embbed to dim dimentions |
 | `--gcn_depth` | `2` |  |
-| `--gcn_dropout` | `0.3` |  |
+| `--gcn_dropout` | `0.3` | not read by any model here |
 | `--propalpha` | `0.3` |  |
 | `--conv_channel` | `32` |  |
 | `--skip_channel` | `32` |  |
@@ -123,6 +126,13 @@
 | `--tfactor` | `5` | WPMixer: expansion factor of the patch mixer |
 | `--dfactor` | `5` | WPMixer: expansion factor of the embedding mixer |
 | `--embedding_dropout` |  | WPMixer: dropout after the patch embedding (default: the value of --dropout) |
+| `--dynamic_dim` | `128` | Koopa: dimension of the Koopman embedding |
+| `--hidden_dim` | `64` | Koopa: width of the encoders and decoders |
+| `--hidden_layers` | `2` | Koopa: layers of the encoders and decoders, 2 or more |
+| `--num_blocks` | `3` | Koopa: number of blocks |
+| `--koopa_seg_len` |  | Koopa: segment length (default: the horizon, or half the window if the horizon is not shorter than it) |
+| `--multistep` |  | Koopa: one operator for the whole horizon instead of one per segment |
+| `--conv_kernel` | `[12, 16]` | MICN: kernels of the down- and upsampling convolutions, one per scale; the other kernels follow from them |
 | `--alpha` | `0.1` | KNN for Graph Construction |
 | `--top_p` | `0.5` | Dynamic Routing in MoE |
 | `--pos` | `1` | Positional Embedding. Set pos to 0 or 1 |

@@ -22,8 +22,9 @@ python -u run.py \
   --c_out 8 \
   --des 'Exp' \
   --itr 1 \
-  --p_hidden_dims 256 256 \
-  --p_hidden_layers 2
+  --p_hidden_dims 16 16 \
+  --p_hidden_layers 2 \
+  --dropout 0.05
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -45,8 +46,9 @@ python -u run.py \
   --c_out 8 \
   --des 'Exp' \
   --itr 1 \
-  --p_hidden_dims 64 64 64 64 \
-  --p_hidden_layers 4
+  --p_hidden_dims 16 16 \
+  --p_hidden_layers 2 \
+  --dropout 0.05
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -68,9 +70,9 @@ python -u run.py \
   --c_out 8 \
   --des 'Exp' \
   --itr 1 \
-  --train_epochs 1 \
-  --p_hidden_dims 256 256 \
-  --p_hidden_layers 2
+  --p_hidden_dims 64 \
+  --p_hidden_layers 1 \
+  --dropout 0.05
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -92,5 +94,6 @@ python -u run.py \
   --c_out 8 \
   --des 'Exp' \
   --itr 1 \
-  --p_hidden_dims 256 256 \
-  --p_hidden_layers 2
+  --p_hidden_dims 64 64 \
+  --p_hidden_layers 2 \
+  --dropout 0.05

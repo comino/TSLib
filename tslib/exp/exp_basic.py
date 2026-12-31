@@ -11,7 +11,7 @@ import pkgutil
 # All models will be automatically detected and can be used by specifying their names.
 
 class Exp_Basic(object):
-    RECIPE = False  # the experiment trains with tslib.utils.recipe
+    RECIPE = False  # True: the experiment trains with tslib.utils.recipe; a name: only with this schedule of it
     AMP = False  # it runs the model in mixed precision
     LOSSES = ('MSE',)  # the values of --loss; classification trains with cross-entropy and takes the default only
 

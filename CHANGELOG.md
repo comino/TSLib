@@ -73,6 +73,17 @@ Found on the way, no result changes:
 - PatchTST and PAttn pass a gradient on to their input, with mean and deviation held fixed as in the authors' code; it stopped with an error.
 - The recipe for a saved run in the documentation knows business days from the run's `--freq`, also written `1B` or `2B`, and refuses business hours; it named wrong future dates.
 
+Scripts with the settings of the models' authors:
+
+- **Changes results:** the scripts of WPMixer, TimeMixer, TSMixer, MICN, SegRNN, Times2D (all but ECL and M4), Koopa (ECL, ETTh2, Exchange, ILI, Traffic) and Nonstationary Transformer (ECL, ETTh2, Exchange, ILI, Traffic, Weather) train with the settings of the models' authors. On M4 only TimeMixer does; Times2D's Quarterly script there takes the authors' patience of 10, nothing else. The defaults of the command line are unchanged.
+- **Changes results:** new trainings of Times2D start with small random position codes (uniform, ±0.02), as in the authors' code, instead of zeros. Saved checkpoints forecast as before.
+- `--lradj TST` with `--pct_start`: PyTorch's one-cycle schedule per optimizer step, for long-term forecasting and M4. `--lradj segrnn` and `--lradj micn`: the schedules of the SegRNN and MICN repositories, for long-term forecasting.
+- `--loss smoothL1` for long-term forecasting: trains with the smooth L1 loss, validation keeps the MSE.
+- TSMixer: `--revin 1` adds the reversible instance normalisation of its paper. SegRNN: `--channel_id` and `--revin`; in imputation `--revin 1` normalises by the observed steps. MICN: `--conv_kernel`.
+- Koopa: `--dynamic_dim`, `--hidden_dim`, `--hidden_layers` (2 or more), `--num_blocks`, `--koopa_seg_len`, `--multistep`.
+- `--lradj TST` is refused in tasks that do not train with it; `--is_training 0` accepts every schedule of long-term forecasting. A `Forecaster` refuses `pct_start`, as it does the other settings of a run.
+- `docs/research/reproduce.md` lists which scripts follow the authors and what still differs from their runs: incomplete batches, Times2D's repeated windows, Keras' Adam, random numbers.
+
 Older bugs, found while the models were compared, most of them upstream's too:
 
 - **Changes results:** TimeFilter's classification cuts each series into patches of its own when `--patch_len` does not divide the length; the last patch is padded. Before, a patch could mix two series. Checkpoints trained with such lengths are refused; others load as before.
@@ -82,7 +93,7 @@ Older bugs, found while the models were compared, most of them upstream's too:
 - A run tests the weights it trained, also when another run of the same name writes to its checkpoint folder meanwhile. Their result files can still be mixed when they overlap: give each run its own `--des`. That does not help on M4, whose forecast files and printed scores go through `./m4_results/<model>/` whatever the name; start such runs in different working directories. `--train_epochs 0` is refused instead of testing an older checkpoint.
 - Two runs of one name that start at the same time no longer stop because the other one created a folder first.
 - Long-term forecasting refuses a `--label_len` longer than `--seq_len` with a clear message; it stopped while stacking the first batch.
-- `--loss` is refused where the task does not train with it; it was ignored. Short-term forecasting takes MSE, MAPE, MASE and SMAPE; the other tasks have one loss each.
+- `--loss` is refused where the task does not train with it; it was ignored. Short-term forecasting takes MSE, MAPE, MASE and SMAPE, long-term forecasting MSE and smoothL1; the other tasks have one loss each.
 - `--use_amp` is refused by the tasks that ignored it. Long-term and zero-shot forecasting support it, and so does WPMixer on M4, whose wavelet layers use it themselves.
 - SMAPE is no longer finite for a forecast that is NaN or infinite, so a diverged M4 model cannot replace a good one. Its gradient is finite where forecast and target are both 0.
 - Time stamps with a zone may cross a clock change (`+01:00` and `+02:00` in one column) with `--embed timeF`; the loader stopped.
@@ -186,7 +197,7 @@ Not taken: PPDformer ([#691](https://github.com/thuml/Time-Series-Library/pull/6
 Fixes found while taking the models in:
 
 - `scripts/short_term_forecast/TSMixer_M4.sh` asked for the model `MTSMixer`, which has no model file, in its six commands; it names `TSMixer` now. A test checks that every `run.py` command in `scripts/` runs a model on a task the registry offers.
-- Two scripts stopped in the argument parser and run now: `scripts/imputation/ETT_script/MICN_ETTh1.sh` passed `--conv_kernel 12 16` in its four commands, which `run.py` does not know (the values are MICN's fixed ones); `scripts/long_term_forecast/ILI_script/Crossformer.sh` wrote `-dropout 0.6` with one dash in three of its four commands. A test checks the flags of all 1132 `run.py` commands in `scripts/`; it does not check their values.
+- Two scripts stopped in the argument parser and run now: `scripts/imputation/ETT_script/MICN_ETTh1.sh` passed `--conv_kernel 12 16` in its four commands, which `run.py` did not know then (the values are MICN's defaults); `scripts/long_term_forecast/ILI_script/Crossformer.sh` wrote `-dropout 0.6` with one dash in three of its four commands. A test checks the flags of all 1132 `run.py` commands in `scripts/`; it does not check their values.
 - Classification: a feature that is constant in the training split no longer blows up in the test split (it was divided by machine epsilon once the test split used the training statistics).
 - `run.py` finds the models when started from another directory than the repository root.
 - `run.py` falls back to the CPU when CUDA is not there; before, it crashed unless `--no_use_gpu` was passed.

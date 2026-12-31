@@ -4,6 +4,7 @@ import json
 import re
 import warnings
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -14,6 +15,7 @@ from pandas.tseries.holiday import USFederalHolidayCalendar
 
 import tslib
 from tslib import Forecaster, build_model, default_args, forecast, list_models, registry
+from tslib.cli import build_parser
 from tslib.forecaster import FRAME_DECIDES, RUNNER, estimate, following, step_of
 from tslib.forecaster import LABELS as LABELS_AS_WRITTEN
 from tslib.utils.timefeatures import time_features
@@ -741,9 +743,18 @@ def test_arguments_the_frame_decides_or_that_belong_to_a_run_are_refused(setting
 
 def test_the_refused_arguments_are_arguments_of_run_py_and_leave_the_models_theirs():
     parser = set(vars(default_args()))
-    run = "use_gpu gpu augmentation_ratio inverse target model lradj seed data seasonal_patterns root_path use_amp num_workers itr loss"
+    run = "use_gpu gpu augmentation_ratio inverse target model lradj pct_start seed data seasonal_patterns root_path use_amp num_workers itr loss"
     assert FRAME_DECIDES | RUNNER <= parser and set(run.split() + ["is_training", "checkpoints", "des", "devices"]) <= RUNNER
     assert {"d_model", "e_layers", "label_len", "dropout", "top_k", "patch_len", "moving_avg"}.isdisjoint(FRAME_DECIDES | RUNNER)
+
+
+def test_a_forecaster_takes_no_argument_that_nothing_reads():
+    code = "".join(path.read_text() for folder in ("models", "layers") for path in (Path(tslib.__file__).parent / folder).glob("*.py"))
+    own = {"train_epochs", "batch_size", "patience", "learning_rate", "seq_len", "pred_len"}  # parameters of the class
+    unread = {action.dest for action in build_parser()._actions
+              if action.dest not in FRAME_DECIDES | RUNNER | own | {"help"} and "not read by any model" not in action.help
+              and not re.search(rf"\b(configs?|args)(\.|, '){action.dest}\b", code)}
+    assert not unread
 
 
 def test_a_model_without_forecasting_is_refused():

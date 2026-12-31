@@ -80,6 +80,10 @@ def build_parser():
                         help='TimeMixer: down sampling method, only support avg, max, conv')
     parser.add_argument('--seg_len', type=int, default=96,
                         help='the length of segmen-wise iteration of SegRNN')
+    parser.add_argument('--channel_id', type=int, default=1, help='SegRNN: 1: the position code also names the series, 0: only the segment')
+    parser.add_argument('--revin', type=int, default=0,
+                        help='SegRNN: 1: standardise each window, 0: subtract its last value; '
+                             'TSMixer: 1: reversible instance normalisation around the model, 0: none')
 
     # optimization
     parser.add_argument('--num_workers', type=int, default=None,
@@ -92,10 +96,14 @@ def build_parser():
     parser.add_argument('--learning_rate', type=float, default=0.0001, help='optimizer learning rate')
     parser.add_argument('--des', type=str, default='test', help='exp description')
     parser.add_argument('--loss', type=str, default='MSE',
-                        help='loss function of short-term forecasting: MSE, MAPE, MASE or SMAPE; the other tasks have one each')
+                        help='loss function of the training. Long-term forecasting: MSE or smoothL1 (validation keeps the MSE); '
+                             'short-term forecasting: MSE, MAPE, MASE or SMAPE; the other tasks have one each')
     parser.add_argument('--lradj', type=str, default='type1',
                         help='learning rate schedule. Per epoch: type1 (halves), type2, type3, cosine. '
-                             'Per optimizer step, long-term forecasting only: constant, warmup_cosine')
+                             'Per optimizer step, long-term forecasting only: constant, warmup_cosine, '
+                             'TST (one cycle, as the code of PatchTST, TimeMixer and Times2D; also on M4), '
+                             'segrnn and micn (those of the code of SegRNN and MICN)')
+    parser.add_argument('--pct_start', type=float, default=0.3, help='with --lradj TST: share of the steps over which the rate rises')
     parser.add_argument('--use_amp', action='store_true', default=False,
                         help='use automatic mixed precision; long-term and zero-shot forecasting, and WPMixer on M4')
 
@@ -165,7 +173,7 @@ def build_parser():
     # GCN
     parser.add_argument('--node_dim', type=int, default=10, help='each node embbed to dim dimentions')
     parser.add_argument('--gcn_depth', type=int, default=2, help='')
-    parser.add_argument('--gcn_dropout', type=float, default=0.3, help='')
+    parser.add_argument('--gcn_dropout', type=float, default=0.3, help='not read by any model here')
     parser.add_argument('--propalpha', type=float, default=0.3, help='')
     parser.add_argument('--conv_channel', type=int, default=32, help='')
     parser.add_argument('--skip_channel', type=int, default=32, help='')
@@ -194,6 +202,20 @@ def build_parser():
     parser.add_argument('--dfactor', type=int, default=5, help='WPMixer: expansion factor of the embedding mixer')
     parser.add_argument('--embedding_dropout', type=float, default=None,
                         help='WPMixer: dropout after the patch embedding (default: the value of --dropout)')
+
+    # Koopa
+    parser.add_argument('--dynamic_dim', type=int, default=128, help='Koopa: dimension of the Koopman embedding')
+    parser.add_argument('--hidden_dim', type=int, default=64, help='Koopa: width of the encoders and decoders')
+    parser.add_argument('--hidden_layers', type=int, default=2, help='Koopa: layers of the encoders and decoders, 2 or more')
+    parser.add_argument('--num_blocks', type=int, default=3, help='Koopa: number of blocks')
+    parser.add_argument('--koopa_seg_len', type=int, default=None,
+                        help='Koopa: segment length (default: the horizon, or half the window if the horizon is not shorter than it)')
+    parser.add_argument('--multistep', action='store_true', default=False,
+                        help='Koopa: one operator for the whole horizon instead of one per segment')
+
+    # MICN
+    parser.add_argument('--conv_kernel', type=int, nargs='+', default=[12, 16],
+                        help='MICN: kernels of the down- and upsampling convolutions, one per scale; the other kernels follow from them')
 
     # TimeFilter
     parser.add_argument('--alpha', type=float, default=0.1, help='KNN for Graph Construction')

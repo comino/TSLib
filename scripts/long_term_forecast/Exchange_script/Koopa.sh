@@ -21,7 +21,12 @@ python -u run.py \
   --c_out 8 \
   --des 'Exp' \
   --learning_rate 0.001 \
-  --itr 1
+  --itr 1 \
+  --koopa_seg_len 48 \
+  --dynamic_dim 128 \
+  --hidden_dim 256 \
+  --hidden_layers 3 \
+  --num_blocks 4
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -42,7 +47,12 @@ python -u run.py \
   --c_out 8 \
   --des 'Exp' \
   --learning_rate 0.001 \
-  --itr 1
+  --itr 1 \
+  --koopa_seg_len 96 \
+  --dynamic_dim 64 \
+  --hidden_dim 64 \
+  --hidden_layers 3 \
+  --num_blocks 4
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -63,7 +73,12 @@ python -u run.py \
   --c_out 8 \
   --des 'Exp' \
   --learning_rate 0.001 \
-  --itr 1
+  --itr 1 \
+  --koopa_seg_len 144 \
+  --dynamic_dim 512 \
+  --hidden_dim 64 \
+  --hidden_layers 2 \
+  --num_blocks 2
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -84,4 +99,9 @@ python -u run.py \
   --c_out 8 \
   --des 'Exp' \
   --learning_rate 0.001 \
-  --itr 1
+  --itr 1 \
+  --koopa_seg_len 192 \
+  --dynamic_dim 64 \
+  --hidden_dim 128 \
+  --hidden_layers 3 \
+  --num_blocks 2

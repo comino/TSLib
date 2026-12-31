@@ -8,7 +8,7 @@ import pytest
 import torch
 from torch import nn
 
-from tests.test_bughunt_exp import Level, bare
+from tests.test_bughunt_exp import Level, bare, csv_dir, forecast_args  # noqa: F401  (csv_dir is a fixture)
 from tslib import default_args, forecast
 from tslib.data_provider.m4 import M4Meta
 from tslib.exp.exp_anomaly_detection import Exp_Anomaly_Detection
@@ -337,11 +337,37 @@ def starts(monkeypatch, **options):
         start(monkeypatch, **options)
 
 
-@pytest.mark.parametrize('loss', ['smoothL1', 'SMAPE', 'mse'])
-@pytest.mark.parametrize('task', [task for task in EXPERIMENTS if task not in ('short_term_forecast', 'zero_shot_forecast')])
+@pytest.mark.parametrize('task, loss', [(task, loss) for task in EXPERIMENTS if task not in ('short_term_forecast', 'zero_shot_forecast')
+                                        for loss in ('smoothL1', 'SMAPE', 'mse') if (task, loss) != ('long_term_forecast', 'smoothL1')])
 def test_a_loss_the_task_does_not_train_with_is_refused(monkeypatch, task, loss):  # run.py --loss: "loss function"
     with pytest.raises(ValueError, match=f'--loss {loss}.*{task}'):
         start(monkeypatch, task_name=task, loss=loss)
+
+
+def test_long_term_forecasting_names_its_losses(monkeypatch):
+    with pytest.raises(ValueError, match='--loss mae.*MSE, smoothL1'):
+        start(monkeypatch, task_name='long_term_forecast', loss='mae')
+
+
+@pytest.mark.parametrize('loss', ['MSE', 'smoothL1'])
+def test_the_smooth_loss_trains_and_the_squared_one_chooses_the_epoch(csv_dir, monkeypatch, loss):  # noqa: F811
+    # WPMixer at 74104c9, exp/exp_main.py: criterion is torch's SmoothL1Loss() in train, vali returns the MSE. By hand, threshold 1
+    monkeypatch.chdir(csv_dir)
+    model = Level(lambda w, x: 20 * w * x[:, -2:, :])
+    exp = bare(Exp_Long_Term_Forecast, model, **{**forecast_args(csv_dir), 'batch_size': 99, 'learning_rate': 0.0, 'loss': loss})
+    exp.train('run')
+
+    def errors(flag):
+        windows = exp._get_data(flag)[0]
+        x, y = (torch.tensor(np.stack([windows[i][part] for i in range(len(windows))])) for part in (0, 1))
+        return (2 * x[:, -2:] - y[:, -2:]).abs()
+    train = errors('train')
+    wide = train > 1
+    assert wide.any() and not wide.all(), 'precondition: errors on both sides of the threshold'
+    huber = torch.where(wide, train - 0.5, train ** 2 / 2)
+    [told] = exp.history
+    assert told['train'] == pytest.approx((huber if loss == 'smoothL1' else train ** 2).mean().item(), rel=1e-5)
+    assert [told['val'], told['test']] == pytest.approx([(errors(flag) ** 2).mean().item() for flag in ('val', 'test')], rel=1e-5)
 
 
 @pytest.mark.parametrize('loss', ['smoothL1', 'smape'])
@@ -352,7 +378,7 @@ def test_short_term_forecasting_names_its_losses(monkeypatch, loss):
 
 def test_the_losses_of_a_task_and_a_test_without_training_are_taken(monkeypatch):
     for task in EXPERIMENTS:
-        for loss in M4_LOSSES if task == 'short_term_forecast' else ['MSE']:
+        for loss in dict(short_term_forecast=M4_LOSSES, long_term_forecast=['MSE', 'smoothL1']).get(task, ['MSE']):
             starts(monkeypatch, task_name=task, loss=loss)
         starts(monkeypatch, task_name=task, loss='smoothL1', is_training=0)  # nothing reads it
 

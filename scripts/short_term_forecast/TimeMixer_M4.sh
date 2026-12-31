@@ -37,7 +37,9 @@ python -u run.py \
   --down_sampling_layers $down_sampling_layers \
   --down_sampling_method avg \
   --down_sampling_window $down_sampling_window \
-  --loss 'SMAPE'
+  --loss 'SMAPE' \
+  --lradj TST \
+  --pct_start 0.2
 
 python -u run.py \
   --task_name short_term_forecast \
@@ -65,7 +67,9 @@ python -u run.py \
   --down_sampling_layers $down_sampling_layers \
   --down_sampling_method avg \
   --down_sampling_window $down_sampling_window \
-  --loss 'SMAPE'
+  --loss 'SMAPE' \
+  --lradj TST \
+  --pct_start 0.2
 
 python -u run.py \
   --task_name short_term_forecast \
@@ -93,7 +97,9 @@ python -u run.py \
   --down_sampling_layers $down_sampling_layers \
   --down_sampling_method avg \
   --down_sampling_window $down_sampling_window \
-  --loss 'SMAPE'
+  --loss 'SMAPE' \
+  --lradj TST \
+  --pct_start 0.2
 
 python -u run.py \
   --task_name short_term_forecast \
@@ -121,7 +127,9 @@ python -u run.py \
   --down_sampling_layers $down_sampling_layers \
   --down_sampling_method avg \
   --down_sampling_window $down_sampling_window \
-  --loss 'SMAPE'
+  --loss 'SMAPE' \
+  --lradj TST \
+  --pct_start 0.2
 
 python -u run.py \
   --task_name short_term_forecast \
@@ -149,7 +157,9 @@ python -u run.py \
   --down_sampling_layers $down_sampling_layers \
   --down_sampling_method avg \
   --down_sampling_window $down_sampling_window \
-  --loss 'SMAPE'
+  --loss 'SMAPE' \
+  --lradj TST \
+  --pct_start 0.2
 
 python -u run.py \
   --task_name short_term_forecast \
@@ -177,4 +187,6 @@ python -u run.py \
   --down_sampling_layers $down_sampling_layers \
   --down_sampling_method avg \
   --down_sampling_window $down_sampling_window \
-  --loss 'SMAPE'
+  --loss 'SMAPE' \
+  --lradj TST \
+  --pct_start 0.2

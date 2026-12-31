@@ -31,10 +31,11 @@ python -u run.py \
   --dropout 0.5 \
   --des 'Exp' \
   --itr 1 \
-  --train_epochs 100 \
-  --patience 10 \
+  --train_epochs 50 \
+  --patience 5 \
   --batch_size 128 \
-  --learning_rate 0.0001
+  --learning_rate 0.0001 \
+  --lradj TST
 
 
 # =======================
@@ -60,10 +61,11 @@ python -u run.py \
   --dropout 0.5 \
   --des 'Exp' \
   --itr 1 \
-  --train_epochs 100 \
-  --patience 10 \
+  --train_epochs 50 \
+  --patience 5 \
   --batch_size 128 \
-  --learning_rate 0.0001
+  --learning_rate 0.0001 \
+  --lradj TST
 
 
 # =======================
@@ -89,10 +91,11 @@ python -u run.py \
   --dropout 0.5 \
   --des 'Exp' \
   --itr 1 \
-  --train_epochs 100 \
-  --patience 10 \
+  --train_epochs 50 \
+  --patience 5 \
   --batch_size 128 \
-  --learning_rate 0.0001
+  --learning_rate 0.0001 \
+  --lradj TST
 
 
 # =======================
@@ -118,7 +121,8 @@ python -u run.py \
   --dropout 0.5 \
   --des 'Exp' \
   --itr 1 \
-  --train_epochs 100 \
-  --patience 10 \
+  --train_epochs 50 \
+  --patience 5 \
   --batch_size 128 \
-  --learning_rate 0.0001
+  --learning_rate 0.0001 \
+  --lradj TST

@@ -5,6 +5,7 @@ from tslib.utils.auxiliary import with_auxiliary
 from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, load_weights
 from tslib.utils.losses import mape_loss, mase_loss, smape_loss
 from tslib.utils.m4_summary import M4Summary
+from tslib.utils import recipe
 import torch
 import torch.nn as nn
 from torch import optim
@@ -18,6 +19,7 @@ warnings.filterwarnings('ignore')
 
 
 class Exp_Short_Term_Forecast(Exp_Basic):
+    RECIPE = 'TST'  # of the recipe only this schedule
     LOSSES = ('MSE', 'MAPE', 'MASE', 'SMAPE')
 
     def __init__(self, args):
@@ -68,6 +70,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
         model_optim = self._select_optimizer()
         criterion = self._select_criterion(self.args.loss)
         mse = nn.MSELoss()
+        rate = recipe.schedule(self.args, self.args.train_epochs * train_steps)
 
         for epoch in range(self.args.train_epochs):
             iter_count = 0
@@ -78,6 +81,9 @@ class Exp_Short_Term_Forecast(Exp_Basic):
             for i, (batch_x, batch_y, batch_x_mark, batch_y_mark) in enumerate(train_loader):
                 iter_count += 1
                 model_optim.zero_grad()
+                if rate:
+                    for group in model_optim.param_groups:
+                        group.update(rate(epoch * train_steps + i))
                 batch_x = batch_x.float().to(self.device)
 
                 batch_y = batch_y.float().to(self.device)
@@ -121,7 +127,8 @@ class Exp_Short_Term_Forecast(Exp_Basic):
                 print("Early stopping")
                 break
 
-            adjust_learning_rate(model_optim, epoch + 1, self.args)
+            if not rate:
+                adjust_learning_rate(model_optim, epoch + 1, self.args)
 
         early_stopping.restore(self.model, self.device)
         return self.model

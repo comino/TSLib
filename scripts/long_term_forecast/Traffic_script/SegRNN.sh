@@ -20,8 +20,15 @@ python -u run.py \
   --enc_in 862 \
   --d_model 512 \
   --dropout 0 \
-  --learning_rate 0.001 \
+  --learning_rate 0.003 \
   --des 'Exp' \
-  --itr 1
+  --itr 1 \
+  --label_len 0 \
+  --channel_id 0 \
+  --revin 1 \
+  --batch_size 8 \
+  --train_epochs 30 \
+  --patience 10 \
+  --lradj segrnn
 done
 

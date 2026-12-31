@@ -239,8 +239,9 @@ class Model(nn.Module):
     '''
     Paper link: https://arxiv.org/pdf/2305.18803.pdf
     '''
-    def __init__(self, configs, dynamic_dim=128, hidden_dim=64, hidden_layers=2, num_blocks=3, multistep=False):
+    def __init__(self, configs, dynamic_dim=None, hidden_dim=None, hidden_layers=None, num_blocks=None, multistep=None):
         """
+        None takes run.py's argument of that name, and its default where configs lacks it.
         mask_spectrum: list, shared frequency spectrums
         seg_len: int, segment length of time series
         dynamic_dim: int, latent dimension of koopman embedding
@@ -257,12 +258,19 @@ class Model(nn.Module):
         self.pred_len = configs.pred_len
 
         # the horizon, or half the window (the paper's choice) where the window would be a single segment
-        self.seg_len = self.pred_len if self.pred_len < self.input_len else math.ceil(self.input_len / 2)
-        self.num_blocks = num_blocks
-        self.dynamic_dim = dynamic_dim
-        self.hidden_dim = hidden_dim
-        self.hidden_layers = hidden_layers
-        self.multistep = multistep
+        self.seg_len = getattr(configs, 'koopa_seg_len', None)
+        if self.seg_len is None:
+            self.seg_len = self.pred_len if self.pred_len < self.input_len else math.ceil(self.input_len / 2)
+        if not 1 <= self.seg_len < self.input_len:
+            raise ValueError(f'--koopa_seg_len {self.seg_len}: Koopa needs two segments or more in its window of {self.input_len} steps')
+        first = lambda *values: next(value for value in values if value is not None)
+        self.num_blocks = first(num_blocks, getattr(configs, 'num_blocks', None), 3)
+        self.dynamic_dim = first(dynamic_dim, getattr(configs, 'dynamic_dim', None), 128)
+        self.hidden_dim = first(hidden_dim, getattr(configs, 'hidden_dim', None), 64)
+        self.hidden_layers = first(hidden_layers, getattr(configs, 'hidden_layers', None), 2)
+        if self.hidden_layers < 2:
+            raise ValueError(f'--hidden_layers {self.hidden_layers}: the encoders and decoders of Koopa have an input and an output layer, take 2 or more')
+        self.multistep = first(multistep, getattr(configs, 'multistep', None), False)
         self.alpha = 0.2
         self.disentanglement = FourierFilter(self._get_mask_spectrum(configs))
 
