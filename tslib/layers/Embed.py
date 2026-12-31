@@ -169,7 +169,7 @@ class DataEmbedding_wo_pos(nn.Module):
 
 
 class PatchEmbedding(nn.Module):
-    def __init__(self, d_model, patch_len, stride, padding, dropout, position_embedding=None):
+    def __init__(self, d_model, patch_len, stride, padding, dropout, position_embedding=None, bias=False):
         super(PatchEmbedding, self).__init__()
         # Patching
         self.patch_len = patch_len
@@ -177,7 +177,7 @@ class PatchEmbedding(nn.Module):
         self.padding_patch_layer = nn.ReplicationPad1d((0, padding))
 
         # Backbone, Input encoding: projection of feature vectors onto a d-dim vector space
-        self.value_embedding = nn.Linear(patch_len, d_model, bias=False)
+        self.value_embedding = nn.Linear(patch_len, d_model, bias=bias)
 
         # Positional embedding
         self.position_embedding = position_embedding or PositionalEmbedding(d_model)

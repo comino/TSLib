@@ -67,7 +67,7 @@ MODELS = {
     'MultiPatchFormer': Entry(FORECAST, note='forecasts from a window of 96 steps'),
     'Nonstationary_Transformer': Entry(ALL),
     'PAttn': Entry(FORECAST + REBUILD[1:], note=WINDOW),
-    'PatchTST': Entry(ALL),
+    'PatchTST': Entry(ALL, note='each layer adds the attention scores of the one before to its own, as in the authors\' code; the paper does not mention it'),
     'Pyraformer': Entry(ALL),
     'Reformer': Entry(ALL, 'reformer_pytorch'),
     'SCINet': Entry(FORECAST),
