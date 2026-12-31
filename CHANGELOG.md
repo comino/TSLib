@@ -43,7 +43,6 @@ Models as their authors published them. The forward pass of the library's models
 - **Informer**'s decoder reads the encoder with full attention; it was ProbSparse, which gave most steps the plain mean. Its value and time embeddings have a bias.
 - **Crossformer** fills up a window that is no multiple of 12 steps in front, with its first step, and reads a forecast from the first step of its segments; it filled up behind the newest step and returned the last steps. Only windows or horizons that are no multiple of 12 change (most M4 groups, MSL), and only their old weights are refused.
 - **TSMixer** normalises each step and channel over the batch before both MLPs of a block, as Keras does, has one layer over time instead of two, dropout after the hidden activation too, and Keras's start values. `--d_model` is the width of the feature MLP alone.
-- **TiDE** starts its dense layers from the authors' values (Glorot uniform, no bias) and normalises with their epsilon of 1e-3. Newly trained models differ; existing checkpoints load and forecast exactly as before.
 - **MICN**: the feed-forward layers have their ReLU and dropout and no extra normalisation before them, and start from the authors' values; they were one linear map. The value and time embeddings have a bias, which matters in training with dropout. Imputation reads the calendar of the window; it was dropped. Imputation, anomaly detection and classification no longer depend on `--pred_len`: with the default of 96 the global convolution shrank to one position for windows of about 96 steps, without an error, and shorter windows stopped with one. Runs with `--pred_len 0`, as in the scripts, are not affected by that.
 - **WPMixer** normalises the window and each wavelet series with a learned scale and shift per channel; the branches had no normalisation and the outer one learned nothing. Its scripts train with the authors' tuned wavelet, level, expansion factors, stride and embedding dropout, which never reached the model. New options `--wavelet`, `--level`, `--tfactor`, `--dfactor` and `--embedding_dropout` (default: the value of `--dropout`), and WPMixer reads `--stride` (one number). The other defaults are the former fixed values. For weather at horizon 720 the script follows the authors' script, which differs from the paper's table.
 - **MultiPatchFormer**: every channel attends to every channel; a channel saw only those before it. The attention over time stays causal, as the authors' is. The window is normalised with a learned scale and shift per channel, and attention weights are no longer dropped in training.
@@ -52,6 +51,10 @@ Models as their authors published them. The forward pass of the library's models
 - **ETSformer** embeds its input with a causal convolution alone; it used a circular one plus positions and time features. It no longer reads the calendar. With `--use_amp` its Fourier transforms run in full precision; CUDA refused window lengths that are no power of two.
 - **FEDformer** adds no positional encodings, and its cross-attention takes the complex tanh of its scores (Fourier and wavelet version). With `--label_len 0` the decoder's queries always include frequency 0; without it a forecast could ignore the window except for its mean. With `--label_len 0`, a checkpoint whose decoder frequencies lie beyond the horizon's spectrum, or whose decoder queries lack frequency 0, is refused. A decoder of very few steps whose drawn frequencies all lie beyond its spectrum is refused when the model is built: its forecast would not read the window. With `--use_amp` the frequency products are computed in full precision.
 - **TemporalFusionTransformer** computes what the authors' code does, but for the normalisation per window and a point forecast instead of quantiles. Corrected: the embeddings (one linear map with bias per value), the gated residual networks behind the variable selection, the dropouts on the attention heads and before the gates, the LSTMs' static start states, LayerNorm's epsilon and all start values. Static series are no longer scaled per window, which turned them into zeros.
+
+A fourteenth model changes in new training only:
+
+- **TiDE** starts its dense layers from the authors' values (Glorot uniform, no bias) and normalises with their epsilon of 1e-3. Newly trained models differ; existing checkpoints load and forecast exactly as before.
 
 Models with pretrained weights:
 
@@ -62,11 +65,13 @@ Models with pretrained weights:
 
 - `requirements.txt` pins `timesfm` 3.0.2, and the extra asks for 2 or newer: 1.3.0 lacks the TimesFM 2.5 classes the model uses. The requirements now install on Python 3.11 to 3.13.
 - TiRex forecasts with `--pred_len 1`; it crashed with an `IndexError`.
+- TimeMoE forecasts from a history of a single value; it returned NaN.
+- Zero-shot evaluation of a table works with a `--seq_len` shorter than `--label_len`, whose default is 48; it stopped while loading the first batch. The start tokens are cut to the window. The pretrained models do not read them, so no forecast changes.
 
 Found on the way, no result changes:
 
 - PatchTST and PAttn pass a gradient on to their input, with mean and deviation held fixed as in the authors' code; it stopped with an error.
-- The recipe for a saved run in the documentation knows business days from the run's `--freq` and refuses business hours; it named wrong future dates.
+- The recipe for a saved run in the documentation knows business days from the run's `--freq`, also written `1B` or `2B`, and refuses business hours; it named wrong future dates.
 
 Bugs found by a review of the whole fork, by a second AI model and with every finding checked again. Every fix of the code has a test that fails without it, and was read against the paper and the authors' code. Of 351 fingerprints (weights, forecasts and gradients of the models the tests can build, on every task), only TimeFilter's moved.
 
