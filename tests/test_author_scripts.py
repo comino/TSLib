@@ -169,7 +169,7 @@ def test_the_scripts_train_with_the_authors_settings(commands, model):  # noqa: 
     wrong = {run: {name: (getattr(args, name, "no such option"), value) for name, value in AUTHORS[model][run].items()
                    if getattr(args, name, "no such option") != value} for run, args in found.items()}
     assert not {run: differs for run, differs in wrong.items() if differs}
-    assert {args.itr for args in found.values()} == {1}
+    assert {(args.is_training, args.itr) for args in found.values()} == {(1, 1)}
 
 
 @pytest.mark.parametrize("model", AUTHORS)
@@ -240,6 +240,35 @@ def test_segrnn_reads_the_position_code_and_the_normalisation(channel_id, revin)
                     code = torch.cat([model.pos_emb[step], model.channel_emb[series]]) if channel_id else model.pos_emb[step]
                     want[window, 6 * step:6 * step + 6, series] = model.predict(model.rnn(code.reshape(1, 1, -1), state)[1]).flatten() * scale + shift
         torch.testing.assert_close(model(x, None, None, None), want, rtol=1e-4, atol=1e-4)
+
+
+def test_segrnn_normalises_a_series_with_gaps_by_its_observed_steps():
+    # the rule of tslib/layers/StandardNorm.py, masked_standardize: a missing value counts neither for the mean nor for the variance
+    settings = dict(task_name="imputation", seq_len=4, pred_len=0, seg_len=2, enc_in=1, d_model=8, revin=1)
+    model, mask = build_model("SegRNN", **settings).eval(), torch.tensor([1.0, 0.0, 1.0, 0.0]).reshape(1, 4, 1)
+    with torch.no_grad():
+        for hidden in (0.0, float("nan"), 99.0):  # what stands in the place of a missing value must not matter
+            x = torch.tensor([10.0, hidden, 14.0, hidden]).reshape(1, 4, 1)
+            before = model(x, None, None, None, mask)
+            weights = {name: weight.clone() for name, weight in model.named_parameters()}
+            for weight in model.parameters():
+                weight.zero_()
+            torch.testing.assert_close(model(x, None, None, None, mask), torch.full((1, 4, 1), 12.0))  # by hand: (10 + 14) / 2
+            for name, weight in model.named_parameters():
+                weight.copy_(weights[name])
+            torch.testing.assert_close(model(3 * x - 5, None, None, None, mask), 3 * before - 5, rtol=1e-4, atol=1e-3)
+
+
+@pytest.mark.parametrize("seq_len, tokens", [(720, [15, 12, 7, 16, 16]), (96, [15, 12, 7, 16, 16])])
+def test_times2d_starts_with_small_random_positions(seq_len, tokens):
+    # Times2D at ab819a0, layers/All_layers.py, positional_encoding: 'zeros' is torch.empty((q_len, d_model)) filled uniformly over +-0.02
+    torch.manual_seed(0)
+    model = build_model("Times2D", seq_len=seq_len, pred_len=96, enc_in=2, d_model=64, d_ff=8, n_heads=4, patch_length=[48, 32, 16, 6, 3])
+    positions = [backbone[0].W_pos for backbone in model.model.backbone]
+    assert [tuple(position.shape) for position in positions] == [(count, 64) for count in tokens]
+    for position in positions:
+        assert position.requires_grad and 0.019 < position.abs().max() <= 0.02
+        assert abs(position.mean()) < 0.002 and position.std().item() == pytest.approx(0.02 / 3 ** 0.5, rel=0.1)  # of a uniform draw
 
 
 KOOPA_DEFAULTS = dict(dynamic_dim=128, hidden_dim=64, hidden_layers=2, num_blocks=3, multistep=False)  # what the model was fixed to
@@ -331,3 +360,10 @@ def test_micns_default_kernels_are_the_ones_it_had():
 def test_micn_refuses_a_kernel_of_no_step(kernels):
     with pytest.raises(ValueError, match="conv_kernel"):
         MICN.Model(default_args(seq_len=24, pred_len=12, conv_kernel=kernels))
+
+
+@pytest.mark.parametrize("layers", [1, 0, -1])
+def test_koopa_refuses_less_than_an_input_and_an_output_layer(monkeypatch, layers):  # its encoder and decoder always have both
+    monkeypatch.setattr(Koopa.Model, "_get_mask_spectrum", lambda *_: torch.tensor([0, 1]))
+    with pytest.raises(ValueError, match="hidden_layers.*2"):
+        Koopa.Model(default_args(seq_len=24, pred_len=12, enc_in=3, hidden_layers=layers))
