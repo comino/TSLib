@@ -40,6 +40,9 @@ class MIC(nn.Module):
         # feedforward network
         self.conv1 = PointwiseConv1d(in_channels=feature_size, out_channels=feature_size * 4, kernel_size=1)
         self.conv2 = PointwiseConv1d(in_channels=feature_size * 4, out_channels=feature_size, kernel_size=1)
+        for layer in (self.conv1, self.conv2):  # the authors' start values
+            nn.init.xavier_uniform_(layer.weight)
+            nn.init.zeros_(layer.bias)
         self.norm2 = nn.LayerNorm(feature_size)
 
         self.norm = torch.nn.LayerNorm(feature_size)
@@ -109,7 +112,7 @@ class Model(Corrected):
     """
     Paper link: https://openreview.net/pdf?id=zt53IDUR1U
     """
-    corrected = 'the feed-forward layers have their ReLU and dropout, and no norm before them'
+    corrected = 'the feed-forward layers have their ReLU and dropout and no norm before them, the embedding has a bias'
 
     def __init__(self, configs, conv_kernel=[12, 16]):
         """
@@ -117,15 +120,17 @@ class Model(Corrected):
         """
         super(Model, self).__init__()
 
+        # the steps the convolutions see: only a forecast appends its horizon to the window
+        steps = configs.seq_len + (configs.pred_len if 'forecast' in configs.task_name else 0)
         decomp_kernel = []  # kernel of decomposition operation
         isometric_kernel = []  # kernel of isometric convolution
         for ii in conv_kernel:
             if ii % 2 == 0:  # the kernel of decomposition operation must be odd
                 decomp_kernel.append(ii + 1)
-                isometric_kernel.append((configs.seq_len + configs.pred_len + ii) // ii)
+                isometric_kernel.append((steps + ii) // ii)
             else:
                 decomp_kernel.append(ii)
-                isometric_kernel.append((configs.seq_len + configs.pred_len + ii - 1) // ii)
+                isometric_kernel.append((steps + ii - 1) // ii)
 
         self.task_name = configs.task_name
         self.pred_len = configs.pred_len
@@ -139,7 +144,7 @@ class Model(Corrected):
 
         # embedding
         self.dec_embedding = DataEmbedding(configs.enc_in, configs.d_model, configs.embed, configs.freq,
-                                           configs.dropout)
+                                           configs.dropout, bias=True)
 
         self.conv_trans = SeasonalPrediction(embedding_size=configs.d_model, n_heads=configs.n_heads,
                                              dropout=configs.dropout,
@@ -180,7 +185,7 @@ class Model(Corrected):
         seasonal_init_enc, trend = self.decomp_multi(x_enc)
 
         # embedding
-        dec_out = self.dec_embedding(seasonal_init_enc, x_mark_dec)
+        dec_out = self.dec_embedding(seasonal_init_enc, x_mark_enc)
         dec_out = self.conv_trans(dec_out)
         dec_out = dec_out + trend
         return dec_out

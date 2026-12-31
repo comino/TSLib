@@ -5,6 +5,7 @@ import torch.fft as fft
 from einops import rearrange, reduce, repeat
 import math, random
 from scipy.fftpack import next_fast_len
+from tslib.layers.FourierCorrelation import rfft
 
 
 class Transform:
@@ -44,8 +45,8 @@ def conv1d_fft(f, g, dim=-1):
 
     fast_len = next_fast_len(N + M - 1)
 
-    F_f = fft.rfft(f, fast_len, dim=dim)
-    F_g = fft.rfft(g, fast_len, dim=dim)
+    F_f = rfft(f, fast_len, dim=dim)
+    F_g = fft.rfft(g, fast_len, dim=dim)  # made from weights, so never of 16 bits
 
     F_fg = F_f * F_g.conj()
     out = fft.irfft(F_fg, fast_len, dim=dim)
@@ -155,7 +156,7 @@ class FourierLayer(nn.Module):
     def forward(self, x):
         """x: (b, t, d)"""
         b, t, d = x.shape
-        x_freq = fft.rfft(x, dim=1)
+        x_freq = rfft(x, dim=1)
 
         if t % 2 == 0:
             x_freq = x_freq[:, self.low_freq:-1]

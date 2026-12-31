@@ -35,7 +35,8 @@ class Model(Corrected):
 
         # the authors size the decoder's modes for half a window of start steps; a forecast without any reads the horizon alone
         decoder_len = self.seq_len // 2 + self.pred_len
-        if 'forecast' in self.task_name and self.label_len == 0:
+        self.no_start = 'forecast' in self.task_name and self.label_len == 0
+        if self.no_start:
             decoder_len = max(self.pred_len, 2)  # fewer than 2 steps have no mode
 
         # Decomp
@@ -76,7 +77,10 @@ class Model(Corrected):
                                                       seq_len_kv=self.seq_len,
                                                       modes=self.modes,
                                                       mode_select_method=self.mode_select,
-                                                      num_heads=configs.n_heads)
+                                                      num_heads=configs.n_heads,
+                                                      constant_queries=self.no_start)  # without time features
+            if self.deaf(decoder_cross_att.modes_q):
+                raise ValueError(self.deaf(decoder_cross_att.modes_q) + ': take a longer label_len, or another NumPy seed for the draw')
         # Encoder
         self.encoder = Encoder(
             [
@@ -124,6 +128,27 @@ class Model(Corrected):
             self.act = F.gelu
             self.dropout = nn.Dropout(configs.dropout)
             self.projection = nn.Linear(configs.d_model * configs.seq_len, configs.num_class)
+
+    def deaf(self, modes):
+        """Why a decoder with these query frequencies would not hear the encoder, or None."""
+        steps = self.label_len + self.pred_len
+        highest = 0 if self.no_start else steps // 2  # without start steps the queries are the same at every step
+        if 'forecast' in self.task_name and len(modes) and modes.min() > highest:
+            return (f'the forecast would not read the window: the decoder\'s queries have {steps} steps, label_len {self.label_len} of '
+                    f'them known, so frequencies up to {highest}, and the lowest one drawn is {modes.min()}')
+
+    def _load_from_state_dict(self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs):
+        # with start steps the authors' decoder skips the frequencies it lacks, in training as in the forecast
+        if self.no_start:
+            for name, modes in state_dict.items():
+                if name.startswith(prefix + 'decoder.') and name.endswith(('.modes', '.modes_q')) and (modes > self.pred_len // 2).any():
+                    # at once: an error in error_msgs is raised after the weights are copied
+                    raise RuntimeError(f'{name} holds frequencies up to {modes.max()}, but with label_len 0 the decoder has '
+                                       f'{self.pred_len} steps, so none above {self.pred_len // 2}: train the model again')
+        for name, modes in state_dict.items():
+            if name.startswith(prefix + 'decoder.') and name.endswith('.modes_q') and self.deaf(modes):
+                raise RuntimeError(f'{name}: {self.deaf(modes)}: train the model again')
+        super()._load_from_state_dict(state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         # decomp init

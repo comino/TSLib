@@ -48,7 +48,9 @@ def trained(root, monkeypatch, steps=None, **flags):  # the stub after one run, 
 
         def record(*args, **kwargs):
             norm = torch.sqrt(sum((p.grad ** 2).sum() for p in self.model.parameters())).item()
-            steps.append((type(optimizer), optimizer.param_groups[0]['lr'], norm))
+            rates = {group['lr'] for group in optimizer.param_groups}
+            assert len(rates) == 1, f'the parameter groups train at different rates: {rates}'
+            steps.append((type(optimizer), *rates, norm))
             return step(*args, **kwargs)
         optimizer.step = record
         return optimizer
@@ -63,6 +65,13 @@ def test_without_a_flag_a_run_trains_as_upstream(csv_dir, monkeypatch):
     assert [kind for kind, _, _ in steps] == [torch.optim.Adam] * 3 * BATCHES
     assert [rate for _, rate, _ in steps] == [RATE] * 2 * BATCHES + [RATE / 2] * BATCHES
     assert torch.equal(model.matrix, torch.ones(2, 2)) and torch.equal(model.vector, torch.ones(2))
+
+
+def test_cosine_falls_from_the_first_epoch_on(csv_dir, monkeypatch):
+    # TimeFilter, utils/tools.py: after epoch n of N the rate is learning_rate / 2 * (1 + cos(pi n / N))
+    _, steps = trained(csv_dir, monkeypatch, train_epochs=4, lradj='cosine')
+    by_hand = [RATE * (1 + math.cos(math.pi * n / 4)) / 2 for n in range(4)]
+    assert [rate for _, rate, _ in steps[::BATCHES]] == pytest.approx(by_hand)
 
 
 def test_adamw_shrinks_a_weight_the_loss_leaves_alone_by_rate_times_decay_per_step(csv_dir, monkeypatch):
@@ -97,8 +106,9 @@ def test_warmup_cosine_rises_linearly_then_follows_half_a_cosine_to_lr_min(csv_d
     assert all(later < earlier for earlier, later in zip(rates[warm:], rates[warm + 1:]))
 
 
-def test_constant_keeps_the_rate_after_the_warmup(csv_dir, monkeypatch):
-    _, steps = trained(csv_dir, monkeypatch, train_epochs=2, lradj='constant', warmup_steps=3)
+@pytest.mark.parametrize('groups', [{}, dict(optim='adamw', no_decay_norm_bias=True)], ids=['one group', 'two groups'])
+def test_constant_keeps_the_rate_after_the_warmup(csv_dir, monkeypatch, groups):
+    _, steps = trained(csv_dir, monkeypatch, train_epochs=2, lradj='constant', warmup_steps=3, **groups)
     rates = [rate for _, rate, _ in steps]
     assert rates[:3] == pytest.approx([RATE / 3, 2 * RATE / 3, RATE]) and rates[3:] == [RATE] * (2 * BATCHES - 3)
 

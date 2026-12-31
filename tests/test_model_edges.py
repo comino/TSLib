@@ -204,8 +204,10 @@ def test_a_classifier_follows_the_channels_of_the_data(name, channels, tmp_path)
 def test_a_micn_checkpoint_on_one_channel_keeps_its_width():
     # the one mismatch that ran: a single channel spreads over --c_out, 7 by default. A checkpoint has these widths
     model = build_model("MICN", task_name="classification", seq_len=48, pred_len=0, enc_in=1, c_out=7, d_model=16, num_class=2).eval()
+    biases = ["dec_embedding.value_embedding.tokenConv.bias", "dec_embedding.temporal_embedding.embed.bias"]
     saved = {name: 0.3 * torch.cos(0.7 * torch.arange(tensor.numel(), dtype=torch.float64) + i).reshape(tensor.shape)
-             for i, (name, tensor) in enumerate(model.named_parameters())}
+             for i, (name, tensor) in enumerate(item for item in model.named_parameters() if item[0] not in biases)}
+    saved |= {name: torch.full((16,), 0.5) for name in biases}  # the same at every step: the decomposition takes them out again
     shapes = {name: tuple(tensor.shape) for name, tensor in saved.items() if "projection" in name}
     assert shapes == {"conv_trans.projection.weight": (7, 16), "conv_trans.projection.bias": (7,),
                       "projection.weight": (2, 7 * 48), "projection.bias": (2,)}

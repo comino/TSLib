@@ -136,3 +136,20 @@ def test_lmsautotsf_low_pass_filter_damps_the_fastest_oscillation():
     low = torch.fft.ifft(Model.low_pass_filter(None, torch.fft.fft(fastest, dim=1), n, cutoff, steepness), dim=1).real
     gain = (low.norm() / fastest.norm()).item()
     assert gain == pytest.approx(1 / (1 + math.exp((0.5 - 0.2) * 10)), abs=1e-3)
+
+
+def test_lightts_samples_the_window_in_pieces_and_at_intervals():
+    # LightTS paper, equations 1 and 2: the columns are consecutive pieces of C steps, or C steps that lie T / C apart
+    model, seen = build_model("LightTS", seq_len=6, pred_len=2, enc_in=1, d_model=16).eval(), []  # C = 2
+    for layer in (model.layer_1, model.layer_2):
+        layer.register_forward_pre_hook(lambda _, inputs: seen.append(inputs[0][0].tolist()))
+    forecast(model, torch.arange(1., 7.).reshape(1, 6, 1))
+    assert seen == [[[1, 3, 5], [2, 4, 6]], [[1, 2, 3], [4, 5, 6]]]
+
+
+def test_mamba_simple_decays_the_state_and_not_the_input():
+    # state-spaces/mamba, selective_scan_ref: x = deltaA * x + deltaB_u, y = C x; an impulse of 2 and deltaA = 1/2 give 2, 1, 1/2
+    from tslib.models.MambaSimple import MambaBlock
+    impulse, ones = torch.tensor([2., 0., 0.]).reshape(1, 3, 1), torch.ones(1, 3, 1)
+    out = MambaBlock.selective_scan(None, impulse, ones, torch.tensor([[-math.log(2)]]), ones, ones, torch.zeros(1))
+    torch.testing.assert_close(out.flatten(), torch.tensor([2., 1., 0.5]))
