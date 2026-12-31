@@ -13,12 +13,11 @@ learning_rates=(0.000242438 0.000201437 0.000132929 0.000239762)
 batches=(256 256 256 256)
 epochs=(30 30 30 30)
 dropouts=(0.4 0.05 0.0 0.2)
+embedding_dropouts=(0.1 0.2 0.4 0.4)
 patch_lens=(16 16 16 16)
 lradjs=(type3 type3 type3 type3)
 d_models=(256 256 256 128)
 patiences=(12 12 12 12)
-
-# Model params below need to be set in WPMixer.py Line 15, instead of this script
 wavelets=(db2 db3 db2 db2)
 levels=(2 2 1 1)
 tfactors=(5 5 3 5)
@@ -40,10 +39,16 @@ for i in "${!pred_lens[@]}"; do
 		--label_len 0 \
 		--d_model ${d_models[$i]} \
 		--patch_len ${patch_lens[$i]} \
+		--stride ${strides[$i]} \
+		--wavelet ${wavelets[$i]} \
+		--level ${levels[$i]} \
+		--tfactor ${tfactors[$i]} \
+		--dfactor ${dfactors[$i]} \
 		--batch_size ${batches[$i]} \
 		--learning_rate ${learning_rates[$i]} \
 		--lradj ${lradjs[$i]} \
 		--dropout ${dropouts[$i]} \
+		--embedding_dropout ${embedding_dropouts[$i]} \
 		--patience ${patiences[$i]} \
 		--train_epochs ${epochs[$i]} \
 		--use_amp

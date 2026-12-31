@@ -5,6 +5,7 @@ from tslib.layers.Autoformer_EncDec import series_decomp, series_decomp_multi
 import torch.nn.functional as F
 from tslib.layers.Conv_Blocks import PointwiseConv1d
 from tslib.layers.StandardNorm import observed
+from tslib.utils.revision import Corrected
 
 
 class MIC(nn.Module):
@@ -39,7 +40,9 @@ class MIC(nn.Module):
         # feedforward network
         self.conv1 = PointwiseConv1d(in_channels=feature_size, out_channels=feature_size * 4, kernel_size=1)
         self.conv2 = PointwiseConv1d(in_channels=feature_size * 4, out_channels=feature_size, kernel_size=1)
-        self.norm1 = nn.LayerNorm(feature_size)
+        for layer in (self.conv1, self.conv2):  # the authors' start values
+            nn.init.xavier_uniform_(layer.weight)
+            nn.init.zeros_(layer.bias)
         self.norm2 = nn.LayerNorm(feature_size)
 
         self.norm = torch.nn.LayerNorm(feature_size)
@@ -81,8 +84,8 @@ class MIC(nn.Module):
             mg = torch.cat((mg, multi[i].unsqueeze(1)), dim=1)
         mg = self.merge(mg.permute(0, 3, 1, 2)).squeeze(-2).permute(0, 2, 1)
 
-        y = self.norm1(mg)
-        y = self.conv2(self.conv1(y.transpose(-1, 1))).transpose(-1, 1)
+        y = self.drop(F.relu(self.conv1(mg.transpose(-1, 1))))
+        y = self.conv2(y).transpose(-1, 1)
 
         return self.norm2(mg + y)
 
@@ -105,25 +108,29 @@ class SeasonalPrediction(nn.Module):
         return self.projection(dec)
 
 
-class Model(nn.Module):
+class Model(Corrected):
     """
     Paper link: https://openreview.net/pdf?id=zt53IDUR1U
     """
+    corrected = 'the feed-forward layers have their ReLU and dropout and no norm before them, the embedding has a bias'
+
     def __init__(self, configs, conv_kernel=[12, 16]):
         """
         conv_kernel: downsampling and upsampling convolution kernel_size
         """
         super(Model, self).__init__()
 
+        # the steps the convolutions see: only a forecast appends its horizon to the window
+        steps = configs.seq_len + (configs.pred_len if 'forecast' in configs.task_name else 0)
         decomp_kernel = []  # kernel of decomposition operation
         isometric_kernel = []  # kernel of isometric convolution
         for ii in conv_kernel:
             if ii % 2 == 0:  # the kernel of decomposition operation must be odd
                 decomp_kernel.append(ii + 1)
-                isometric_kernel.append((configs.seq_len + configs.pred_len + ii) // ii)
+                isometric_kernel.append((steps + ii) // ii)
             else:
                 decomp_kernel.append(ii)
-                isometric_kernel.append((configs.seq_len + configs.pred_len + ii - 1) // ii)
+                isometric_kernel.append((steps + ii - 1) // ii)
 
         self.task_name = configs.task_name
         self.pred_len = configs.pred_len
@@ -137,7 +144,7 @@ class Model(nn.Module):
 
         # embedding
         self.dec_embedding = DataEmbedding(configs.enc_in, configs.d_model, configs.embed, configs.freq,
-                                           configs.dropout)
+                                           configs.dropout, bias=True)
 
         self.conv_trans = SeasonalPrediction(embedding_size=configs.d_model, n_heads=configs.n_heads,
                                              dropout=configs.dropout,
@@ -178,7 +185,7 @@ class Model(nn.Module):
         seasonal_init_enc, trend = self.decomp_multi(x_enc)
 
         # embedding
-        dec_out = self.dec_embedding(seasonal_init_enc, x_mark_dec)
+        dec_out = self.dec_embedding(seasonal_init_enc, x_mark_enc)
         dec_out = self.conv_trans(dec_out)
         dec_out = dec_out + trend
         return dec_out

@@ -27,7 +27,7 @@ python -m tslib.cli --task_name long_term_forecast --is_training 1 --model_id my
 
 The command uses the first 70 % of the rows for training, the next 10 % to pick the best epoch and the last 20 % as the test. It scales every series with the mean and standard deviation of the first 70 %, and prints the test error (`mse`, `mae`) on scaled data.
 
-The 10 % have to hold one forecast: the file needs about ten times `--pred_len` rows, for this command at least 250 rows.
+The 10 % have to hold one forecast: the file needs about ten times `--pred_len` rows, for this command at least 231 rows.
 
 ## What it writes
 

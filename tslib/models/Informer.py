@@ -2,16 +2,18 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from tslib.layers.Transformer_EncDec import Decoder, DecoderLayer, Encoder, EncoderLayer, ConvLayer
-from tslib.layers.SelfAttention_Family import ProbAttention, AttentionLayer
+from tslib.layers.SelfAttention_Family import FullAttention, ProbAttention, AttentionLayer
 from tslib.layers.Embed import DataEmbedding
 from tslib.layers.StandardNorm import observed
+from tslib.utils.revision import Corrected
 
 
-class Model(nn.Module):
+class Model(Corrected):
     """
     Informer with Propspare attention in O(LlogL) complexity
     Paper link: https://ojs.aaai.org/index.php/AAAI/article/view/17325/17132
     """
+    corrected = 'the decoder reads the encoder with full attention, the embeddings have a bias'
 
     def __init__(self, configs):
         super(Model, self).__init__()
@@ -21,9 +23,9 @@ class Model(nn.Module):
 
         # Embedding
         self.enc_embedding = DataEmbedding(configs.enc_in, configs.d_model, configs.embed, configs.freq,
-                                           configs.dropout)
+                                           configs.dropout, bias=True)
         self.dec_embedding = DataEmbedding(configs.dec_in, configs.d_model, configs.embed, configs.freq,
-                                           configs.dropout)
+                                           configs.dropout, bias=True)
 
         # Encoder
         self.encoder = Encoder(
@@ -54,7 +56,7 @@ class Model(nn.Module):
                         ProbAttention(True, configs.factor, attention_dropout=configs.dropout, output_attention=False),
                         configs.d_model, configs.n_heads, mix=True),  # the authors' default (--mix)
                     AttentionLayer(
-                        ProbAttention(False, configs.factor, attention_dropout=configs.dropout, output_attention=False),
+                        FullAttention(False, configs.factor, attention_dropout=configs.dropout, output_attention=False),
                         configs.d_model, configs.n_heads),
                     configs.d_model,
                     configs.d_ff,

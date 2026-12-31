@@ -1,17 +1,54 @@
+from math import sqrt
+
 import torch
 from torch import nn
 from tslib.layers.Transformer_EncDec import Encoder, EncoderLayer
-from tslib.layers.SelfAttention_Family import FullAttention, AttentionLayer
+from tslib.layers.SelfAttention_Family import AttentionLayer
 from tslib.layers.Embed import PatchEmbedding
 from tslib.layers.StandardNorm import masked_standardize
+from tslib.utils.revision import Corrected
 
 class Transpose(nn.Module):
-    def __init__(self, *dims, contiguous=False): 
-        super().__init__()
-        self.dims, self.contiguous = dims, contiguous
     def forward(self, x):
-        if self.contiguous: return x.transpose(*self.dims).contiguous()
-        else: return x.transpose(*self.dims)
+        return x.transpose(1, 2)
+
+
+def batch_norm(d_model):  # of [bs * nvars x patch_num x d_model]
+    return nn.Sequential(Transpose(), nn.BatchNorm1d(d_model), Transpose())
+
+
+class Attention(AttentionLayer):
+    """As the authors: the mask is the scores of the layer before, added to its own, and the sum is returned for the next.
+    Dropout on the projected output, here and again before the residual, none on the weights."""
+    def __init__(self, d_model, n_heads, dropout):
+        super().__init__(None, d_model, n_heads)
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, queries, keys, values, attn_mask=None, **_):
+        queries, keys, values = (project(x).unflatten(-1, (self.n_heads, -1)) for project, x in (
+            (self.query_projection, queries), (self.key_projection, keys), (self.value_projection, values)))
+        scores = torch.einsum("blhe,bshe->bhls", queries, keys) * (1 / sqrt(queries.shape[-1]))
+        if attn_mask is not None:
+            scores = scores + attn_mask
+        out = torch.einsum("bhls,bshd->blhd", scores.softmax(-1), values)
+        return self.dropout(self.out_projection(out.flatten(2))), scores
+
+
+class ResidualEncoder(Encoder):
+    def forward(self, x):
+        scores = None
+        for layer in self.attn_layers:
+            x, scores = layer(x, attn_mask=scores)
+        return x, None
+
+
+class LearnedPositions(nn.Module):
+    def __init__(self, patch_num, d_model):
+        super().__init__()
+        self.weight = nn.Parameter(torch.empty(patch_num, d_model).uniform_(-0.02, 0.02))
+
+    def forward(self, x):
+        return self.weight[:x.shape[1]]  # a window that is too short is refused by the head
 
 
 class FlattenHead(nn.Module):
@@ -29,10 +66,13 @@ class FlattenHead(nn.Module):
         return x
 
 
-class Model(nn.Module):
+class Model(Corrected):
     """
     Paper link: https://arxiv.org/pdf/2211.14730.pdf
+    Each encoder layer adds the attention scores of the one before to its own (residual attention), as the authors'
+    supervised code does; the paper does not mention it.
     """
+    corrected = 'BatchNorm and residual attention in the encoder, learned positions and a bias in the embedding, as in the authors\' code'
 
     def __init__(self, configs, patch_len=16, stride=8):
         """
@@ -44,36 +84,35 @@ class Model(nn.Module):
         self.seq_len = configs.seq_len
         self.pred_len = configs.pred_len
         padding = stride
+        patch_num = int((configs.seq_len - patch_len) / stride + 2)
 
         # patching and embedding
         self.patch_embedding = PatchEmbedding(
-            configs.d_model, patch_len, stride, padding, configs.dropout)
+            configs.d_model, patch_len, stride, padding, configs.dropout, LearnedPositions(patch_num, configs.d_model), bias=True)
 
         # Encoder
-        self.encoder = Encoder(
+        self.encoder = ResidualEncoder(
             [
                 EncoderLayer(
-                    AttentionLayer(
-                        FullAttention(False, configs.factor, attention_dropout=configs.dropout,
-                                      output_attention=False), configs.d_model, configs.n_heads),
+                    Attention(configs.d_model, configs.n_heads, configs.dropout),
                     configs.d_model,
                     configs.d_ff,
                     dropout=configs.dropout,
-                    activation=configs.activation
+                    activation=configs.activation,
+                    norm=batch_norm
                 ) for l in range(configs.e_layers)
-            ],
-            norm_layer=nn.Sequential(Transpose(1,2), nn.BatchNorm1d(configs.d_model), Transpose(1,2))
+            ]
         )
 
         # Prediction Head
-        self.head_nf = configs.d_model * \
-                       int((configs.seq_len - patch_len) / stride + 2)
+        self.head_nf = configs.d_model * patch_num
+        head_dropout = getattr(configs, 'head_dropout', None) or 0
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':
             self.head = FlattenHead(configs.enc_in, self.head_nf, configs.pred_len,
-                                    head_dropout=configs.dropout)
+                                    head_dropout=head_dropout)
         elif self.task_name == 'imputation' or self.task_name == 'anomaly_detection':
             self.head = FlattenHead(configs.enc_in, self.head_nf, configs.seq_len,
-                                    head_dropout=configs.dropout)
+                                    head_dropout=head_dropout)
         elif self.task_name == 'classification':
             self.flatten = nn.Flatten(start_dim=-2)
             self.dropout = nn.Dropout(configs.dropout)
@@ -85,7 +124,7 @@ class Model(nn.Module):
         means = x_enc.mean(1, keepdim=True).detach()
         x_enc = x_enc - means
         stdev = torch.sqrt(
-            torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5)
+            torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5).detach()
         x_enc /= stdev
 
         # do patching and embedding
@@ -147,7 +186,7 @@ class Model(nn.Module):
         means = x_enc.mean(1, keepdim=True).detach()
         x_enc = x_enc - means
         stdev = torch.sqrt(
-            torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5)
+            torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5).detach()
         x_enc /= stdev
 
         # do patching and embedding
@@ -180,7 +219,7 @@ class Model(nn.Module):
         means = x_enc.mean(1, keepdim=True).detach()
         x_enc = x_enc - means
         stdev = torch.sqrt(
-            torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5)
+            torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5).detach()
         x_enc /= stdev
 
         # do patching and embedding

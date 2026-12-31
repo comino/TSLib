@@ -28,11 +28,11 @@ class PositionalEmbedding(nn.Module):
 
 
 class TokenEmbedding(nn.Module):
-    def __init__(self, c_in, d_model):
+    def __init__(self, c_in, d_model, bias=False):
         super(TokenEmbedding, self).__init__()
         padding = 1 if torch.__version__ >= '1.5.0' else 2
         self.tokenConv = nn.Conv1d(in_channels=c_in, out_channels=d_model,
-                                   kernel_size=3, padding=padding, padding_mode='circular', bias=False)
+                                   kernel_size=3, padding=padding, padding_mode='circular', bias=bias)
         for m in self.modules():
             if isinstance(m, nn.Conv1d):
                 nn.init.kaiming_normal_(
@@ -103,24 +103,24 @@ def time_feature_dim(freq):
 
 
 class TimeFeatureEmbedding(nn.Module):
-    def __init__(self, d_model, embed_type='timeF', freq='h'):
+    def __init__(self, d_model, embed_type='timeF', freq='h', bias=False):
         super(TimeFeatureEmbedding, self).__init__()
 
-        self.embed = nn.Linear(time_feature_dim(freq), d_model, bias=False)
+        self.embed = nn.Linear(time_feature_dim(freq), d_model, bias=bias)
 
     def forward(self, x):
         return self.embed(x)
 
 
 class DataEmbedding(nn.Module):
-    def __init__(self, c_in, d_model, embed_type='fixed', freq='h', dropout=0.1):
+    def __init__(self, c_in, d_model, embed_type='fixed', freq='h', dropout=0.1, bias=False):
         super(DataEmbedding, self).__init__()
 
-        self.value_embedding = TokenEmbedding(c_in=c_in, d_model=d_model)
+        self.value_embedding = TokenEmbedding(c_in=c_in, d_model=d_model, bias=bias)
         self.position_embedding = PositionalEmbedding(d_model=d_model)
         self.temporal_embedding = TemporalEmbedding(d_model=d_model, embed_type=embed_type,
                                                     freq=freq) if embed_type != 'timeF' else TimeFeatureEmbedding(
-            d_model=d_model, embed_type=embed_type, freq=freq)
+            d_model=d_model, embed_type=embed_type, freq=freq, bias=bias)
         self.dropout = nn.Dropout(p=dropout)
 
     def forward(self, x, x_mark):
@@ -169,7 +169,7 @@ class DataEmbedding_wo_pos(nn.Module):
 
 
 class PatchEmbedding(nn.Module):
-    def __init__(self, d_model, patch_len, stride, padding, dropout):
+    def __init__(self, d_model, patch_len, stride, padding, dropout, position_embedding=None, bias=False):
         super(PatchEmbedding, self).__init__()
         # Patching
         self.patch_len = patch_len
@@ -177,10 +177,10 @@ class PatchEmbedding(nn.Module):
         self.padding_patch_layer = nn.ReplicationPad1d((0, padding))
 
         # Backbone, Input encoding: projection of feature vectors onto a d-dim vector space
-        self.value_embedding = nn.Linear(patch_len, d_model, bias=False)
+        self.value_embedding = nn.Linear(patch_len, d_model, bias=bias)
 
         # Positional embedding
-        self.position_embedding = PositionalEmbedding(d_model)
+        self.position_embedding = position_embedding or PositionalEmbedding(d_model)
 
         # Residual dropout
         self.dropout = nn.Dropout(dropout)

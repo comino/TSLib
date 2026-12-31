@@ -181,10 +181,18 @@ def build_parser():
     parser.add_argument('--attn_dropout', type=float, default=0.05, help='attention dropout')
     parser.add_argument('--kernel_list', type=int, nargs='+', default=[3, 7, 9], help='not read by any model here')
     parser.add_argument('--period_list', type=int, nargs='+', default=[24, 12], help='not read by any model here: the periods of Times2D are fixed')
-    parser.add_argument('--stride', type=int, nargs='+', default=None, help='not read by any model here: the patches of Times2D lie side by side')
+    parser.add_argument('--stride', type=int, nargs='+', default=None, help='WPMixer: step from one patch to the next, one number (default 8). Not read by Times2D: its patches lie side by side')
     parser.add_argument('--fc_dropout', type=float, default=0.0, help='not read by any model here')
 
     
+    # WPMixer
+    parser.add_argument('--wavelet', type=str, default='db2', help='WPMixer: wavelet of the decomposition, a discrete one of PyWavelets')
+    parser.add_argument('--level', type=int, default=1, help='WPMixer: number of decomposition levels; 0: no decomposition')
+    parser.add_argument('--tfactor', type=int, default=5, help='WPMixer: expansion factor of the patch mixer')
+    parser.add_argument('--dfactor', type=int, default=5, help='WPMixer: expansion factor of the embedding mixer')
+    parser.add_argument('--embedding_dropout', type=float, default=None,
+                        help='WPMixer: dropout after the patch embedding (default: the value of --dropout)')
+
     # TimeFilter
     parser.add_argument('--alpha', type=float, default=0.1, help='KNN for Graph Construction')
     parser.add_argument('--top_p', type=float, default=0.5, help='Dynamic Routing in MoE')

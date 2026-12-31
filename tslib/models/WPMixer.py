@@ -10,6 +10,8 @@ https://github.com/Secure-and-Intelligent-Systems-Lab/WPMixer
 import torch.nn as nn
 import torch
 from tslib.layers.DWT_Decomposition import Decomposition
+from tslib.layers.StandardNorm import Normalize
+from tslib.utils.revision import Corrected
 
 
 class TokenMixer(nn.Module):
@@ -115,6 +117,9 @@ class ResolutionBranch(nn.Module):
         self.patch_len = patch_len
         self.patch_stride = patch_stride
         self.patch_num = int((self.input_seq - self.patch_len) / self.patch_stride + 2)
+        if self.patch_num < 1:
+            raise ValueError(f'--patch_len {self.patch_len} is longer than a wavelet series of {self.input_seq} values and its '
+                             f'padding of --stride {self.patch_stride}: take a shorter patch, a lower --level or a longer --seq_len')
 
         self.patch_norm = nn.BatchNorm2d(self.channel)
         self.patch_embedding_layer = nn.Linear(self.patch_len, self.d_model)  # shared among all channels
@@ -138,6 +143,7 @@ class ResolutionBranch(nn.Module):
         self.dropoutLayer = nn.Dropout(self.embedding_dropout)
         self.head = nn.Sequential(nn.Flatten(start_dim=-2, end_dim=-1),
                                   nn.Linear(self.patch_num * self.d_model, self.pred_seq))
+        self.revin = Normalize(self.channel, affine=True)
 
     def forward(self, x):
         '''
@@ -150,6 +156,7 @@ class ResolutionBranch(nn.Module):
         out : predicted coefficient series: [Batch, channel, length_of_pred_coeff_series]
         '''
 
+        x = self.revin(x.transpose(1, 2), 'norm').transpose(1, 2)
         x_patch = self.do_patching(x)
         x_patch = self.patch_norm(x_patch)
         x_emb = self.dropoutLayer(self.patch_embedding_layer(x_patch))
@@ -160,7 +167,7 @@ class ResolutionBranch(nn.Module):
         out = self.norm(out)
 
         out = self.head(out)
-        return out
+        return self.revin(out.transpose(1, 2), 'denorm').transpose(1, 2)
 
     def do_patching(self, x):
         x_end = x[:, :, -1:]
@@ -234,6 +241,7 @@ class WPMixerCore(nn.Module):
                                                                 patch_len=self.patch_len,
                                                                 patch_stride=self.patch_stride) for i in
                                                range(len(self.input_w_dim))])
+        self.revin = Normalize(self.channel, affine=True)
 
     def forward(self, xL):
         '''
@@ -245,7 +253,7 @@ class WPMixerCore(nn.Module):
         -------
         xT : Prediction time series: [Batch, prediction_length, output_channel]
         '''
-        x = xL.transpose(1, 2)  # [batch, channel, look_back_length]
+        x = self.revin(xL, 'norm').transpose(1, 2)  # [batch, channel, look_back_length]
 
         # xA: approximation coefficient series,
         # xD: detail coefficient series
@@ -262,14 +270,35 @@ class WPMixerCore(nn.Module):
 
         y = self.Decomposition_model.inv_transform(yA, yD)
         y = y.transpose(1, 2)
-        xT = y[:, -self.pred_length:, :]  # decomposition output is always even, but pred length can be odd
+        y = y[:, -self.pred_length:, :]  # decomposition output is always even, but pred length can be odd
+        xT = self.revin(y, 'denorm')
 
         return xT
 
 
-class Model(nn.Module):
-    def __init__(self, args, tfactor=5, dfactor=5, wavelet='db2', level=1, stride=8, no_decomposition=False):
+class Model(Corrected):
+    corrected = 'the window and each wavelet series are normalised with a learned scale and shift'
+
+    def __init__(self, args, tfactor=None, dfactor=None, wavelet=None, level=None, stride=None, no_decomposition=False,
+                 embedding_dropout=None):
+        """
+        None takes run.py's argument of that name, and its default where args lacks it.
+        """
         super(Model, self).__init__()
+        first = lambda *values: next(value for value in values if value is not None)
+        tfactor = first(tfactor, getattr(args, 'tfactor', None), 5)
+        dfactor = first(dfactor, getattr(args, 'dfactor', None), 5)
+        wavelet = first(wavelet, getattr(args, 'wavelet', None), 'db2')
+        level = first(level, getattr(args, 'level', None), 1)
+        stride = first(stride, getattr(args, 'stride', None), 8)
+        embedding_dropout = first(embedding_dropout, getattr(args, 'embedding_dropout', None), args.dropout)
+        if isinstance(stride, (list, tuple)):  # run.py's --stride takes several
+            if len(stride) != 1:
+                raise ValueError(f'WPMixer takes one --stride, not {stride}')
+            stride = stride[0]
+        for name, value, least in (('level', level, 0), ('tfactor', tfactor, 1), ('dfactor', dfactor, 1), ('stride', stride, 1)):
+            if value < least:
+                raise ValueError(f'--{name} of WPMixer is {least} or more, not {value}')
         self.args = args
         self.task_name = args.task_name
         self.wpmixerCore = WPMixerCore(input_length=self.args.seq_len,
@@ -280,7 +309,7 @@ class Model(nn.Module):
                                        channel=self.args.enc_in,
                                        d_model=self.args.d_model,
                                        dropout=self.args.dropout,
-                                       embedding_dropout=self.args.dropout,
+                                       embedding_dropout=embedding_dropout,
                                        tfactor=tfactor,
                                        dfactor=dfactor,
                                        patch_len=self.args.patch_len,
@@ -289,19 +318,8 @@ class Model(nn.Module):
                                        use_amp=self.args.use_amp)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, batch_y_mark):
-        # Normalization
-        means = x_enc.mean(1, keepdim=True).detach()
-        x_enc = x_enc - means
-        stdev = torch.sqrt(torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5)
-        x_enc /= stdev
-
         pred = self.wpmixerCore(x_enc)
-        pred = pred[:, :, -self.args.c_out:]
-
-        # De-Normalization
-        dec_out = pred * (stdev[:, 0, -self.args.c_out:].unsqueeze(1).repeat(1, self.args.pred_len, 1))
-        dec_out = dec_out + (means[:, 0, -self.args.c_out:].unsqueeze(1).repeat(1, self.args.pred_len, 1))
-        return dec_out
+        return pred[:, :, -self.args.c_out:]
 
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':

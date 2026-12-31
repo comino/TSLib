@@ -126,3 +126,56 @@ def test_tft_reads_the_minute_for_freq_15min():
     with torch.no_grad():
         first, second = (forecast(model, x, m[:, :96], m[:, 48:]) for m in (marks, later))
     assert not torch.equal(first, second), "00:00 and 00:45 give the same forecast"
+
+
+@pytest.mark.parametrize("name, more", [("SegRNN", dict(seg_len=12)), ("Autoformer", {})])  # two segments of horizon; lags per window
+def test_a_forecast_does_not_depend_on_the_other_windows_of_its_batch(name, more):
+    model = build(name, **more)
+    x, x_mark, y_mark = windows(model, batch=3)
+    with torch.no_grad():
+        together = forecast(model, x, x_mark, y_mark)
+        alone = torch.cat([forecast(model, *(part[i:i + 1] for part in (x, x_mark, y_mark))) for i in range(3)])
+    torch.testing.assert_close(together, alone, atol=1e-4, rtol=0)
+
+
+def test_timexer_forecasts_the_target_on_its_own_level_and_scale():
+    # TimeXer normalises every series by its window and, with features MS, gives the forecast the target's (the last one's) back
+    model = build("TimeXer", features="MS")
+    x, x_mark, y_mark = windows(model)
+    scale, level = torch.tensor([2., 3., 4.]), torch.tensor([0., 10., 20.])
+    with torch.no_grad():
+        moved, still = (forecast(model, series, x_mark, y_mark) for series in (scale * x + level, x))
+    torch.testing.assert_close(moved, 4 * still + 20, atol=1e-2, rtol=0)
+
+
+def test_tide_adds_a_linear_map_of_the_window():
+    # TiDE paper: a global residual connection adds a linear map of the look-back window to the forecast
+    model = build("TiDE", seq_len=4, label_len=0, pred_len=2, enc_in=1, c_out=1)
+    with torch.no_grad():
+        for weights in model.parameters():
+            weights.zero_()
+        model.residual_proj.weight[0, 0] = model.residual_proj.weight[1, -1] = 1  # the first and the last step
+        torch.testing.assert_close(forecast(model, torch.tensor([[[1.], [3.], [5.], [7.]]])), torch.tensor([[[1.], [7.]]]))
+
+
+@pytest.mark.parametrize("name", ["Transformer", "Nonstationary_Transformer"])
+def test_a_decoder_step_does_not_read_the_steps_after_it(name):
+    # Transformer paper: the decoder's self-attention is masked "to prevent positions from attending to subsequent positions"
+    decoder = build(name).decoder
+    steps, encoded = torch.randn(1, 6, 32), torch.randn(1, 6, 32)
+    changed = torch.cat([steps[:, :-1], torch.randn(1, 1, 32)], dim=1)
+    with torch.no_grad():
+        difference = (decoder(changed, encoded) - decoder(steps, encoded)).abs().amax((0, 2))
+    assert difference[:-1].max() < 1e-6 < difference[-1]
+
+
+def test_scinet_block_updates_its_halves_as_the_authors_do():
+    # SCINet, models/SCINet.py: d = odd * exp(phi(even)), c = even * exp(psi(odd)); even <- c + U(d), odd <- d - P(c)
+    from tslib.models.SCINet import SCIBlock
+    torch.manual_seed(0)
+    block, x = SCIBlock(3).eval(), torch.randn(2, 12, 3)
+    with torch.no_grad():
+        even, odd = x[:, ::2].transpose(1, 2), x[:, 1::2].transpose(1, 2)
+        d, c = odd * block.modules_odd(even).exp(), even * block.modules_even(odd).exp()
+        expected = (c + block.interactor_even(d)).transpose(1, 2), (d - block.interactor_odd(c)).transpose(1, 2)
+        torch.testing.assert_close(block(x), expected)

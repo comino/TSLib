@@ -24,8 +24,8 @@ plot = ["matplotlib"]
 datasets = ["sktime", "huggingface_hub", "datasets"]
 chronos = ["chronos-forecasting"]
 tirex = ["tirex-ts"]
-timesfm = ["timesfm"]
-transformers = ["transformers"]
+timesfm = ["timesfm>=2"]
+transformers = ["transformers>=4.40,<5"]
 
 [project.urls]
 Repository = "https://github.com/comino/TSLib"

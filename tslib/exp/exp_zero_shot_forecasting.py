@@ -1,10 +1,12 @@
 from tslib.data_provider.data_factory import data_provider
+from tslib.data_provider.m4 import M4Meta
 from tslib.exp.exp_basic import Exp_Basic
 from tslib.utils.tools import EarlyStopping, adjust_learning_rate, visual, in_units, check_width
 from tslib.utils.metrics import metric
 import torch
 import torch.nn as nn
 from torch import optim
+from torch.utils.data import DataLoader
 import os
 import time
 import warnings
@@ -20,6 +22,10 @@ class Exp_Zero_Shot_Forecast(Exp_Basic):
         super(Exp_Zero_Shot_Forecast, self).__init__(args)
 
     def _build_model(self):
+        if self.args.data == 'm4':  # M4 fixes the horizon, as in the short-term experiment
+            self.args.pred_len = self.args.label_len = M4Meta.horizons_map[self.args.seasonal_patterns]
+        else:  # the start tokens are the end of the window; pretrained models read none
+            self.args.label_len = min(self.args.label_len, self.args.seq_len)
         model = self.model_dict[self.args.model](self.args).float()
 
         if self.args.use_multi_gpu and self.args.use_gpu:
@@ -28,7 +34,21 @@ class Exp_Zero_Shot_Forecast(Exp_Basic):
 
     def _get_data(self, flag):
         data_set, data_loader = data_provider(self.args, flag)
+        if self.args.data == 'm4':  # its loader cuts windows inside the held-out steps and fills them up with zeros
+            history, steps = data_provider(self.args, 'train')[0].timeseries, self.args.pred_len
+            broken = [str(name) for name, held_out in zip(data_set.ids, data_set.timeseries) if len(held_out) != steps]
+            if broken:
+                raise ValueError(f'M4 holds out {steps} steps, but test.npz has fewer or more of {len(broken)} series: {", ".join(broken[:5])}')
+            data_loader = DataLoader([self._m4_window(*series) for series in zip(history, data_set.timeseries)])
         return data_set, data_loader
+
+    def _m4_window(self, history, held_out):
+        """The end of a series, as long as it is up to seq_len, and the steps held out after it."""
+        x = history[-self.args.seq_len:, None]
+        known = np.concatenate([history[-self.args.label_len:], held_out])
+        y, y_mark = np.zeros((2, self.args.label_len + self.args.pred_len, 1))
+        y[-len(known):, 0], y_mark[-len(known):] = known, 1  # a short history leaves the first start tokens empty
+        return x, y, np.ones_like(x), y_mark
 
     def _select_optimizer(self):
         model_optim = optim.Adam(self.model.parameters(), lr=self.args.learning_rate)

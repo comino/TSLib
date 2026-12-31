@@ -1,14 +1,16 @@
 import torch
 import torch.nn as nn
-from tslib.layers.Transformer_EncDec import Encoder, EncoderLayer
 from tslib.layers.SelfAttention_Family import FullAttention, AttentionLayer
+from tslib.utils.revision import Corrected
 from einops import rearrange
 
 
-class Model(nn.Module):
+class Model(Corrected):
     """
     Paper link: https://arxiv.org/abs/2406.16964
     """
+    corrected = 'attention alone, without a feed-forward part, as in the paper'
+
     def __init__(self, configs, patch_len=16, stride=8):
         super().__init__()
         self.seq_len = configs.seq_len
@@ -21,27 +23,17 @@ class Model(nn.Module):
         self.patch_num = (configs.seq_len - self.patch_size) // self.stride + 2
         self.padding_patch_layer = nn.ReplicationPad1d((0,  self.stride)) 
         self.in_layer = nn.Linear(self.patch_size, self.d_model)
-        self.encoder = Encoder(
-            [
-                EncoderLayer(
-                    AttentionLayer(
-                        FullAttention(False, configs.factor, attention_dropout=configs.dropout,
-                                      output_attention=False), configs.d_model, configs.n_heads),
-                    configs.d_model,
-                    configs.d_ff,
-                    dropout=configs.dropout,
-                    activation=configs.activation
-                ) for l in range(1)
-            ],
-            norm_layer=nn.LayerNorm(configs.d_model)
-        )
+        self.attention = AttentionLayer(FullAttention(False, configs.factor, attention_dropout=configs.dropout),
+                                        configs.d_model, configs.n_heads, bias=False)
+        self.dropout = nn.Dropout(configs.dropout)
+        self.norm = nn.LayerNorm(configs.d_model, eps=1e-6)
         self.out_layer = nn.Linear(self.d_model * self.patch_num, configs.pred_len)
             
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         means = x_enc.mean(1, keepdim=True).detach()
         x_enc = x_enc - means
         stdev = torch.sqrt(
-            torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5)
+            torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5).detach()
         x_enc /= stdev
         
         B, _, C = x_enc.shape
@@ -50,7 +42,8 @@ class Model(nn.Module):
         x_enc = x_enc.unfold(dimension=-1, size=self.patch_size, step=self.stride)
         enc_out = self.in_layer(x_enc)
         enc_out =  rearrange(enc_out, 'b c m l -> (b c) m l')
-        dec_out, _ = self.encoder(enc_out)
+        dec_out, _ = self.attention(enc_out, enc_out, enc_out, attn_mask=None)
+        dec_out = self.norm(enc_out + self.dropout(dec_out))
         dec_out =  rearrange(dec_out, '(b c) m l -> b c (m l)' , b=B , c=C)
         dec_out = self.out_layer(dec_out)
         dec_out = dec_out.permute(0, 2, 1)

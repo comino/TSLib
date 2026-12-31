@@ -5,6 +5,8 @@ from einops import rearrange
 
 from tslib.layers.SelfAttention_Family import AttentionLayer, FullAttention
 from tslib.layers.Conv_Blocks import PointwiseConv1d
+from tslib.layers.StandardNorm import Normalize
+from tslib.utils.revision import Corrected
 
 
 class FeedForward(nn.Module):
@@ -72,7 +74,9 @@ class Encoder(nn.Module):
         return x, score
 
 
-class Model(nn.Module):
+class Model(Corrected):
+    corrected = 'every channel attends to every channel, the window is normalised with a learned scale and shift'
+
     def __init__(self, configs):
         super(Model, self).__init__()
         self.task_name = configs.task_name
@@ -101,10 +105,11 @@ class Model(nn.Module):
         self.padding_patch_layer3 = nn.ReplicationPad1d((0, self.stride3))
         self.padding_patch_layer4 = nn.ReplicationPad1d((0, self.stride4))
 
+        # the authors' attention creates a dropout but never applies it
         self.shared_MHA = nn.ModuleList(
             [
                 AttentionLayer(
-                    FullAttention(mask_flag=self.mask),
+                    FullAttention(mask_flag=self.mask, attention_dropout=0),
                     d_model=self.d_model,
                     n_heads=self.n_heads,
                 )
@@ -115,7 +120,7 @@ class Model(nn.Module):
         self.shared_MHA_ch = nn.ModuleList(
             [
                 AttentionLayer(
-                    FullAttention(mask_flag=self.mask),
+                    FullAttention(mask_flag=False, attention_dropout=0),  # channels have no order
                     d_model=self.d_model,
                     n_heads=self.n_heads,
                 )
@@ -214,13 +219,10 @@ class Model(nn.Module):
         )
 
         self.remap = torch.nn.Linear(self.d_model, self.seq_len)
+        self.revin = Normalize(self.d_channel, affine=True)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
-        # Normalization
-        means = x_enc.mean(1, keepdim=True).detach()
-        x_enc = x_enc - means
-        stdev = torch.sqrt(torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5)
-        x_enc /= stdev
+        x_enc = self.revin(x_enc, "norm")
 
         # Multi-scale embedding
         x_i = x_enc.permute(0, 2, 1)
@@ -337,12 +339,7 @@ class Model(nn.Module):
             dim=-1,
         ).permute(0, 2, 1)
 
-        # De-Normalization
-        dec_out = final_forecast * (
-            stdev[:, 0].unsqueeze(1).repeat(1, self.pred_len, 1)
-        )
-        dec_out = dec_out + (means[:, 0].unsqueeze(1).repeat(1, self.pred_len, 1))
-        return dec_out
+        return self.revin(final_forecast, "denorm")
 
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
         if (

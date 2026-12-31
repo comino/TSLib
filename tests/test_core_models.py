@@ -14,6 +14,7 @@ from torch.utils._python_dispatch import TorchDispatchMode
 import tslib
 from tslib import build_model, default_args, forecast
 from tslib.exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
+from tslib.layers.FourierCorrelation import FourierBlock
 from tslib.models import FEDformer
 from tslib.utils import recipe
 from tslib.utils.tools import save_config
@@ -206,6 +207,15 @@ def test_koopa_splits_windows_of_any_length_by_frequency(noise, seq_len):
     assert forecast(model, torch.randn(2, seq_len, 3)).shape == (2, 12, 3)
 
 
+def test_koopa_dynamics_go_on_after_the_last_segment():
+    # Koopa paper, equation 12: the operator that takes each segment to the next one is applied to the last one, again and again
+    from tslib.models.Koopa import KPLayer
+    z = torch.tensor([1., 2., 4.], dtype=torch.float64).reshape(1, 3, 1)  # each is twice the one before
+    reconstruction, prediction = KPLayer()(z, 2)
+    torch.testing.assert_close(reconstruction, z)
+    torch.testing.assert_close(prediction.flatten(), z.new_tensor([8., 16.]))
+
+
 # ---- TimeMixer ----
 
 def timemixer(**overrides):
@@ -284,6 +294,18 @@ def test_dft_decomposition_gives_a_wave_to_the_season_and_the_mean_to_the_trend(
     season, trend = DFT_series_decomp(top_k=2)(wave(frequency, steps) + 5)
     torch.testing.assert_close(season, wave(frequency, steps), atol=1e-4, rtol=0)
     torch.testing.assert_close(trend, torch.full((1, steps, 1), 5.), atol=1e-4, rtol=0)
+
+
+def test_timemixer_adds_the_forecasts_of_its_scales():
+    # TimeMixer paper, equation 6: the output is the sum of the scales' forecasts, here 2 and 5
+    model = timemixer(down_sampling_layers=1, channel_independence=1, use_norm=0)
+    with torch.no_grad():
+        for weights in model.parameters():
+            weights.zero_()
+        for layer, constant in zip(model.predict_layers, (2, 5)):
+            layer.bias.fill_(constant)
+        model.projection_layer.weight[0, 0] = 1
+        torch.testing.assert_close(forecast(model, torch.zeros(1, 96, 3)), torch.full((1, 24, 3), 7.))
 
 
 # ---- Autoformer ----
@@ -389,46 +411,90 @@ def test_wavelet_cross_attention_trains_on_keys_of_the_shortest_series(steps):
     assert keys.grad is not None and keys.grad.isfinite().all() and keys.grad[:, :steps].any()
 
 
-def older_fedformer(**settings):
-    """A model as before: its decoder's frequencies are drawn from half the window and the horizon, whatever label_len."""
+@pytest.mark.parametrize("settings", [dict(label_len=12), dict(label_len=0), dict(label_len=0, pred_len=0, task_name="imputation")])
+def test_fedformer_loads_the_frequencies_of_its_checkpoints(settings):
     np.random.seed(0)
-    return build_model("FEDformer", **{**SMALL, "seq_len": 192, "label_len": 12, "pred_len": 64, **settings})
+    trained, fresh = (build_model("FEDformer", **{**SMALL, "seq_len": 192, "pred_len": 80, **settings}) for _ in range(2))
+    drawn = [[module.index for module in model.modules() if isinstance(module, FourierBlock)] for model in (trained, fresh)]
+    assert drawn[0] != drawn[1]
+    fresh.load_state_dict(trained.state_dict())
+    assert [module.index for module in fresh.modules() if isinstance(module, FourierBlock)] == drawn[0]
+
+
+def fedformer(**settings):
+    """With start steps the decoder's frequencies are drawn from half the window and the horizon."""
+    np.random.seed(0)
+    return build_model("FEDformer", **{**SMALL, "seq_len": 192, "label_len": 96, "pred_len": 64, **settings})
 
 
 @pytest.mark.parametrize("lost", ["self_attention.inner_correlation.modes", "cross_attention.inner_correlation.modes_q"])
 def test_fedformer_refuses_a_checkpoint_whose_frequencies_its_decoder_lacks(lost, tmp_path):
     # Without start steps the decoder has 64 steps, so frequencies 0 to 32; the checkpoint's go up to 79. Skipped, they would
-    # leave a forecast that ignores part or all of what was trained.
-    model = older_fedformer(label_len=0)
-    state = older_fedformer().state_dict()
+    # leave a forecast that ignores part of what was trained.
+    model, state = fedformer(label_len=0), fedformer().state_dict()
     names = [name for name in state if name.startswith("decoder.") and name.endswith((".modes", ".modes_q"))]
     assert len(names) == 2 and all(state[name].max() > 32 for name in names)
     for name in names:
         if lost not in name:
             state[name] = torch.arange(32)
+    before = {name: value.clone() for name, value in model.state_dict().items()}
     for strict in (True, False):  # --init loads without strict
         with pytest.raises(RuntimeError, match="label_len 0.*train"):
             model.load_state_dict(state, strict=strict)
+        assert all(torch.equal(value, before[name]) for name, value in model.state_dict().items())
     torch.save(state, tmp_path / "checkpoint.pth")
     save_config(tmp_path, model.args)
     with pytest.raises(RuntimeError, match="label_len 0.*train"):
         tslib.load_model(tmp_path)
 
 
-def test_fedformer_loads_a_checkpoint_whose_frequencies_fit():
-    state = older_fedformer().state_dict()
+def fitting(state, queries):
+    """The state with decoder frequencies that 64 steps have, 0 to 32."""
     for name in state:
         if name.startswith("decoder.") and name.endswith((".modes", ".modes_q")):
-            state[name] = torch.arange(1, 33)  # 32 is the highest of 64 steps
-    model = older_fedformer(label_len=0)
-    model.load_state_dict(state)
+            state[name] = queries if name.endswith("_q") else torch.arange(1, 33)
+    return state
+
+
+def test_fedformer_loads_a_checkpoint_whose_frequencies_fit():
+    queries = torch.tensor([0, *range(2, 33)])
+    model = fedformer(label_len=0)
+    model.load_state_dict(fitting(fedformer().state_dict(), queries))
     assert model.decoder.layers[0].self_attention.inner_correlation.index == list(range(1, 33))
+    assert model.decoder.layers[0].cross_attention.inner_correlation.index_q == queries.tolist()
 
 
-@pytest.mark.parametrize("settings", [dict(label_len=12), dict(label_len=0, pred_len=0, task_name="imputation")])
-def test_fedformer_elsewhere_loads_its_checkpoints(settings):
-    # With start steps the authors' decoder skips the frequencies it lacks; the other tasks never use it.
-    older_fedformer(**settings).load_state_dict(older_fedformer(**settings).state_dict())
+def test_fedformer_without_start_steps_refuses_queries_without_frequency_0(tmp_path):
+    # Without start steps and time features the queries are constant: with these the forecast would know the window by its mean alone.
+    model, state = fedformer(label_len=0), fitting(fedformer().state_dict(), torch.arange(1, 33))
+    before = {name: value.clone() for name, value in model.state_dict().items()}
+    for strict in (True, False):
+        with pytest.raises(RuntimeError, match="modes_q.*not read the window"):
+            model.load_state_dict(state, strict=strict)
+        assert all(torch.equal(value, before[name]) for name, value in model.state_dict().items())
+    torch.save(state, tmp_path / "checkpoint.pth")
+    save_config(tmp_path, model.args)
+    with pytest.raises(RuntimeError, match="modes_q.*not read the window"):
+        tslib.load_model(tmp_path)
+
+
+def test_fedformer_with_few_decoder_steps_reads_the_window_or_is_refused():
+    # Two decoder steps have the frequencies 0 and 1, but the authors draw from half the window and the horizon: 32 of 0 to 47.
+    refused, x = [], torch.randn(2, 192, 3)
+    for seed in range(60):
+        np.random.seed(seed)
+        torch.manual_seed(0)
+        try:
+            model = build_model("FEDformer", **{**SMALL, "seq_len": 192, "label_len": 1, "pred_len": 1, "dropout": 0.})
+        except ValueError as error:
+            assert "not read the window" in str(error) and "label_len" in str(error)
+            assert int(str(error).split("lowest one drawn is ")[1].split(":")[0]) > 1  # 1 is the highest it has
+            refused.append(seed)
+            continue
+        forecast(model, x).square().sum().backward()
+        gradient = model.enc_embedding.value_embedding.tokenConv.weight.grad
+        assert gradient is not None and gradient.any(), f"NumPy seed {seed}"
+    assert 44 in refused and len(refused) < 20  # about one draw in ten has neither
 
 
 def test_a_fedformer_without_frequencies_loads_its_own_checkpoint():
@@ -436,12 +502,19 @@ def test_a_fedformer_without_frequencies_loads_its_own_checkpoint():
     models[1].load_state_dict(models[0].state_dict())
 
 
-def test_fedformer_says_that_the_modes_of_an_older_checkpoint_are_lost(caplog):
-    model = build_model("FEDformer", **SMALL)
-    model.load_state_dict(model.state_dict())
-    assert "cannot be recovered" not in caplog.text
-    model.load_state_dict({name: value for name, value in model.state_dict().items() if "modes" not in name})
-    assert "cannot be recovered" in caplog.text
+@pytest.mark.parametrize("pred_len", [128, 336])
+@pytest.mark.parametrize("d_layers", [1, 2])
+def test_fedformer_reads_the_window_whatever_frequencies_it_draws(pred_len, d_layers):
+    # Without start steps and time features the decoder's queries are the same at every step, so they have frequency 0 alone.
+    x = torch.randn(1, 96, 3, generator=torch.Generator().manual_seed(0))
+    x = torch.cat([x - x.mean(1, keepdim=True), x.mean(1, keepdim=True) - x])  # equal means, the decoder's only other input
+    for seed in range(8):
+        torch.manual_seed(0)
+        np.random.seed(seed)
+        model = build_model("FEDformer", **{**SMALL, "label_len": 0, "pred_len": pred_len, "d_layers": d_layers}).eval()
+        with torch.no_grad():
+            out = forecast(model, x)
+        assert (out[0] - out[1]).abs().max() > 1e-5, f"NumPy seed {seed}"
 
 
 @pytest.mark.parametrize("seq_len, pred_len", [(96, 1), (192, 2), (336, 4), (96, 24)])
@@ -452,18 +525,30 @@ def test_fedformer_without_start_steps_draws_frequencies_its_decoder_has(seq_len
         assert drawn and max(drawn) <= pred_len // 2
 
 
-@pytest.mark.parametrize("settings", [dict(label_len=12), dict(label_len=0, pred_len=0, task_name="imputation")])
-def test_fedformer_elsewhere_keeps_its_modes(settings):
+def drawn(steps, modes=32):
+    order = list(range(steps // 2))
+    np.random.shuffle(order)
+    return sorted(order[:modes])
+
+
+@pytest.mark.parametrize("settings", [dict(label_len=12), dict(label_len=12, pred_len=336), dict(label_len=0, pred_len=0, task_name="imputation"),
+                                      dict(label_len=0, pred_len=336)])
+def test_fedformer_keeps_its_draws(settings):
     # As the authors' code: half the window and the horizon, whatever label_len. The other tasks pass label_len 0 and never use
     # the decoder, but it is in their checkpoints and its draws come before the encoder's weights.
     settings = {**SMALL, **settings}
     np.random.seed(0)
-    layer = build_model("FEDformer", **settings).decoder.layers[0].self_attention.inner_correlation
+    layer = build_model("FEDformer", **settings).decoder.layers[0]
+    own, cross = layer.self_attention.inner_correlation, layer.cross_attention.inner_correlation
     np.random.seed(0)
-    np.random.shuffle(list(range(48)))  # the encoder draws first
-    order = list(range((48 + settings["pred_len"]) // 2))
-    np.random.shuffle(order)
-    assert layer.index == sorted(order[:32])
+    drawn(96)  # the encoder draws first
+    steps = 336 if settings == {**SMALL, "label_len": 0, "pred_len": 336} else 48 + settings["pred_len"]
+    index, index_q, index_kv = drawn(steps), drawn(steps), drawn(96)
+    assert own.index == index and cross.index_kv == index_kv
+    if steps == 336:  # no start steps: the lowest of the queries' frequencies makes room for 0
+        assert index_q[0] > 0
+        index_q[0] = 0
+    assert cross.index_q == index_q
 
 
 @pytest.mark.parametrize("name", ["Autoformer", "FEDformer", "Nonstationary_Transformer"])

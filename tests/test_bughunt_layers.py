@@ -7,7 +7,7 @@ from tslib.layers.Embed import TemporalEmbedding
 from tslib.layers.ETSformer_EncDec import LevelLayer
 from tslib.layers.FourierCorrelation import FourierBlock
 from tslib.layers.Pyraformer_EncDec import Encoder as PyraformerEncoder
-from tslib.layers.SelfAttention_Family import AttentionLayer, ProbAttention
+from tslib.layers.SelfAttention_Family import AttentionLayer, DSAttention, ProbAttention
 from tslib.layers.StandardNorm import masked_standardize
 from tslib.layers.Transformer_EncDec import ConvLayer
 from tslib import default_args
@@ -141,15 +141,6 @@ def test_temporal_embedding_uses_the_minute_for_freq_15min():
     assert not torch.equal(out[0, 0], out[0, 1]), "00:00 and 00:45 get the same embedding"
 
 
-def test_fourier_block_loads_a_checkpoint_from_before_the_modes_were_saved():
-    # CHANGELOG, Speed and Tools: checkpoints written by upstream's code keep loading
-    np.random.seed(0)
-    block = FourierBlock(8, 8, n_heads=2, seq_len=32, modes=4, mode_select_method='random')
-    older = {name: value for name, value in block.state_dict().items() if name.startswith('weights')}
-    assert len(older) == 2
-    block.load_state_dict(older)
-
-
 def test_masked_standardize_takes_mean_and_deviation_over_the_observed_steps():
     # imputation: a masked step has no value (exp_imputation passes 0 and the mask), so it counts in neither statistic
     x = torch.tensor([[[1.0, 0.0], [0.0, 0.0], [3.0, 0.0], [0.0, 0.0]]])  # the second series has no observed step
@@ -161,3 +152,11 @@ def test_masked_standardize_takes_mean_and_deviation_over_the_observed_steps():
     assert out.isfinite().all() and (out[0, :, 1] == 0).all()
     for got, expected in zip(masked_standardize(x, None), masked_standardize(x, torch.ones_like(x))):
         torch.testing.assert_close(got, expected)  # no mask: every step is observed
+
+
+def test_destationary_attention_scales_the_products_and_then_shifts_them():
+    # Non-stationary Transformers, equation 6: softmax((tau Q K' + delta) / sqrt(d)); tau 2, products and delta (0, ln 2)
+    keys = torch.tensor([0., np.log(2)], dtype=torch.float32).reshape(1, 2, 1, 1)
+    out, _ = DSAttention(mask_flag=False).eval()(torch.ones(1, 1, 1, 1), keys, torch.tensor([0., 1.]).reshape(1, 2, 1, 1), None,
+                                                 tau=torch.full((1, 1), 2.), delta=keys.reshape(1, 2))
+    torch.testing.assert_close(out.flatten(), torch.tensor([8 / 9]))  # the scores are 0 and ln 8

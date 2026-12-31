@@ -5,6 +5,7 @@ import torch.fft as fft
 from einops import rearrange, reduce, repeat
 import math, random
 from scipy.fftpack import next_fast_len
+from tslib.layers.FourierCorrelation import rfft
 
 
 class Transform:
@@ -25,14 +26,27 @@ class Transform:
         return x + (torch.randn(x.size(-1)).to(x.device) * self.sigma)
 
 
+class ETSEmbedding(nn.Module):
+    """A causal convolution: a step is embedded from itself and the two before."""
+
+    def __init__(self, c_in, d_model, dropout=0.1):
+        super().__init__()
+        self.conv = nn.Conv1d(c_in, d_model, kernel_size=3, bias=False)
+        self.dropout = nn.Dropout(dropout)
+        nn.init.kaiming_normal_(self.conv.weight)
+
+    def forward(self, x):
+        return self.dropout(self.conv(F.pad(x.transpose(1, 2), (2, 0))).transpose(1, 2))
+
+
 def conv1d_fft(f, g, dim=-1):
     N = f.size(dim)
     M = g.size(dim)
 
     fast_len = next_fast_len(N + M - 1)
 
-    F_f = fft.rfft(f, fast_len, dim=dim)
-    F_g = fft.rfft(g, fast_len, dim=dim)
+    F_f = rfft(f, fast_len, dim=dim)
+    F_g = fft.rfft(g, fast_len, dim=dim)  # made from weights, so never of 16 bits
 
     F_fg = F_f * F_g.conj()
     out = fft.irfft(F_fg, fast_len, dim=dim)
@@ -142,7 +156,7 @@ class FourierLayer(nn.Module):
     def forward(self, x):
         """x: (b, t, d)"""
         b, t, d = x.shape
-        x_freq = fft.rfft(x, dim=1)
+        x_freq = rfft(x, dim=1)
 
         if t % 2 == 0:
             x_freq = x_freq[:, self.low_freq:-1]

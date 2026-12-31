@@ -119,7 +119,7 @@ def test_the_help_says_which_options_no_model_reads():
     code = re.sub(r"#.*", "", code)
     for action in build_parser()._actions:
         if action.dest in OWN["Times2D"]:
-            read = re.search(rf"(configs|args)\.{action.dest}\b", code)
+            read = re.search(rf"(configs|args)(\.|, '){action.dest}\b", code)  # also getattr(args, 'stride', None)
             assert ("not read by any model" in action.help) == (read is None), action.dest
         if action.dest in OWN["LMSAutoTSF"]:
             assert "TimeMixer" in action.help

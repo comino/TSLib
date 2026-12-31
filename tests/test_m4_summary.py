@@ -78,6 +78,13 @@ def test_forecasts_and_naive2_are_scored_against_the_series_of_their_ids(m4):
     assert scores(m4[0]) == ({66.667}, {1.0}, {100.0})
 
 
+def test_owa_averages_the_smape_and_the_mase_of_the_model_over_those_of_naive2(m4):
+    folder, rewrite = m4
+    for group in M4Meta.seasonal_patterns:  # three times the truth: twice Naive2's absolute error, sMAPE 200 * 2t / 4t = 100
+        rewrite(f"{group}_forecast.csv", lambda rows: rows.set_index("id").mul(1.5).reset_index())
+    assert scores(folder) == ({100.0}, {1.75}, {200.0})  # OWA = (100 / 66.667 + 2) / 2
+
+
 @pytest.mark.parametrize("name", ["submission-Naive2.csv", "Weekly_forecast.csv"])
 def test_a_file_in_the_order_of_the_data_is_scored_the_same(m4, name):
     folder, rewrite = m4

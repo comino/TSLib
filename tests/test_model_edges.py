@@ -202,16 +202,23 @@ def test_a_classifier_follows_the_channels_of_the_data(name, channels, tmp_path)
 
 
 def test_a_micn_checkpoint_on_one_channel_keeps_its_width():
-    # the one mismatch that ran: a single channel spreads over --c_out, 7 by default. Such checkpoints must load
+    # the one mismatch that ran: a single channel spreads over --c_out, 7 by default. A checkpoint has these widths
     model = build_model("MICN", task_name="classification", seq_len=48, pred_len=0, enc_in=1, c_out=7, d_model=16, num_class=2).eval()
-    saved = {name: torch.linspace(-0.1, 0.1, tensor.numel()).reshape(tensor.shape)
-             for name, tensor in model.named_parameters()}
+    biases = ["dec_embedding.value_embedding.tokenConv.bias", "dec_embedding.temporal_embedding.embed.bias"]
+    saved = {name: 0.3 * torch.cos(0.7 * torch.arange(tensor.numel(), dtype=torch.float64) + i).reshape(tensor.shape)
+             for i, (name, tensor) in enumerate(item for item in model.named_parameters() if item[0] not in biases)}
+    saved |= {name: torch.full((16,), 0.5) for name in biases}  # the same at every step: the decomposition takes them out again
     shapes = {name: tuple(tensor.shape) for name, tensor in saved.items() if "projection" in name}
     assert shapes == {"conv_trans.projection.weight": (7, 16), "conv_trans.projection.bias": (7,),
                       "projection.weight": (2, 7 * 48), "projection.bias": (2,)}
-    model.load_state_dict({**model.state_dict(), **saved})
+    saved["dec_embedding.position_embedding.pe"] = model.dec_embedding.position_embedding.pe
+    model.load_state_dict({**saved, "revision": torch.tensor(1)})
     x = torch.sin(torch.arange(96.0) / 5).reshape(2, 48, 1)
     with torch.no_grad():
         logits = model(x, torch.ones(2, 48), None, None)
-    # what the release before gave for these weights and this input
-    torch.testing.assert_close(logits, torch.tensor([[-3.286002, 3.344882], [-0.294446, 0.268060]]), atol=1e-4, rtol=0)
+    # with the authors' seasonal block (wanghq21/MICN models/local_global.py at 370c69b) on these weights and this input;
+    # the feed-forward layer without ReLU, as it was, gives 0.229, -0.715 and 0.073, -0.441
+    torch.testing.assert_close(logits, torch.tensor([[0.236632, -0.720513], [0.079344, -0.449556]]), atol=1e-4, rtol=0)
+    former = {**saved, "conv_trans.mic.0.norm1.weight": torch.ones(16), "conv_trans.mic.0.norm1.bias": torch.zeros(16)}
+    with pytest.raises(RuntimeError, match="before a correction of the model"):
+        model.load_state_dict(former)
