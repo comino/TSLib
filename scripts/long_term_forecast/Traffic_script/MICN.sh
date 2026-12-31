@@ -21,10 +21,13 @@ python -u run.py \
   --dec_in 862 \
   --c_out 862 \
   --d_model 512 \
-  --d_ff 512 \
   --top_k 5 \
   --des 'Exp' \
-  --itr 1
+  --itr 1 \
+  --dropout 0.05 \
+  --learning_rate 0.001 \
+  --train_epochs 15 \
+  --lradj micn
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -45,10 +48,13 @@ python -u run.py \
   --dec_in 862 \
   --c_out 862 \
   --d_model 512 \
-  --d_ff 512 \
   --top_k 5 \
   --des 'Exp' \
-  --itr 1
+  --itr 1 \
+  --dropout 0.05 \
+  --learning_rate 0.001 \
+  --train_epochs 15 \
+  --lradj micn
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -69,10 +75,13 @@ python -u run.py \
   --dec_in 862 \
   --c_out 862 \
   --d_model 512 \
-  --d_ff 512 \
   --top_k 5 \
   --des 'Exp' \
-  --itr 1
+  --itr 1 \
+  --dropout 0.05 \
+  --learning_rate 0.001 \
+  --train_epochs 15 \
+  --lradj micn
 
 python -u run.py \
   --task_name long_term_forecast \
@@ -93,7 +102,10 @@ python -u run.py \
   --dec_in 862 \
   --c_out 862 \
   --d_model 512 \
-  --d_ff 512 \
   --top_k 5 \
   --des 'Exp' \
-  --itr 1
+  --itr 1 \
+  --dropout 0.05 \
+  --learning_rate 0.001 \
+  --train_epochs 15 \
+  --lradj micn

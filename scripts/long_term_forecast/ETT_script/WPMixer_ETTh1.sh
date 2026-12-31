@@ -47,6 +47,7 @@ for i in "${!pred_lens[@]}"; do
 		--batch_size ${batches[$i]} \
 		--learning_rate ${learning_rates[$i]} \
 		--lradj ${lradjs[$i]} \
+		--loss smoothL1 \
 		--dropout ${dropouts[$i]} \
 		--embedding_dropout ${embedding_dropouts[$i]} \
 		--patience ${patiences[$i]} \

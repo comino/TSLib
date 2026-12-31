@@ -114,11 +114,14 @@ class Model(Corrected):
     """
     corrected = 'the feed-forward layers have their ReLU and dropout and no norm before them, the embedding has a bias'
 
-    def __init__(self, configs, conv_kernel=[12, 16]):
+    def __init__(self, configs, conv_kernel=None):
         """
-        conv_kernel: downsampling and upsampling convolution kernel_size
+        conv_kernel: downsampling and upsampling convolution kernel_size, one per scale (default: run.py's --conv_kernel, 12 and 16)
         """
         super(Model, self).__init__()
+        conv_kernel = conv_kernel or getattr(configs, 'conv_kernel', None) or [12, 16]
+        if min(conv_kernel) < 1:
+            raise ValueError(f'--conv_kernel {conv_kernel}: a kernel spans one step or more')
 
         # the steps the convolutions see: only a forecast appends its horizon to the window
         steps = configs.seq_len + (configs.pred_len if 'forecast' in configs.task_name else 0)

@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 
+from tslib.layers.StandardNorm import Normalize
 from tslib.utils.revision import Corrected
 
 
@@ -76,15 +77,19 @@ class Model(Corrected):
                                     for _ in range(configs.e_layers)])
         self.pred_len = configs.pred_len
         self.projection = dense(configs.seq_len, configs.pred_len)
+        # reversible instance normalisation, as the paper's long-term forecasts have it
+        self.norm = Normalize(configs.enc_in, affine=True) if getattr(configs, 'revin', 0) else None
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
 
         # x: [B, L, D]
+        if self.norm:
+            x_enc, statistics = self.norm(x_enc, 'norm')
         for i in range(self.layer):
             x_enc = self.model[i](x_enc)
         enc_out = self.projection(x_enc.transpose(1, 2)).transpose(1, 2)
 
-        return enc_out
+        return self.norm(enc_out, 'denorm', statistics) if self.norm else enc_out
 
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':

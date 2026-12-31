@@ -10,7 +10,7 @@ OFF = dict(optim='adam', weight_decay=None, no_decay_norm_bias=False, warmup_ste
            report=False, pct_start=0.3)
 LATER = dict(lradj='type1', run_seed=None, deterministic=False, is_training=1, loss='MSE', use_amp=False)  # other fields that arguments built by hand may lack
 PER_EPOCH, WARM = ('type1', 'type2', 'type3', 'cosine'), ('constant', 'warmup_cosine')
-AUTHORS = ('TST', 'segrnn')  # the schedules of models' own repositories, for the scripts that repeat their experiments
+AUTHORS = ('TST', 'segrnn', 'micn')  # the schedules of models' own repositories, for the scripts that repeat their experiments
 PER_STEP = WARM + AUTHORS
 
 
@@ -41,9 +41,8 @@ def check(args, offered):
                        or (not math.isfinite(args.lr_min) and 'must be a finite number'),
              'init': not os.path.isfile(args.init or '') and f'{args.init!r}: no such file',
              'clip_grad': args.clip_grad is not None and not args.clip_grad > 0 and 'must be above 0'}
-    training = [name for name in flags if name not in ('report', 'run_seed', 'deterministic')]
-    if args.lradj in AUTHORS:  # a shipped script with --is_training 0 tests its model
-        training = [name for name in training if name not in ('lradj', 'pct_start')]
+    # a shipped script, which names its schedule, tests its model with --is_training 0
+    training = [name for name in flags if name not in ('report', 'run_seed', 'deterministic', 'lradj', 'pct_start')]
     if training and not args.is_training:
         raise ValueError(f'{", ".join(training)}: only a training reads this, and --is_training 0 trains nothing')
     for name in flags:
@@ -86,14 +85,19 @@ def segrnn(top, epoch_steps):
     return settings
 
 
+def micn(top, epoch_steps):
+    """The schedule of MICN's repository, its `type1`: the rate for two epochs, then times 0.75 per epoch."""
+    return lambda step: {'lr': top * 0.75 ** max(0, step // epoch_steps - 1)}
+
+
 def schedule(args, steps):
     """What each of a run's `steps` optimizer steps (counted from 0) sets in the optimizer, or None for a schedule per epoch."""
     if args.lradj not in PER_STEP:
         return None
     if args.lradj == 'TST':
         return one_cycle(args.learning_rate, args.pct_start, steps)
-    if args.lradj == 'segrnn':
-        return segrnn(args.learning_rate, steps // args.train_epochs)
+    if args.lradj in ('segrnn', 'micn'):
+        return {'segrnn': segrnn, 'micn': micn}[args.lradj](args.learning_rate, steps // args.train_epochs)
     warm, top = args.warmup_steps, args.learning_rate
     room = steps - 2 if args.lradj == 'warmup_cosine' else steps  # a cosine needs two steps to go from top to lr_min
     if warm > room:

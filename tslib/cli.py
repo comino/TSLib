@@ -82,7 +82,8 @@ def build_parser():
                         help='the length of segmen-wise iteration of SegRNN')
     parser.add_argument('--channel_id', type=int, default=1, help='SegRNN: 1: the position code also names the series, 0: only the segment')
     parser.add_argument('--revin', type=int, default=0,
-                        help='SegRNN: 1: standardise each window, 0: subtract its last value')
+                        help='SegRNN: 1: standardise each window, 0: subtract its last value; '
+                             'TSMixer: 1: reversible instance normalisation around the model, 0: none')
 
     # optimization
     parser.add_argument('--num_workers', type=int, default=None,
@@ -95,11 +96,13 @@ def build_parser():
     parser.add_argument('--learning_rate', type=float, default=0.0001, help='optimizer learning rate')
     parser.add_argument('--des', type=str, default='test', help='exp description')
     parser.add_argument('--loss', type=str, default='MSE',
-                        help='loss function of short-term forecasting: MSE, MAPE, MASE or SMAPE; the other tasks have one each')
+                        help='loss function of the training. Long-term forecasting: MSE or smoothL1 (validation keeps the MSE); '
+                             'short-term forecasting: MSE, MAPE, MASE or SMAPE; the other tasks have one each')
     parser.add_argument('--lradj', type=str, default='type1',
                         help='learning rate schedule. Per epoch: type1 (halves), type2, type3, cosine. '
                              'Per optimizer step, long-term forecasting only: constant, warmup_cosine, '
-                             'TST (one cycle, as the code of PatchTST, TimeMixer and Times2D; also on M4), segrnn (that of SegRNN)')
+                             'TST (one cycle, as the code of PatchTST, TimeMixer and Times2D; also on M4), '
+                             'segrnn and micn (those of the code of SegRNN and MICN)')
     parser.add_argument('--pct_start', type=float, default=0.3, help='with --lradj TST: share of the steps over which the rate rises')
     parser.add_argument('--use_amp', action='store_true', default=False,
                         help='use automatic mixed precision; long-term and zero-shot forecasting only')
@@ -209,6 +212,10 @@ def build_parser():
                         help='Koopa: segment length (default: the horizon, or half the window if the horizon is not shorter than it)')
     parser.add_argument('--multistep', action='store_true', default=False,
                         help='Koopa: one operator for the whole horizon instead of one per segment')
+
+    # MICN
+    parser.add_argument('--conv_kernel', type=int, nargs='+', default=[12, 16],
+                        help='MICN: kernels of the down- and upsampling convolutions, one per scale; the other kernels follow from them')
 
     # TimeFilter
     parser.add_argument('--alpha', type=float, default=0.1, help='KNN for Graph Construction')
