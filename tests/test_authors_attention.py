@@ -369,20 +369,28 @@ def test_weights_that_would_forecast_something_else_are_refused(name, task, give
         load_weights(build(name, task, seed=1, **given), file)
 
 
+def without_bias(state):
+    """The state as Crossformer had it when it added a fixed sinusoid to the learned positions and its projection had no bias."""
+    older = {name: value for name, value in state.items() if name not in ("revision", "enc_value_embedding.value_embedding.bias")}
+    return {**older, "enc_value_embedding.position_embedding.pe": PositionalEmbedding(16).pe}
+
+
 @pytest.mark.parametrize("prefix", ["", "module."])
 @pytest.mark.parametrize("task, pred_len", [*[(task, 24) for task in TASKS], *[(task, 20) for task in TASKS[2:]]])  # only a forecast has a horizon to cut
 def test_older_weights_of_whole_segments_forecast_as_before(task, pred_len, prefix, tmp_path):
-    # Crossformer added a fixed sinusoid to the learned positions, and its projection had no bias
-    older, x = build("Crossformer", task, seq_len=96, pred_len=pred_len).state_dict(), windows(96)
-    del older["revision"]
-    older.pop("enc_value_embedding.value_embedding.bias", None)
-    older["enc_value_embedding.position_embedding.pe"] = PositionalEmbedding(16).pe
+    older, x = without_bias(build("Crossformer", task, seq_len=96, pred_len=pred_len).state_dict()), windows(96)
     torch.save({prefix + name: value for name, value in older.items()}, tmp_path / "checkpoint.pth")
     model = build("Crossformer", task, seed=1, seq_len=96, pred_len=pred_len)
     load_weights(model, tmp_path / "checkpoint.pth")
     torch.testing.assert_close(before_norm(model, x), embedded(older, x) + PositionalEmbedding(16).pe[:, :8])
     older["enc_value_embedding.value_embedding.bias"] = torch.zeros(16)
     assert all(torch.equal(value, older[name]) for name, value in model.state_dict().items() if name not in ("revision", "enc_pos_embedding"))
+
+
+def test_older_weights_load_into_a_model_inside_another():
+    older, model = without_bias(build("Crossformer", seq_len=96, pred_len=24).state_dict()), build("Crossformer", seed=1, seq_len=96, pred_len=24)
+    nn.ModuleDict({"inner": model}).load_state_dict({"inner." + name: value for name, value in older.items()})
+    torch.testing.assert_close(before_norm(model, windows(96)), embedded(older, windows(96)) + PositionalEmbedding(16).pe[:, :8])
 
 
 def test_weights_without_a_bias_are_not_taken_for_older_ones():
