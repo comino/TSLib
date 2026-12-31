@@ -670,6 +670,12 @@ def test_a_run_of_no_epoch_does_not_pass_off_the_checkpoint_of_an_earlier_one_as
         experiment(task, train_epochs=0).train('run')
 
 
+@pytest.mark.parametrize('lradj', ['TST', 'segrnn', 'micn', 'constant', 'warmup_cosine'])
+def test_a_schedule_per_step_leaves_the_reason_for_refusing_a_run_of_no_epoch(work, lradj):
+    with pytest.raises(ValueError, match='--train_epochs.*--is_training 0'):
+        experiment('long_term_forecast', train_epochs=0, lradj=lradj).train('run')
+
+
 def test_the_best_weights_come_back_with_the_state_that_is_no_tensor(tmp_path):
     # torch, Module.get_extra_state: a state dict may hold any picklable object of a module
     class Counts(nn.Linear):
