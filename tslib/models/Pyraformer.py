@@ -11,7 +11,8 @@ class Model(Corrected):
     Pyraformer: Pyramidal attention to reduce complexity
     Paper link: https://openreview.net/pdf?id=0EXmFzUn5I
     """
-    corrected = 'its attention has the residual, dropout and LayerNorm, and a forecast reads the first future time features'
+    corrected = ('its attention has the residual, dropout and LayerNorm, a forecast reads the first future time features, '
+                 'and biases and start values are where the authors have them')
 
     def __init__(self, configs, window_size=[4,4], inner_size=5):
         """
@@ -29,7 +30,8 @@ class Model(Corrected):
 
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':
             self.projection = nn.Linear(
-                (len(window_size)+1)*self.d_model, self.pred_len * configs.enc_in)
+                (len(window_size)+1)*self.d_model, self.pred_len * configs.enc_in, bias=False)
+            nn.init.xavier_normal_(self.projection.weight)
         elif self.task_name == 'imputation' or self.task_name == 'anomaly_detection':
             self.projection = nn.Linear(
                 (len(window_size)+1)*self.d_model, configs.enc_in, bias=True)
@@ -42,10 +44,10 @@ class Model(Corrected):
     def encode_forecast(self, x_enc, x_mark_enc, x_mark_dec):
         """The code of a step of zeros behind the window, which carries the first future time features."""
         x_enc = F.pad(x_enc, (0, 0, 0, 1))
+        if (x_mark_enc is None) != (x_mark_dec is None):
+            raise ValueError('Pyraformer reads the time features of the window and of the horizon, or none: '
+                             'tslib.forecast(model, x, x_mark, y_mark)')
         if x_mark_enc is not None:
-            if x_mark_dec is None:
-                raise ValueError('Pyraformer reads the time features of the window and of the horizon, or none: '
-                                 'tslib.forecast(model, x, x_mark, y_mark)')
             x_mark_enc = torch.cat([x_mark_enc, x_mark_dec[:, -self.pred_len:][:, :1]], dim=1)
         return self.encoder(x_enc, x_mark_enc)[:, -1, :]
 

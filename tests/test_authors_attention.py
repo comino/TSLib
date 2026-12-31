@@ -8,6 +8,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tslib import build_model, forecast
+from tslib.layers.Embed import PatchEmbedding, PositionalEmbedding
 from tslib.models import PatchTST
 from tslib.utils.tools import dotdict, load_weights
 
@@ -53,12 +54,17 @@ def dropout_of(model):
     return lambda t: F.dropout(t, model.args.dropout, model.training)
 
 
-def attend(layer, queries, values, biased=True, drop=lambda weights: weights):
-    """Multi-head attention with the weights of a layer: softmax(QK' / sqrt(d_k)) V for every query."""
+def attend(layer, queries, values, biased=True, drop=lambda weights: weights, carried=None):
+    """Multi-head attention with the weights of a layer: softmax(QK' / sqrt(d_k)) V for every query. With `carried`, a
+    list, the scores of the layer before are added to QK' / sqrt(d_k), and the sum is left there for the next one."""
     project = lambda part, t: F.linear(t, part.weight, part.bias if biased else None)
     heads = lambda part, t: project(part, t).unflatten(-1, (SMALL["n_heads"], -1)).transpose(1, 2)
     q, k, v = heads(layer.query_projection, queries), heads(layer.key_projection, values), heads(layer.value_projection, values)
-    out = drop((q @ k.transpose(2, 3) / q.shape[-1] ** 0.5).softmax(-1)) @ v
+    scores = q @ k.transpose(2, 3) / q.shape[-1] ** 0.5
+    if carried is not None:
+        scores = scores + (carried.pop() if carried else 0)
+        carried.append(scores)
+    out = drop(scores.softmax(-1)) @ v
     return project(layer.out_projection, out.transpose(1, 2).flatten(2))
 
 
@@ -73,7 +79,8 @@ def patches(x):
 # --- PatchTST: paper section 3.1; yuqinie98/PatchTST 204c21e, PatchTST_supervised/layers/PatchTST_backbone.py
 
 def patchtst(model, x, running):
-    """The paper's model: W_p x + W_pos, then in every layer BatchNorm after each residual. Dropout falls on the embedding,
+    """The authors' model: W_p x + b + W_pos, then in every layer BatchNorm after each residual; a layer adds the attention
+    scores of the one before to its own (res_attention=True in models/PatchTST.py; the paper does not mention it). Dropout falls on the embedding,
     twice on the projected output of the attention (never on its weights) and on both steps of the feed-forward part. In training it notes the
     statistics each BatchNorm keeps of its first batch (momentum 0.1, from mean 0 and variance 1), in evaluation it uses them."""
     def norm(h, given):
@@ -85,8 +92,9 @@ def patchtst(model, x, running):
 
     drop, (cut, mean, std) = dropout_of(model), patches(x)
     h = drop(model.patch_embedding.value_embedding(cut) + model.patch_embedding.position_embedding.weight).flatten(0, 1)
+    carried = []
     for layer in model.encoder.attn_layers:
-        h = norm(h + drop(drop(attend(layer.attention, h, h))), layer.norm1)
+        h = norm(h + drop(drop(attend(layer.attention, h, h, carried=carried))), layer.norm1)
         grown = F.linear(h, layer.conv1.weight.squeeze(-1), layer.conv1.bias)
         h = norm(h + drop(F.linear(drop(F.gelu(grown)), layer.conv2.weight.squeeze(-1), layer.conv2.bias)), layer.norm2)
     h = h.unflatten(0, (len(x), 3)).transpose(2, 3).flatten(2)
@@ -97,7 +105,7 @@ def patchtst(model, x, running):
 
 @pytest.mark.parametrize("task", TASKS)
 @pytest.mark.parametrize("seq_len, e_layers", [(96, 1), (96, 3), (101, 2), (36, 4), (128, 2)])  # 128: as many patches as d_model
-def test_patchtst_is_the_paper_s_encoder(task, seq_len, e_layers, seen_dropout):
+def test_patchtst_is_the_authors_encoder(task, seq_len, e_layers, seen_dropout):
     model, running = build("PatchTST", task, seq_len=seq_len, pred_len=24, e_layers=e_layers, dropout=0.3), []
     positions = model.patch_embedding.position_embedding.weight
     assert len(model.encoder.attn_layers) == e_layers and positions.shape == ((seq_len - 16) // 8 + 2, 16)
@@ -107,6 +115,14 @@ def test_patchtst_is_the_paper_s_encoder(task, seq_len, e_layers, seen_dropout):
         for x in (windows(seq_len), windows(seq_len, seed=2)):  # one batch in training, another in evaluation
             torch.testing.assert_close(run(model, x), patchtst(model, x, running), atol=1e-4, rtol=1e-4)
             model.eval()
+
+
+@pytest.mark.parametrize("task", TASKS)
+def test_patchtst_s_projection_learns_an_offset(task):  # self.W_P = nn.Linear(patch_len, d_model)
+    embedding = build("PatchTST", task, seq_len=96, pred_len=24).patch_embedding
+    offset = embedding.value_embedding.bias
+    assert offset is not None and offset.requires_grad and offset.abs().sum() > 0
+    torch.testing.assert_close(embedding(torch.zeros(2, 3, 96))[0], (offset + embedding.position_embedding.weight).expand(6, -1, -1))
 
 
 def test_patchtst_learns_its_positions_from_a_small_start():
@@ -254,6 +270,7 @@ def test_informer_s_embeddings_learn_an_offset(task):  # models/embed.py: Conv1d
 def test_the_embeddings_of_other_models_stay_as_they_were():
     embedding = build("Transformer", seq_len=96, pred_len=24).enc_embedding
     assert embedding.value_embedding.tokenConv.bias is None and embedding.temporal_embedding.embed.bias is None
+    assert PatchEmbedding(16, 12, 12, 0, 0).value_embedding.bias is None
 
 
 # --- Crossformer: Thinklab-SJTU/Crossformer c10c8ea, cross_models/cross_former.py: segments of 12, the window filled up
@@ -294,6 +311,36 @@ def test_crossformer_forecasts_the_first_steps_from_a_window_filled_in_front(tas
         torch.testing.assert_close(run(model, x), run(whole, filled(x))[:, :pred_len], atol=1e-5, rtol=1e-5)
 
 
+def embedded(state, x):
+    """cross_embed.py and cross_former.py: a linear map of each segment and the learned positions, nothing else."""
+    project = (state.get(f"enc_value_embedding.value_embedding.{part}") for part in ("weight", "bias"))
+    return F.linear(filled(x).transpose(1, 2).unfold(-1, 12, 12), *project) + state["enc_pos_embedding"]
+
+
+def before_norm(model, x):
+    """What the model embeds x as: the input of its first norm."""
+    seen = []
+    model.pre_norm.register_forward_pre_hook(lambda _, given: seen.append(given[0].clone()))
+    with torch.no_grad():
+        run(model, x)
+    return seen[0]
+
+
+@pytest.mark.parametrize("task", TASKS)
+@pytest.mark.parametrize("seq_len", [26, 96])
+def test_crossformer_s_only_positions_are_the_learned_ones(task, seq_len):
+    model, x = build("Crossformer", task, seq_len=seq_len, pred_len=24), windows(seq_len)
+    torch.testing.assert_close(before_norm(model, x), embedded(model.state_dict(), x))
+
+
+@pytest.mark.parametrize("task", TASKS)
+def test_crossformer_s_projection_learns_an_offset(task):  # self.linear = nn.Linear(seg_len, d_model)
+    model = build("Crossformer", task, seq_len=26, pred_len=24)
+    offset = model.enc_value_embedding.value_embedding.bias
+    assert offset is not None and offset.requires_grad and offset.abs().sum() > 0
+    torch.testing.assert_close(model.enc_value_embedding(torch.zeros(2, 3, 36)), offset.expand(2, 3, 3, -1))
+
+
 def test_crossformer_drops_out_where_the_authors_do(seen_dropout):
     run(build("Crossformer", seq_len=24, pred_len=36, factor=5, e_layers=1, dropout=0.3), windows(24))
 
@@ -322,11 +369,32 @@ def test_weights_that_would_forecast_something_else_are_refused(name, task, give
         load_weights(build(name, task, seed=1, **given), file)
 
 
-@pytest.mark.parametrize("name, task, pred_len", [
-    *[("Crossformer", task, 24) for task in TASKS],
-    *[("Crossformer", task, 20) for task in TASKS[2:]]])  # only a forecast has a horizon to cut
-def test_weights_of_an_unchanged_configuration_still_load(name, task, pred_len, tmp_path):
-    trained, x = build(name, task, seq_len=96, pred_len=pred_len).eval(), windows(96)
-    fresh = build(name, task, seed=1, seq_len=96, pred_len=pred_len).eval()
-    load_weights(fresh, before(trained, tmp_path / "checkpoint.pth"))
-    assert torch.equal(run(fresh, x), run(trained, x))
+def without_bias(state):
+    """The state as Crossformer had it when it added a fixed sinusoid to the learned positions and its projection had no bias."""
+    older = {name: value for name, value in state.items() if name not in ("revision", "enc_value_embedding.value_embedding.bias")}
+    return {**older, "enc_value_embedding.position_embedding.pe": PositionalEmbedding(16).pe}
+
+
+@pytest.mark.parametrize("prefix", ["", "module."])
+@pytest.mark.parametrize("task, pred_len", [*[(task, 24) for task in TASKS], *[(task, 20) for task in TASKS[2:]]])  # only a forecast has a horizon to cut
+def test_older_weights_of_whole_segments_forecast_as_before(task, pred_len, prefix, tmp_path):
+    older, x = without_bias(build("Crossformer", task, seq_len=96, pred_len=pred_len).state_dict()), windows(96)
+    torch.save({prefix + name: value for name, value in older.items()}, tmp_path / "checkpoint.pth")
+    model = build("Crossformer", task, seed=1, seq_len=96, pred_len=pred_len)
+    load_weights(model, tmp_path / "checkpoint.pth")
+    torch.testing.assert_close(before_norm(model, x), embedded(older, x) + PositionalEmbedding(16).pe[:, :8])
+    older["enc_value_embedding.value_embedding.bias"] = torch.zeros(16)
+    assert all(torch.equal(value, older[name]) for name, value in model.state_dict().items() if name not in ("revision", "enc_pos_embedding"))
+
+
+def test_older_weights_load_into_a_model_inside_another():
+    older, model = without_bias(build("Crossformer", seq_len=96, pred_len=24).state_dict()), build("Crossformer", seed=1, seq_len=96, pred_len=24)
+    nn.ModuleDict({"inner": model}).load_state_dict({"inner." + name: value for name, value in older.items()})
+    torch.testing.assert_close(before_norm(model, windows(96)), embedded(older, windows(96)) + PositionalEmbedding(16).pe[:, :8])
+
+
+def test_weights_without_a_bias_are_not_taken_for_older_ones():
+    state = build("Crossformer", seq_len=96, pred_len=24).state_dict()
+    state.pop("enc_value_embedding.value_embedding.bias", None)
+    with pytest.raises(RuntimeError, match="Missing key.*value_embedding.bias"):  # they hold no sinusoid: damaged, not old
+        build("Crossformer", seq_len=96, pred_len=24).load_state_dict(state)

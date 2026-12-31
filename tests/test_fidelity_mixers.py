@@ -1,4 +1,4 @@
-"""TSMixer, MultiPatchFormer, MICN, WPMixer and KANAD compute what their authors published, in the parts named here: each
+"""TSMixer, TiDE, MultiPatchFormer, MICN, WPMixer and KANAD compute what their authors published, in the parts named here: each
 reference is written from the paper's equations or the authors' forward pass and runs on the weights of the model."""
 import math
 from types import SimpleNamespace
@@ -23,6 +23,11 @@ def build(name, **settings):
     return build_model(name, **{**SMALL, **settings})
 
 
+def fixed_dropout(x, p=0.5, training=True, inplace=False):
+    """In place of every dropout: one that is missing, misplaced, extra or of another rate shows in the values."""
+    return (1 - p) * x + p * torch.sin(3 * x + 1) if training else x
+
+
 def windows(count=8, steps=96, channels=3):
     return torch.randn(count, steps, channels, generator=torch.Generator().manual_seed(1)).cumsum(1) + 5
 
@@ -45,13 +50,19 @@ def test_a_checkpoint_from_before_the_correction_is_refused_and_a_new_one_loads(
         load_model(folder)
 
 
-def test_a_multipatchformer_of_one_channel_keeps_its_old_checkpoints(tmp_path):
-    # with one channel there was nothing to mask: its forecast is the same with and without
-    model, x = build("MultiPatchFormer", enc_in=1).eval(), windows(channels=1)
-    folder = run_folder(tmp_path / "run", model)
-    torch.save({key: value for key, value in model.state_dict().items() if key != "revision"}, folder / "checkpoint.pth")
-    with torch.no_grad():
-        assert torch.equal(forecast(load_model(folder), x), forecast(model, x))
+@pytest.mark.parametrize("name, settings, added", [
+    ("MICN", {}, ["dec_embedding.value_embedding.tokenConv.bias", "dec_embedding.temporal_embedding.embed.bias"]),
+    ("MICN", dict(embed="fixed"), ["dec_embedding.value_embedding.tokenConv.bias"]),
+    ("MultiPatchFormer", {}, ["revin.affine_weight", "revin.affine_bias"]),
+    ("MultiPatchFormer", dict(enc_in=1), ["revin.affine_weight", "revin.affine_bias"])])
+@pytest.mark.parametrize("marked", [False, True])  # with the mark of an earlier correction, and without
+def test_weights_that_lack_the_added_parameters_are_refused(name, settings, added, marked, tmp_path):
+    model = build(name, **settings)
+    folder, state = run_folder(tmp_path / "run", model), model.state_dict()
+    assert set(added) < set(state)
+    torch.save({key: value for key, value in state.items() if key not in added and (marked or key != "revision")}, folder / "checkpoint.pth")
+    with pytest.raises(RuntimeError, match=added[0] if marked else "before a correction of the model"):
+        load_model(folder)
 
 
 # --- TSMixer: paper, section 4.1 and appendix B.3.2; google-research tsmixer/tsmixer_basic/models/tsmixer.py at b58316b
@@ -133,22 +144,60 @@ def test_tsmixer_trains_in_mixed_and_in_double_precision(dtype):
     assert all(weight.grad.isfinite().all() for weight in model.parameters())
 
 
+# --- TiDE: google-research tide/models.py at b58316b, MLPResidual and TideModel (Keras' Dense and LayerNormalization)
+
+TIDE = pytest.mark.parametrize("task, pred_len", [("long_term_forecast", 24), ("imputation", 0)])
+
+
+@TIDE
+def test_every_block_of_tide_normalises_as_keras(task, pred_len):
+    model, seen = build("TiDE", task_name=task, pred_len=pred_len, e_layers=2, d_layers=2).eval(), []
+    blocks = [model.feature_encoder, *model.encoders, *model.decoders, model.temporalDecoder]
+    with torch.no_grad():
+        for block in blocks:
+            block.ln.weight.uniform_(0.5, 1.5), block.ln.bias.uniform_(-1, 1)
+            block.register_forward_hook(lambda block, inputs, out: seen.append((block, inputs[0], out)))
+        marks = torch.rand(8, 120, 4) / 10
+        model(windows(), marks[:, :96], None, marks[:, 72:], *([torch.ones(8, 96, 3)] if task == "imputation" else []))
+        assert {block for block, *_ in seen} == set(blocks)
+        for block, x, out in seen:
+            y = block.fc2(F.relu(block.fc1(x))) + block.fc3(x)
+            spread = (y.var(-1, unbiased=False, keepdim=True) + 1e-3).sqrt()
+            close(out, (y - y.mean(-1, keepdim=True)) / spread * block.ln.weight + block.ln.bias)
+
+
+@TIDE
+def test_every_layer_of_tide_starts_as_keras_dense(task, pred_len):  # Glorot uniform and a bias of 0, as TSMixer's
+    drawn = {}
+    for seed in range(40):  # the smallest layer has 8 weights
+        torch.manual_seed(seed)
+        for name, layer in build_model("TiDE", **{**SMALL, "pred_len": pred_len}, task_name=task, e_layers=2, d_layers=2).named_modules():
+            if isinstance(layer, torch.nn.Linear):
+                assert not layer.bias.any(), name
+                drawn.setdefault(name, []).append(layer.weight.flatten() / math.sqrt(6 / (layer.in_features + layer.out_features)))
+    assert len(drawn) == 6 * 3 + 1
+    for name, values in drawn.items():
+        values = torch.cat(values)
+        assert 0.95 < values.abs().max() <= 1.00001, name
+        assert values.std().item() == pytest.approx(1 / math.sqrt(3), rel=0.15), name
+
+
 # --- MultiPatchFormer: paper, equation 4; bioinfoUQAM/MultiPatchFormer model/MultiPatchFormer_Encoder.py at 965e6bd
 
 # the heads lie side by side here and are interleaved there: the same up to the order of the output projection's weights
 
 @pytest.mark.parametrize("training", [False, True])
-def test_multipatchformer_attends_from_every_channel_to_every_channel(training):
-    layer = build("MultiPatchFormer").train(training).encoder_list_ch[0]
-    x, attention = torch.randn(4, 3, 16), layer.MHA
-    attention.inner_attention.dropout.p = 0  # the library drops attention weights in training, whatever --dropout is
+def test_multipatchformer_attends_from_every_channel_to_every_channel(training, monkeypatch):
+    monkeypatch.setattr(F, "dropout", fixed_dropout)  # after the attention and after the feed-forward, none on the attention weights
+    layer = build("MultiPatchFormer", dropout=0.3).train(training).encoder_list_ch[0]
+    x, attention, drop = torch.randn(4, 3, 16), layer.MHA, lambda x: fixed_dropout(x, 0.3, training)
     heads = lambda t: t.reshape(4, 3, 2, 8).transpose(1, 2)
     with torch.no_grad():
         reduced = layer.conv(x.transpose(1, 2)).transpose(1, 2)
         q, k, v = heads(attention.query_projection(x)), heads(attention.key_projection(reduced)), heads(attention.value_projection(reduced))
         mixed = (torch.softmax(q @ k.transpose(-1, -2) / math.sqrt(8), -1) @ v).transpose(1, 2).reshape(4, 3, 16)
-        y = layer.layerNormal_1(x + attention.out_projection(mixed))
-        close(layer(x)[0], layer.layerNormal_2(y + layer.feedforward(y)))
+        y = layer.layerNormal_1(x + drop(attention.out_projection(mixed)))
+        close(layer(x)[0], layer.layerNormal_2(y + drop(layer.feedforward(y))))
 
 
 def test_the_order_of_the_channels_does_not_matter_to_multipatchformer():
@@ -165,7 +214,6 @@ def test_multipatchformer_stays_causal_in_time(training):  # as the authors' cod
     layers, x = build("MultiPatchFormer", e_layers=3).train(training).encoder_list, torch.randn(2, 12, 16)
     assert len(layers) == 3
     for layer in layers:
-        layer.MHA.inner_attention.dropout.p = 0
         for patch in range(12):
             changed = x.clone()
             changed[:, patch] += 1
@@ -174,7 +222,101 @@ def test_multipatchformer_stays_causal_in_time(training):  # as the authors' cod
             assert (moved[:patch] == 0).all() and (moved[patch:] > 1e-5).all()
 
 
-# --- MICN: wanghq21/MICN models/local_global.py at 370c69b, FeedForwardNetwork and MIC.forward
+def test_multipatchformer_learns_a_scale_and_a_shift_per_channel_around_the_window():  # its RevIN, affine=True
+    model, x, seen = build("MultiPatchFormer").eval(), windows(), {}
+    learned = {name: value for name, value in model.named_parameters() if "affine" in name}
+    assert {name: tuple(value.shape) for name, value in learned.items()} == {"revin.affine_weight": (3,), "revin.affine_bias": (3,)}
+    for name in ("embedding_patch_1", *(f"out_linear_{i}" for i in range(1, 9))):
+        getattr(model, name).register_forward_hook(lambda _, inputs, out, name=name: seen.update({name: (inputs[0], out)}))
+
+    def network(z):  # between the two: what the patches are cut from, and the eight segments of the forecast
+        close(seen["embedding_patch_1"][0].reshape(z.shape), z)
+        return torch.cat([seen[f"out_linear_{i}"][1] for i in range(1, 9)], -1)
+
+    with torch.no_grad():
+        for value in learned.values():
+            value.uniform_(0.5, 1.5)
+        close(forecast(model, x), revin(x.transpose(1, 2), model, "revin", network).transpose(1, 2))
+    forecast(model, x).square().sum().backward()
+    assert all(value.grad.abs().min() > 0 for value in learned.values())
+
+
+# --- MICN: wanghq21/MICN models/embed.py and models/local_global.py at 370c69b
+
+@pytest.mark.parametrize("task, steps", [("long_term_forecast", 120), ("short_term_forecast", 120), ("imputation", 96)])  # with the horizon or without
+@pytest.mark.parametrize("embed", ["timeF", "fixed", "learned"])
+def test_micn_embeds_values_and_time_features_with_a_bias(embed, task, steps, monkeypatch):
+    monkeypatch.setattr(F, "dropout", fixed_dropout)
+    model, seen = build("MICN", task_name=task, pred_len=steps - 96, embed=embed, dropout=0.3).train(), []
+    parts = model.dec_embedding
+    value, time = parts.value_embedding.tokenConv, parts.temporal_embedding
+    layers = [value, time.embed] if embed == "timeF" else [value]  # a table of the hours and days has none
+    assert all(layer.bias is not None for layer in layers)
+    parts.register_forward_hook(lambda _, inputs, out: seen.append((*inputs, out)))
+    marks = torch.rand(8, steps, 4) if embed == "timeF" else torch.randint(1, 7, (8, steps, 4)).float()
+    with torch.no_grad():
+        for layer in layers:
+            layer.bias.uniform_(-1, 1)
+        if task == "imputation":
+            model(windows(), marks, None, None, torch.ones(8, 96, 3))  # as the experiment calls it
+        else:
+            forecast(model, windows(), marks[:, :96], marks)
+        (x, mark, out), = seen
+        assert mark is not None and torch.equal(mark, marks)
+        angle = torch.arange(float(steps))[:, None] / 10000 ** (torch.arange(0, 16, 2) / 16)
+        position = torch.stack([angle.sin(), angle.cos()], -1).flatten(1)
+        values = F.conv1d(F.pad(x.transpose(1, 2), (1, 1), mode="circular"), value.weight, value.bias).transpose(1, 2)
+        times = F.linear(mark, time.embed.weight, time.embed.bias) if embed == "timeF" else time(mark)
+        close(out, fixed_dropout(values + position + times, 0.3))
+
+
+def test_the_feed_forward_of_micn_starts_as_the_authors():  # Glorot uniform: up to sqrt(6 / (inputs + outputs)); the bias is 0
+    bound = math.sqrt(6 / (64 + 256))
+    for layer in (part for mic in build("MICN", d_model=64, d_layers=2).conv_trans.mic for part in (mic.conv1, mic.conv2)):
+        assert 0.95 * bound < layer.weight.abs().max() <= bound and not layer.bias.any()
+        assert layer.weight.std().item() == pytest.approx(bound / math.sqrt(3), rel=0.1)
+
+
+@pytest.mark.parametrize("steps", [48, 49, 96, 97, 100])
+@pytest.mark.parametrize("task", ["imputation", "anomaly_detection", "classification"])
+def test_the_global_convolution_of_micn_spans_the_steps_that_come_in(task, steps):
+    # no horizon is appended in these tasks, so --pred_len, 96 by default, changes nothing
+    def run(pred_len):
+        model, seen = build("MICN", task_name=task, seq_len=steps, pred_len=pred_len, num_class=2).eval(), []
+        for down, local in zip(model.conv_trans.mic[0].conv, model.conv_trans.mic[0].isometric_conv, strict=True):
+            for layer in (down, local):
+                layer.register_forward_hook(lambda *call: seen.append(call[2].shape[-1]))
+        mark = torch.ones(8, steps) if task == "classification" else None
+        with torch.no_grad():
+            out = model(windows(steps=steps), mark, None, None, torch.ones(8, steps, 3))
+        assert seen == [steps // 12 + 1] * 2 + [steps // 16 + 1] * 2  # one value for each downsampled step
+        return out
+
+    assert torch.equal(run(96), run(0))
+
+
+def test_micn_drops_out_after_each_tanh_and_in_the_feed_forward(monkeypatch):
+    # the authors' rate in these layers is 0.05, whatever --dropout is
+    monkeypatch.setattr(F, "dropout", fixed_dropout)
+    drop, x = lambda x: fixed_dropout(x, 0.05), torch.randn(4, 120, 16)
+
+    def norm(x, layer):
+        return F.layer_norm(x.transpose(1, 2), (16,), layer.weight, layer.bias).transpose(1, 2)
+
+    for layer in build("MICN", d_layers=2, dropout=0.3).train().conv_trans.mic:
+        parts = []
+        for size, down, local, up in zip((12, 16), layer.conv, layer.isometric_conv, layer.conv_trans, strict=True):
+            width = size + 1  # of the moving average
+            season = (x - F.pad(x.transpose(1, 2), (width // 2,) * 2, mode="replicate").unfold(-1, width, 1).mean(-1).transpose(1, 2)).transpose(1, 2)
+            short = drop(torch.tanh(F.conv1d(season, down.weight, down.bias, stride=size, padding=size // 2)))
+            mixed = drop(torch.tanh(F.conv1d(F.pad(short, (short.shape[-1] - 1, 0)), local.weight, local.bias)))
+            long = drop(torch.tanh(F.conv_transpose1d(norm(mixed + short, layer.norm), up.weight, up.bias, stride=size)))[..., :120]
+            parts.append(norm(long + season, layer.norm))
+        merged = F.conv2d(torch.stack(parts, 2), layer.merge.weight, layer.merge.bias).squeeze(2)
+        hidden = drop(F.relu(F.conv1d(merged, layer.conv1.weight, layer.conv1.bias)))
+        with torch.no_grad():
+            close(layer(x), norm(merged + F.conv1d(hidden, layer.conv2.weight, layer.conv2.bias), layer.norm2).transpose(1, 2))
+
 
 def run_micn(training):
     """What goes into and comes out of the parts of each MIC layer during a forecast."""
@@ -255,6 +397,27 @@ def test_wpmixer_normalises_the_window_and_each_wavelet_series(sizes, wavelet, l
             if "affine" in name:
                 value.uniform_(0.5, 1.5)
         close(forecast(model, x), revin(x.transpose(1, 2), model.wpmixerCore, "revin", network).transpose(1, 2), atol=1e-4)
+
+
+def test_wpmixer_drops_out_where_the_authors_mixers_do(monkeypatch):
+    monkeypatch.setattr(F, "dropout", fixed_dropout)
+    drop = lambda x: fixed_dropout(x, 0.3)
+
+    def expand(layers, x):  # a linear layer, GELU, dropout, a linear layer
+        first, last = (layer for layer in layers if isinstance(layer, torch.nn.Linear))
+        return drop(last(drop(F.gelu(first(x)))))
+
+    def mix(mixer, x):
+        x = mixer.norm2(expand(mixer.tMixer.layers, mixer.norm1(x).transpose(-1, -2)).transpose(-1, -2))
+        return x + expand(mixer.embeddingMixer, x)
+
+    for branch in build("WPMixer", level=2, dropout=0.3, embedding_dropout=0.2).train().wpmixerCore.resolutionBranch:
+        def network(z):
+            first = mix(branch.mixer1, fixed_dropout(branch.patch_embedding_layer(branch.patch_norm(branch.do_patching(z))), 0.2))
+            return branch.head(branch.norm(first + mix(branch.mixer2, first)))
+        x = torch.randn(4, 3, branch.input_seq)
+        with torch.no_grad():
+            close(branch(x), revin(x, branch, "revin", network))
 
 
 def test_a_branch_of_wpmixer_follows_the_level_and_the_spread_of_its_series():

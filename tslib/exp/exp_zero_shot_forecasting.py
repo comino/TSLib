@@ -26,6 +26,8 @@ class Exp_Zero_Shot_Forecast(Exp_Basic):
     def _build_model(self):
         if self.args.data == 'm4':  # M4 fixes the horizon, as in the short-term experiment
             self.args.pred_len = self.args.label_len = M4Meta.horizons_map[self.args.seasonal_patterns]
+        else:  # the start tokens are the end of the window; pretrained models read none
+            self.args.label_len = min(self.args.label_len, self.args.seq_len)
         model = self.model_dict[self.args.model](self.args).float()
 
         if self.args.use_multi_gpu and self.args.use_gpu:

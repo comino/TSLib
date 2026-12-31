@@ -51,7 +51,7 @@ class TFTTimeFeatureEmbedding(nn.Module):
     def __init__(self, d_model, embed_type='timeF', freq='h'):
         super(TFTTimeFeatureEmbedding, self).__init__()
         d_inp = get_known_len(embed_type, freq)
-        self.embed = nn.ModuleList([nn.Linear(1, d_model, bias=False) for _ in range(d_inp)])
+        self.embed = nn.ModuleList([nn.Linear(1, d_model) for _ in range(d_inp)])
 
     def forward(self, x):
         return torch.stack([embed(x[:,:,i].unsqueeze(-1)) for i, embed in enumerate(self.embed)], dim=-2)
@@ -104,28 +104,24 @@ class GLU(nn.Module):
 
 
 class GateAddNorm(nn.Module):
-    def __init__(self, input_size, output_size):
+    def __init__(self, input_size, output_size, dropout=0.0):
         super(GateAddNorm, self).__init__()
-        self.glu = GLU(input_size, input_size)
-        self.projection = nn.Linear(input_size, output_size) if input_size != output_size else nn.Identity()
-        self.layer_norm = nn.LayerNorm(output_size)
+        self.dropout = nn.Dropout(dropout)
+        self.glu = GLU(input_size, output_size)
+        self.layer_norm = nn.LayerNorm(output_size, eps=1e-3)
 
     def forward(self, x, skip_a):
-        x = self.glu(x)
-        x = x + skip_a
-        return self.layer_norm(self.projection(x))
+        return self.layer_norm(self.glu(self.dropout(x)) + skip_a)
 
 
 class GRN(nn.Module):
-    def __init__(self, input_size, output_size, hidden_size=None, context_size=None, dropout=0.0):
+    def __init__(self, input_size, hidden_size, output_size=None, context_size=None, dropout=0.0):
         super(GRN, self).__init__()
-        hidden_size = input_size if hidden_size is None else hidden_size
         self.lin_a = nn.Linear(input_size, hidden_size)
-        self.lin_c = nn.Linear(context_size, hidden_size) if context_size is not None else None
+        self.lin_c = nn.Linear(context_size, hidden_size, bias=False) if context_size is not None else None
         self.lin_i = nn.Linear(hidden_size, hidden_size)
-        self.dropout = nn.Dropout(dropout)
-        self.project_a = nn.Linear(input_size, hidden_size) if hidden_size != input_size else nn.Identity()
-        self.gate = GateAddNorm(hidden_size, output_size)
+        self.project_a = nn.Linear(input_size, output_size) if output_size is not None else nn.Identity()
+        self.gate = GateAddNorm(hidden_size, output_size or hidden_size, dropout)
 
     def forward(self, a: Tensor, c: Optional[Tensor] = None):
         # a: [B,T,d], c: [B,d]
@@ -133,15 +129,13 @@ class GRN(nn.Module):
         if c is not None:
             x = x + self.lin_c(c).unsqueeze(1)
         x = F.elu(x)
-        x = self.lin_i(x)
-        x = self.dropout(x)
-        return self.gate(x, self.project_a(a))
+        return self.gate(self.lin_i(x), self.project_a(a))
 
 
 class VariableSelectionNetwork(nn.Module):
-    def __init__(self, d_model, variable_num, dropout=0.0):
+    def __init__(self, d_model, variable_num, context_size=None, dropout=0.0):
         super(VariableSelectionNetwork, self).__init__()
-        self.joint_grn = GRN(d_model * variable_num, variable_num, hidden_size=d_model, context_size=d_model, dropout=dropout)
+        self.joint_grn = GRN(d_model * variable_num, d_model, output_size=variable_num, context_size=context_size, dropout=dropout)
         self.variable_grns = nn.ModuleList([GRN(d_model, d_model, dropout=dropout) for _ in range(variable_num)])
 
     def forward(self, x: Tensor, context: Optional[Tensor] = None):
@@ -182,6 +176,7 @@ class InterpretableMultiHeadAttention(nn.Module):
         self.d_head = configs.d_model // configs.n_heads
         self.qkv_linears = nn.Linear(configs.d_model, (2 * self.n_heads + 1) * self.d_head, bias=False)
         self.out_projection = nn.Linear(self.d_head, configs.d_model, bias=False)
+        self.head_dropout = nn.Dropout(configs.dropout)
         self.out_dropout = nn.Dropout(configs.dropout)
         self.scale = self.d_head ** -0.5
         example_len = configs.seq_len + configs.pred_len
@@ -202,7 +197,7 @@ class InterpretableMultiHeadAttention(nn.Module):
         attention_prob = F.softmax(attention_score, dim=3)  # [B,n,T,T]
 
         attention_out = torch.matmul(attention_prob, v.unsqueeze(1))  # [B,n,T,d]
-        attention_out = torch.mean(attention_out, dim=1)  # [B,T,d]
+        attention_out = torch.mean(self.head_dropout(attention_out), dim=1)  # [B,T,d]
         out = self.out_projection(attention_out)
         out = self.out_dropout(out)  # [B,T,d]
         return out
@@ -215,10 +210,10 @@ class TemporalFusionDecoder(nn.Module):
 
         self.history_encoder = nn.LSTM(configs.d_model, configs.d_model, batch_first=True)
         self.future_encoder = nn.LSTM(configs.d_model, configs.d_model, batch_first=True)
-        self.gate_after_lstm = GateAddNorm(configs.d_model, configs.d_model)
+        self.gate_after_lstm = GateAddNorm(configs.d_model, configs.d_model, configs.dropout)
         self.enrichment_grn = GRN(configs.d_model, configs.d_model, context_size=configs.d_model, dropout=configs.dropout)
         self.attention = InterpretableMultiHeadAttention(configs)
-        self.gate_after_attention = GateAddNorm(configs.d_model, configs.d_model)
+        self.gate_after_attention = GateAddNorm(configs.d_model, configs.d_model, configs.dropout)
         self.position_wise_grn = GRN(configs.d_model, configs.d_model, dropout=configs.dropout)
         self.gate_final = GateAddNorm(configs.d_model, configs.d_model)
         self.out_projection = nn.Linear(configs.d_model, configs.c_out)
@@ -227,7 +222,7 @@ class TemporalFusionDecoder(nn.Module):
         # history_input, future_input: [B,T,d]
         # c_c, c_h, c_e: [B,d]
         # LSTM
-        c = (c_c.unsqueeze(0), c_h.unsqueeze(0)) if c_c is not None and c_h is not None else None
+        c = (c_h.unsqueeze(0), c_c.unsqueeze(0)) if c_c is not None and c_h is not None else None
         historical_features, state = self.history_encoder(history_input, c)
         future_features, _ = self.future_encoder(future_input, state)
 
@@ -252,8 +247,28 @@ class TemporalFusionDecoder(nn.Module):
         return self.out_projection(out)
 
 
+def start_as_keras(module):
+    """The start values of the authors' Keras layers, for Module.apply."""
+    if isinstance(module, nn.Linear):
+        nn.init.xavier_uniform_(module.weight)
+        if module.bias is not None:
+            nn.init.zeros_(module.bias)
+    elif isinstance(module, nn.Embedding) and module.weight.requires_grad:
+        nn.init.uniform_(module.weight, -0.05, 0.05)
+    elif isinstance(module, nn.LSTM):
+        nn.init.xavier_uniform_(module.weight_ih_l0)
+        nn.init.orthogonal_(module.weight_hh_l0)
+        nn.init.zeros_(module.bias_ih_l0)
+        module.bias_ih_l0.data[module.hidden_size:2 * module.hidden_size] = 1  # the forget gate
+        nn.init.zeros_(module.bias_hh_l0).requires_grad_(False)  # Keras has one bias; two would learn at twice the rate
+    elif isinstance(module, InterpretableMultiHeadAttention):  # one Dense per head, applied after the whole's
+        for part in module.qkv_linears.weight.data.split(module.d_head):
+            nn.init.xavier_uniform_(part)
+
+
 class Model(Corrected):
-    corrected = 'its series are embedded by one linear map per value'
+    corrected = ('it computes what the authors\' code does: embeddings, gated residual networks, dropouts, normalisation, start values '
+                 'and static covariates')
 
     def __init__(self, configs):
         super(Model, self).__init__()
@@ -270,19 +285,22 @@ class Model(Corrected):
 
         self.embedding = TFTEmbedding(configs)
         self.static_encoder = StaticCovariateEncoder(configs.d_model, self.static_len, dropout=configs.dropout)
-        self.history_vsn = VariableSelectionNetwork(configs.d_model, self.observed_len + self.known_len, dropout=configs.dropout)
-        self.future_vsn = VariableSelectionNetwork(configs.d_model, self.known_len, dropout=configs.dropout)
+        self.history_vsn = VariableSelectionNetwork(configs.d_model, self.observed_len + self.known_len, configs.d_model, dropout=configs.dropout)
+        self.future_vsn = VariableSelectionNetwork(configs.d_model, self.known_len, configs.d_model, dropout=configs.dropout)
         self.temporal_fusion_decoder = TemporalFusionDecoder(configs)
+        self.apply(start_as_keras)
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         if x_mark_enc is None or x_mark_dec is None:  # all this model knows of the future
             raise ValueError('TemporalFusionTransformer needs the time features of the window and of the horizon: '
                              'tslib.forecast(model, x, x_mark, y_mark)')
-        # Normalization from Non-stationary Transformer
+        # Normalization from Non-stationary Transformer, but for the static series: it would leave zeros of them
+        static = x_enc[:, :, self.embedding.static_pos]
         means = x_enc.mean(1, keepdim=True).detach()
         x_enc = x_enc - means
         stdev = torch.sqrt(torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5)
         x_enc /= stdev
+        x_enc[:, :, self.embedding.static_pos] = static
 
         # Data embedding
         # static_input: [B,C,d], observed_input:[B,T,C,d], known_input: [B,T,C,d]

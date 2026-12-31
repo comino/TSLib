@@ -1,6 +1,6 @@
 # Reproduce a paper number
 
-`./scripts` holds one script per model and dataset, with the settings upstream ships. They are not always those of the paper: compare them with the paper's table before you quote a number (the TimesNet scripts for ETTh1, for example, use a smaller width).
+`./scripts` holds one script per model and dataset, with the settings upstream ships. They are not always those of the paper: compare them with the paper's table before you quote a number (the TimesNet scripts for ETTh1, for example, use a smaller width). The authors' code of MultiPatchFormer fixes `--d_model 256 --d_ff 512 --n_heads 16 --e_layers 1 --dropout 0.2`; the scripts here set 8 heads or leave them at the default, set no dropout, and take two layers for three horizons of ECL.
 
 ```bash
 bash ./scripts/long_term_forecast/ETT_script/TimesNet_ETTh1.sh   # long-term forecasting

@@ -121,13 +121,13 @@ def test_sundial_forecasts_on_the_pinned_transformers(monkeypatch, pred_len, pas
     assert model.model.calls == passes * 2 and not y.requires_grad
 
 
-@pytest.mark.parametrize("window, spread", [([10.0, 12.0], 2 ** 0.5), ([3.0, 3.0], 1e-5), ([1e-3, 3e-3], 2e-3 / 2 ** 0.5)])
+@pytest.mark.parametrize("window, spread", [([10.0, 12.0], 2 ** 0.5), ([3.0, 3.0], 1e-5), ([7.0], 1e-5), ([1e-3, 3e-3], 2e-3 / 2 ** 0.5)])
 def test_timemoe_is_given_the_window_as_the_authors_normalise_it(monkeypatch, window, spread):
     # their README: mean and seqs.std(dim=-1), the deviation of a sample; a model that answers 1 then forecasts mean + std
     monkeypatch.setattr(TimeMoE, "forward", lambda self, x, use_cache=None, max_horizon_length=None: SimpleNamespace(logits=1 + 0 * x))
     x = torch.tensor(window)[None, :, None]
     y = hub_model(monkeypatch, "TimeMoE", 1)(x, None, None, None)
-    torch.testing.assert_close(y, x.mean(1, keepdim=True) + spread, rtol=0, atol=5e-6)  # a constant window gets a small floor, no NaN
+    torch.testing.assert_close(y, x.mean(1, keepdim=True) + spread, rtol=0, atol=5e-6)  # a constant window or a single value gets a small floor, no NaN
 
 
 @pytest.mark.parametrize("model, source", [  # the commits whose forecasts were compared with the authors' own generate()
@@ -237,15 +237,17 @@ def zero_shot(monkeypatch, tmp_path, options):
     return [np.load(folder / f"{name}.npy") for name in ("pred", "true", "metrics")]
 
 
+@pytest.mark.parametrize("option, start", [("--label_len 4", 4), ("", 8), ("--label_len 9", 8)])  # the default is 48, the window has 8 steps
 @pytest.mark.parametrize("pred_len", [1, 3])
-def test_a_zero_shot_run_on_a_csv_scores_every_window_of_the_test_split(tirex, monkeypatch, tmp_path, pred_len):
+def test_a_zero_shot_run_on_a_csv_scores_every_window_of_the_test_split(tirex, decoder, monkeypatch, tmp_path, pred_len, option, start):
     t = np.arange(100.0)
     pd.DataFrame({"date": pd.date_range("2024-01-01", periods=100, freq="h"), "a": t, "b": -t}).to_csv(tmp_path / "data.csv", index=False)
-    pred, true, metrics = zero_shot(monkeypatch, tmp_path, f"--data custom --data_path data.csv --target b --seq_len 8 --label_len 4 --pred_len {pred_len} --batch_size 4 --inverse")
+    pred, true, metrics = zero_shot(monkeypatch, tmp_path, f"--data custom --data_path data.csv --target b --seq_len 8 {option} --pred_len {pred_len} --batch_size 4 --inverse")
     ahead = np.arange(80, 100 - pred_len + 1)[:, None] + np.arange(pred_len)  # 70% train, 10% validation, 20% test
     np.testing.assert_allclose(true, np.stack([ahead, -ahead], -1), atol=1e-3)
     np.testing.assert_allclose(pred, true, atol=1e-3)  # lines, forecast by a line
     assert {len(x) for x in tirex.windows[:4]} == {4} and metrics[0] < 1e-3
+    assert len(decoder[0][0]) == 4 * (start + pred_len) * 2  # windows, steps, series
 
 
 def write_m4(folder, history, held_out, pattern="Yearly"):  # the files' format: one row per series, NaN after its end

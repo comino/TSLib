@@ -6,6 +6,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from tests.test_bughunt_exp import bare
 from tslib.data_provider import data_factory
 from tslib.exp.exp_classification import Exp_Classification
 
@@ -89,3 +90,19 @@ def test_classification_validation(monkeypatch, batch_size, targets, batch_lengt
     for batch, original in zip(batches, original_batches):
         for tensor, original_tensor in zip(batch, original):
             torch.testing.assert_close(tensor, original_tensor)
+
+
+def test_the_reported_accuracy_is_that_of_the_test_split(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    targets = {"TRAIN": [0, 1, 2], "TEST": [0, 2, 0]}  # FixedLogits gives the classes 0, 1, 2
+
+    class Samples(list):
+        normalizer = class_names = None  # what the experiment takes from the training split
+
+    monkeypatch.setitem(data_factory.data_dict, "UEA", lambda flag, **_: Samples(
+        (torch.full((3, 1), float(index)), torch.tensor([target])) for index, target in enumerate(targets[flag])))
+    experiment = bare(Exp_Classification, FixedLogits(), task_name="classification", data="UEA", seq_len=3, batch_size=2)
+    experiment.class_names = None  # set by __init__
+    experiment.test("run")
+    told = (tmp_path / "results/run/result_classification.txt").read_text().split("accuracy:")[1]
+    assert float(told) == pytest.approx(1 / 3)

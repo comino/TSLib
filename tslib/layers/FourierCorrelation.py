@@ -26,6 +26,12 @@ def get_frequency_modes(seq_len, modes=64, mode_select_method='random'):
     return index
 
 
+def rfft(x, n=None, dim=-1):
+    """In full precision, also under mixed precision: 16 bits hold neither the products of the spectra nor their tanh, and CUDA
+    transforms them for powers of two only. The products after it are of complex numbers, which mixed precision leaves alone."""
+    return torch.fft.rfft(x.to(torch.promote_types(x.dtype, torch.float)), n, dim=dim)
+
+
 class SavedModes(nn.Module):
     """Keeps the selected frequencies in the state dict; a checkpoint from before loads with the model's own, and says so."""
 
@@ -63,35 +69,19 @@ class FourierBlock(nn.Module):
             self.scale * torch.rand(self.n_heads, in_channels // self.n_heads, out_channels // self.n_heads,
                                     len(self.index), dtype=torch.float))
 
-    # Complex multiplication
-    def compl_mul1d(self, order, x, weights):
-        x_flag = True
-        w_flag = True
-        if not torch.is_complex(x):
-            x_flag = False
-            x = torch.complex(x, torch.zeros_like(x).to(x.device))
-        if not torch.is_complex(weights):
-            w_flag = False
-            weights = torch.complex(weights, torch.zeros_like(weights).to(weights.device))
-        if x_flag or w_flag:
-            return torch.complex(torch.einsum(order, x.real, weights.real) - torch.einsum(order, x.imag, weights.imag),
-                                 torch.einsum(order, x.real, weights.imag) + torch.einsum(order, x.imag, weights.real))
-        else:
-            return torch.einsum(order, x.real, weights.real)
-
     def forward(self, q, k, v, mask):
         # size = [B, L, H, E]
         B, L, H, E = q.shape
         x = q.permute(0, 2, 3, 1)
         # Compute Fourier coefficients
-        x_ft = torch.fft.rfft(x, dim=-1)
+        x_ft = rfft(x)
         # Perform Fourier neural operations
         out_ft = torch.zeros(B, H, E, L // 2 + 1, device=x.device, dtype=torch.promote_types(x_ft.dtype, torch.cfloat))
         for wi, i in enumerate(self.index):
             if i >= x_ft.shape[3] or wi >= out_ft.shape[3]:
                 continue
-            out_ft[:, :, :, wi] = self.compl_mul1d("bhi,hio->bho", x_ft[:, :, :, i],
-                                                   torch.complex(self.weights1, self.weights2)[:, :, :, wi])
+            out_ft[:, :, :, wi] = torch.einsum("bhi,hio->bho", x_ft[:, :, :, i],
+                                               torch.complex(self.weights1, self.weights2)[:, :, :, wi])
         # Return to time domain
         x = torch.fft.irfft(out_ft, n=x.size(-1))
         return (x, None)
@@ -102,7 +92,7 @@ class FourierCrossAttention(nn.Module):
     index_kv = property(lambda self: self.modes_kv.tolist())
 
     def __init__(self, in_channels, out_channels, seq_len_q, seq_len_kv, modes=64, mode_select_method='random',
-                 activation='tanh', policy=0, num_heads=8):
+                 activation='tanh', policy=0, num_heads=8, constant_queries=False):
         super(FourierCrossAttention, self).__init__()
         print(' fourier enhanced cross attention used!')
         """
@@ -112,7 +102,10 @@ class FourierCrossAttention(nn.Module):
         self.in_channels = in_channels
         self.out_channels = out_channels
         # get modes for queries and keys (& values) on frequency domain
-        self.register_buffer('modes_q', torch.tensor(get_frequency_modes(seq_len_q, modes=modes, mode_select_method=mode_select_method)))
+        modes_q = get_frequency_modes(seq_len_q, modes=modes, mode_select_method=mode_select_method)
+        if constant_queries and modes_q:
+            modes_q[0] = 0  # all that queries have which are the same at every step
+        self.register_buffer('modes_q', torch.tensor(modes_q))
         self.register_buffer('modes_kv', torch.tensor(get_frequency_modes(seq_len_kv, modes=modes, mode_select_method=mode_select_method)))
 
         print('modes_q={}, index_q={}'.format(len(self.index_q), self.index_q))
@@ -124,22 +117,6 @@ class FourierCrossAttention(nn.Module):
         self.weights2 = nn.Parameter(
             self.scale * torch.rand(num_heads, in_channels // num_heads, out_channels // num_heads, len(self.index_q), dtype=torch.float))
 
-    # Complex multiplication
-    def compl_mul1d(self, order, x, weights):
-        x_flag = True
-        w_flag = True
-        if not torch.is_complex(x):
-            x_flag = False
-            x = torch.complex(x, torch.zeros_like(x).to(x.device))
-        if not torch.is_complex(weights):
-            w_flag = False
-            weights = torch.complex(weights, torch.zeros_like(weights).to(weights.device))
-        if x_flag or w_flag:
-            return torch.complex(torch.einsum(order, x.real, weights.real) - torch.einsum(order, x.imag, weights.imag),
-                                 torch.einsum(order, x.real, weights.imag) + torch.einsum(order, x.imag, weights.real))
-        else:
-            return torch.einsum(order, x.real, weights.real)
-
     def forward(self, q, k, v, mask):
         # size = [B, L, H, E]
         B, L, H, E = q.shape
@@ -148,13 +125,13 @@ class FourierCrossAttention(nn.Module):
         xv = v.permute(0, 2, 3, 1)
 
         # Compute Fourier coefficients
-        xq_ft = torch.fft.rfft(xq, dim=-1)
+        xq_ft = rfft(xq)
         xq_ft_ = torch.zeros(B, H, E, len(self.index_q), device=xq.device, dtype=torch.promote_types(xq_ft.dtype, torch.cfloat))
         for i, j in enumerate(self.index_q):
             if j >= xq_ft.shape[3]:
                 continue
             xq_ft_[:, :, :, i] = xq_ft[:, :, :, j]
-        xk_ft = torch.fft.rfft(xk, dim=-1)
+        xk_ft = rfft(xk)
         xk_ft_ = torch.zeros(B, H, E, len(self.index_kv), device=xq.device, dtype=torch.promote_types(xk_ft.dtype, torch.cfloat))
         for i, j in enumerate(self.index_kv):
             if j >= xk_ft.shape[3]:
@@ -162,7 +139,7 @@ class FourierCrossAttention(nn.Module):
             xk_ft_[:, :, :, i] = xk_ft[:, :, :, j]
 
         # perform attention mechanism on frequency domain
-        xqk_ft = (self.compl_mul1d("bhex,bhey->bhxy", xq_ft_, xk_ft_))
+        xqk_ft = torch.einsum("bhex,bhey->bhxy", xq_ft_, xk_ft_)
         if self.activation == 'tanh':
             xqk_ft = xqk_ft.tanh()
         elif self.activation == 'softmax':
@@ -170,8 +147,8 @@ class FourierCrossAttention(nn.Module):
             xqk_ft = torch.complex(xqk_ft, torch.zeros_like(xqk_ft))
         else:
             raise Exception('{} actiation function is not implemented'.format(self.activation))
-        xqkv_ft = self.compl_mul1d("bhxy,bhey->bhex", xqk_ft, xk_ft_)
-        xqkvw = self.compl_mul1d("bhex,heox->bhox", xqkv_ft, torch.complex(self.weights1, self.weights2))
+        xqkv_ft = torch.einsum("bhxy,bhey->bhex", xqk_ft, xk_ft_)
+        xqkvw = torch.einsum("bhex,heox->bhox", xqkv_ft, torch.complex(self.weights1, self.weights2))
         out_ft = torch.zeros(B, H, E, L // 2 + 1, device=xq.device, dtype=torch.promote_types(xqkvw.dtype, torch.cfloat))
         for i, j in enumerate(self.index_q):
             if i >= xqkvw.shape[3] or j >= out_ft.shape[3]:

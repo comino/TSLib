@@ -3,6 +3,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from tslib.layers.Embed import time_feature_dim
 from tslib.layers.StandardNorm import masked_standardize
+from tslib.models.TSMixer import dense
 
 
 class LayerNorm(nn.Module):
@@ -14,7 +15,7 @@ class LayerNorm(nn.Module):
         self.bias = nn.Parameter(torch.zeros(ndim)) if bias else None
 
     def forward(self, input):
-        return F.layer_norm(input, self.weight.shape, self.weight, self.bias, 1e-5)
+        return F.layer_norm(input, self.weight.shape, self.weight, self.bias, 1e-3)  # Keras' epsilon, as the authors'
 
 
 
@@ -22,9 +23,9 @@ class ResBlock(nn.Module):
     def __init__(self, input_dim, hidden_dim, output_dim, dropout=0.1, bias=True): 
         super().__init__()
 
-        self.fc1 = nn.Linear(input_dim, hidden_dim, bias=bias) 
-        self.fc2 = nn.Linear(hidden_dim, output_dim, bias=bias)
-        self.fc3 = nn.Linear(input_dim, output_dim, bias=bias)
+        self.fc1 = dense(input_dim, hidden_dim, bias=bias) 
+        self.fc2 = dense(hidden_dim, output_dim, bias=bias)
+        self.fc3 = dense(input_dim, output_dim, bias=bias)
         self.dropout = nn.Dropout(dropout)
         self.relu = nn.ReLU()
         self.ln = LayerNorm(output_dim, bias=bias)
@@ -68,23 +69,23 @@ class Model(nn.Module):
 
         flatten_dim = self.seq_len + (self.seq_len + self.pred_len) * self.feature_encode_dim
 
-        def hidden(n):  # n blocks with their own weights; one is drawn even for n = 0, as upstream did: same initial weights
-            return [ResBlock(self.hidden_dim, self.res_hidden, self.hidden_dim, dropout, bias) for _ in range(max(n, 1))][:n]
+        def hidden(n):  # n blocks with their own weights
+            return [ResBlock(self.hidden_dim, self.res_hidden, self.hidden_dim, dropout, bias) for _ in range(n)]
 
         self.feature_encoder = ResBlock(self.feature_dim, self.res_hidden, self.feature_encode_dim, dropout, bias)
         self.encoders = nn.Sequential(ResBlock(flatten_dim, self.res_hidden, self.hidden_dim, dropout, bias),*hidden(self.encoder_num - 1))
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':
             self.decoders = nn.Sequential(*hidden(self.decoder_num - 1),ResBlock(self.hidden_dim, self.res_hidden, self.decode_dim * self.pred_len, dropout, bias))
             self.temporalDecoder = ResBlock(self.decode_dim + self.feature_encode_dim, self.temporalDecoderHidden, 1, dropout, bias)
-            self.residual_proj = nn.Linear(self.seq_len, self.pred_len, bias=bias)
+            self.residual_proj = dense(self.seq_len, self.pred_len, bias=bias)
         if self.task_name == 'imputation':
             self.decoders = nn.Sequential(*hidden(self.decoder_num - 1),ResBlock(self.hidden_dim, self.res_hidden, self.decode_dim * self.seq_len, dropout, bias))
             self.temporalDecoder = ResBlock(self.decode_dim + self.feature_encode_dim, self.temporalDecoderHidden, 1, dropout, bias)
-            self.residual_proj = nn.Linear(self.seq_len, self.seq_len, bias=bias)
+            self.residual_proj = dense(self.seq_len, self.seq_len, bias=bias)
         if self.task_name == 'anomaly_detection':
             self.decoders = nn.Sequential(*hidden(self.decoder_num - 1),ResBlock(self.hidden_dim, self.res_hidden, self.decode_dim * self.seq_len, dropout, bias))
             self.temporalDecoder = ResBlock(self.decode_dim + self.feature_encode_dim, self.temporalDecoderHidden, 1, dropout, bias)
-            self.residual_proj = nn.Linear(self.seq_len, self.seq_len, bias=bias)
+            self.residual_proj = dense(self.seq_len, self.seq_len, bias=bias)
             
         
     def forecast(self, x_enc, x_mark_enc, x_dec, batch_y_mark):

@@ -6,7 +6,8 @@ import torch
 from tslib import default_args
 from tslib.utils import augmentation
 from tslib.utils.dtw import shape_dtw
-from tslib.utils.metrics import CORR
+from tslib.utils.losses import mase_loss
+from tslib.utils.metrics import CORR, metric
 from tslib.utils.tools import EarlyStopping
 
 RAMP = np.arange(12.).reshape(-1, 1)
@@ -17,6 +18,17 @@ def test_corr_of_a_perfectly_correlated_forecast_is_one():
     # Pearson correlation, LSTNet's CORR: sum(a*b) / sqrt(sum(a^2) * sum(b^2)) per channel; pred = 2*true + 1 gives 1
     true = np.array([[1., 10.], [2., 30.], [3., 20.], [5., 40.]])
     assert CORR(2 * true + 1, true) == pytest.approx(1.0)
+
+
+def test_the_metrics_of_a_forecast_by_hand():
+    # errors 0 and 2 of the values 1 and 4: MAE, MSE, RMSE as the root of the MSE over everything, MAPE, MSPE
+    assert metric(np.array([[[1., 6.]]]), np.array([[[1., 4.]]])) == pytest.approx((1, 2, 2 ** 0.5, 0.25, 0.125))
+
+
+def test_mase_scales_each_series_by_its_own_history():
+    # Hyndman and Koehler 2006: the error over the mean absolute error of the naive forecast in the same series, here 1 and 3
+    history, ones = torch.tensor([[1., 2., 3.], [1., 4., 7.]]), torch.ones(2, 1)
+    assert mase_loss()(history, 1, 4 * ones, ones, ones).item() == pytest.approx((3 / 1 + 3 / 3) / 2)
 
 
 def test_early_stopping_keeps_the_best_checkpoint_when_the_loss_becomes_nan(tmp_path):
