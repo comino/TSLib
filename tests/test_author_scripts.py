@@ -266,8 +266,10 @@ def test_times2d_starts_with_small_random_positions(seq_len, tokens):
     model = build_model("Times2D", seq_len=seq_len, pred_len=96, enc_in=2, d_model=64, d_ff=8, n_heads=4, patch_length=[48, 32, 16, 6, 3])
     positions = [backbone[0].W_pos for backbone in model.model.backbone]
     assert [tuple(position.shape) for position in positions] == [(count, 64) for count in tokens]
+    model(torch.randn(2, seq_len, 2)).square().mean().backward()
     for position in positions:
-        assert position.requires_grad and 0.019 < position.abs().max() <= 0.02
+        assert position.grad.abs().max() > 0  # they reach the forecast and are trained
+        assert 0.019 < position.abs().max() <= 0.02
         assert abs(position.mean()) < 0.002 and position.std().item() == pytest.approx(0.02 / 3 ** 0.5, rel=0.1)  # of a uniform draw
 
 
