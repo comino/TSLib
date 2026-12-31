@@ -1,5 +1,5 @@
-import copy
 import hashlib
+import io
 import json
 import os
 import tempfile
@@ -118,16 +118,16 @@ class EarlyStopping:
         if self.verbose:
             print(f'Validation loss decreased ({self.val_loss_min:.6f} --> {val_loss:.6f}).  Saving model ...')
         save_run(path, model, self.args, self.data)
-        self.best = model.state_dict()
-        for name, state in self.best.items():
-            self.best[name] = state.to('cpu', copy=True) if torch.is_tensor(state) else copy.deepcopy(state)
+        self.best = io.BytesIO()  # a copy as in the file: also of state that is no tensor, or that two modules share
+        torch.save(model.state_dict(), self.best)
         self.val_loss_min = val_loss
 
     def restore(self, model):
         """Give the model its best weights back. Not from the folder: a run of the same name may have written there since."""
         if self.best is None:
             raise ValueError('nothing was trained: pass --train_epochs of at least 1, or --is_training 0 to test a saved model')
-        model.load_state_dict(self.best)
+        self.best.seek(0)
+        model.load_state_dict(torch.load(self.best, weights_only=False))  # written by this very run
 
 
 class dotdict(dict):

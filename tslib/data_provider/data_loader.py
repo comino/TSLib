@@ -50,11 +50,11 @@ class WindowDataset(Dataset):
 
     def scaled(self, table, train):
         """The table's values, each series scaled by its first `train` rows."""
-        late = table.columns[table[:train].isna().all()]
+        self.scaler.fit(table[:train].values)
+        late = table.columns[np.isnan(self.scaler.mean_)]
         if self.history() == 0 and len(late):  # imputation takes NaN for a gap: it would skip the values that have no scale
             raise ValueError(f'{", ".join(map(str, late))} has no value in the first {train} rows, the training part, which gives '
                              'the scale: leave the series out, or start the table where it has values')
-        self.scaler.fit(table[:train].values)
         return self.scaler.transform(table.values)
 
     def set_windows(self, data, data_stamp):
@@ -167,8 +167,7 @@ class Dataset_ETT_hour(WindowDataset):
         else:
             data = df_data.values
 
-        df_stamp = df_raw[['date']][border1:border2]
-        df_stamp['date'] = read_dates(df_stamp.date, self.freq)
+        df_stamp = read_dates(df_raw['date'], self.freq)[border1:border2].to_frame()
         if self.timeenc == 0:
             df_stamp['month'] = df_stamp.date.apply(lambda row: row.month, 1)
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
@@ -243,8 +242,7 @@ class Dataset_ETT_minute(WindowDataset):
         else:
             data = df_data.values
 
-        df_stamp = df_raw[['date']][border1:border2]
-        df_stamp['date'] = read_dates(df_stamp.date, self.freq)
+        df_stamp = read_dates(df_raw['date'], self.freq)[border1:border2].to_frame()
         if self.timeenc == 0:
             df_stamp['month'] = df_stamp.date.apply(lambda row: row.month, 1)
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
@@ -329,8 +327,7 @@ class Dataset_Custom(WindowDataset):
         else:
             data = df_data.values
 
-        df_stamp = df_raw[['date']][border1:border2]
-        df_stamp['date'] = read_dates(df_stamp.date, self.freq)
+        df_stamp = read_dates(df_raw['date'], self.freq)[border1:border2].to_frame()
         if self.timeenc == 0:
             df_stamp['month'] = df_stamp.date.apply(lambda row: row.month, 1)
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)

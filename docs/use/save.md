@@ -45,6 +45,7 @@ x = ((window - mean) / std)[None]                            # [1, seq_len, seri
 dates = pd.to_datetime(read_dates(frame["date"], args.freq).values, utc=True)    # as the run read them
 step = "B" if args.freq.lower() == "b" else pd.infer_freq(dates)    # from the whole file, so that it can tell business days
 assert step and not step.lower().endswith("bh"), "irregular dates or business hours: write the future ones down yourself"
+assert step.lower() != "b" or dates.dayofweek.max() < 5, "business days that are others in UTC: write the future ones down yourself"
 ahead = pd.date_range(dates[-1], periods=args.pred_len + 1, freq=step)[1:]
 stamps = dates[-args.seq_len:].append(ahead)
 marks = torch.tensor(time_features(stamps, freq=args.freq).T, dtype=torch.float32)[None]

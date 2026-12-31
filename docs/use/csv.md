@@ -20,7 +20,7 @@ Install the package with the `plot` extra, then:
 python -m tslib.cli --task_name long_term_forecast --is_training 1 --model_id my_data --model DLinear --data custom --root_path ./ --data_path my_data.csv --features M --target load --freq h --seq_len 96 --label_len 48 --pred_len 24 --enc_in 3 --dec_in 3 --c_out 3 --train_epochs 10
 ```
 
-- `date`: any format that pandas reads. Dates without separators are read by their digits: `20240101`, `2024010112`, also with minutes and seconds, one length for the whole column; with a yearly `--freq` also `2024`. Other numbers, such as a count or Unix time, are refused.
+- `date`: any format that pandas reads, as text. Dates without separators are read by their digits: `20240101`, `2024010112`, also with minutes and seconds, one length for the whole column; with a yearly `--freq` also `2024`. Other numbers, such as a count or Unix time, are refused.
 - `--features`: `M` forecasts all series from all series, `S` one series from itself, `MS` one series from all.
 - `--enc_in`, `--dec_in`, `--c_out`: the number of series the model sees: all of the file with `M` (here 3), 1 with `S`.
 - `--freq`: the step of your data: `h` hourly, `t` minutely, `d` daily, `w` weekly, `m` monthly, `A` or `YE` yearly. Yearly dates carry no calendar feature: the models get one column of zeros for it, which iTransformer and others that treat a feature as a series read as an extra series of zeros.

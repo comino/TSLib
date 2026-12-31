@@ -12,6 +12,7 @@
 # express or implied. See the License for the specific language governing
 # permissions and limitations under the License.
 
+from numbers import Real
 from typing import List
 
 import re
@@ -156,8 +157,12 @@ def read_dates(column, freq='h'):
     """A table's dates. pandas takes a number for nanoseconds since 1970, so 20240101 and 2024010112 are read by their digits,
     and a yearly table's 2024. A column with a number that is no such date, or with two lengths of them, is refused."""
     text = column.astype(str)
-    if pd.to_numeric(text, errors='coerce').isna().all():
-        return pd.to_datetime(column)
+    number = text.str.fullmatch(r'\d+') | column.notna() & column.map(lambda value: isinstance(value, Real))
+    if not number.any():
+        dates = pd.to_datetime(column)
+        if len(dates) and dates.isna().all():
+            raise ValueError('the column date holds no date: write them as %Y-%m-%d %H:%M:%S')
+        return dates
     formats = {8: '%Y%m%d', 10: '%Y%m%d%H', 12: '%Y%m%d%H%M', 14: '%Y%m%d%H%M%S', **({4: '%Y'} if base_freq(freq) == 'a' else {})}
     written = formats.get(len(text.iloc[0]), '')
     dates = pd.to_datetime(text, format=written, errors='coerce')
