@@ -167,7 +167,7 @@ class Dataset_ETT_hour(WindowDataset):
         else:
             data = df_data.values
 
-        df_stamp = read_dates(df_raw['date'], self.freq)[border1:border2].to_frame()
+        df_stamp = read_dates(df_raw['date'][border1:border2], self.freq).to_frame()
         if self.timeenc == 0:
             df_stamp['month'] = df_stamp.date.apply(lambda row: row.month, 1)
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
@@ -242,7 +242,7 @@ class Dataset_ETT_minute(WindowDataset):
         else:
             data = df_data.values
 
-        df_stamp = read_dates(df_raw['date'], self.freq)[border1:border2].to_frame()
+        df_stamp = read_dates(df_raw['date'][border1:border2], self.freq).to_frame()
         if self.timeenc == 0:
             df_stamp['month'] = df_stamp.date.apply(lambda row: row.month, 1)
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
@@ -327,7 +327,7 @@ class Dataset_Custom(WindowDataset):
         else:
             data = df_data.values
 
-        df_stamp = read_dates(df_raw['date'], self.freq)[border1:border2].to_frame()
+        df_stamp = read_dates(df_raw['date'][border1:border2], self.freq).to_frame()
         if self.timeenc == 0:
             df_stamp['month'] = df_stamp.date.apply(lambda row: row.month, 1)
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)

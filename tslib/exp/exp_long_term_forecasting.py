@@ -185,7 +185,7 @@ class Exp_Long_Term_Forecast(Exp_Basic):
             if not rate:
                 adjust_learning_rate(model_optim, epoch + 1, self.args)
 
-        early_stopping.restore(self.model)
+        early_stopping.restore(self.model, self.device)
         return self.model
 
     @torch.no_grad()

@@ -123,7 +123,7 @@ class Exp_Short_Term_Forecast(Exp_Basic):
 
             adjust_learning_rate(model_optim, epoch + 1, self.args)
 
-        early_stopping.restore(self.model)
+        early_stopping.restore(self.model, self.device)
         return self.model
 
     def vali(self, train_loader, vali_loader, criterion):

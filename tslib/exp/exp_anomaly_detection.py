@@ -121,7 +121,7 @@ class Exp_Anomaly_Detection(Exp_Basic):
                 break
             adjust_learning_rate(model_optim, epoch + 1, self.args)
 
-        early_stopping.restore(self.model)
+        early_stopping.restore(self.model, self.device)
         return self.model
 
     def test(self, setting, test=0):

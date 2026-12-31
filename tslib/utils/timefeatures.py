@@ -154,8 +154,8 @@ def time_features_from_frequency_str(freq_str: str) -> List[TimeFeature]:
 
 
 def read_dates(column, freq='h'):
-    """A table's dates. pandas takes a number for nanoseconds since 1970, so 20240101 and 2024010112 are read by their digits,
-    and a yearly table's 2024. A column with a number that is no such date, or with two lengths of them, is refused."""
+    """The dates of a table or a split. pandas takes a number for nanoseconds since 1970, so 20240101 and 2024010112 are read
+    by their digits, and a yearly table's 2024. A number that is no such date is refused, and so are two lengths of them."""
     text = column.astype(str)
     number = text.str.fullmatch(r'\d+') | column.notna() & column.map(lambda value: isinstance(value, Real))
     if not number.any():

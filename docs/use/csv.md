@@ -44,6 +44,6 @@ The command line tests on the end of your file; it does not forecast beyond it. 
 
 To use the trained model from Python, with the scaling of the run: [`load_model`](save.md).
 
-Two runs whose `<run name>` is the same share these folders, for example two that differ in `--run_seed` or `--learning_rate` only. Each tests and prints the errors of its own weights, but the folders keep the files of the one that wrote last: give each its own `--des`.
+Two runs whose `<run name>` is the same share these folders, for example two that differ in `--run_seed` or `--learning_rate` only. Each tests the weights it trained, but if they overlap, the folders can hold files of both: give each its own `--des`.
 
 All arguments: [command line reference](../reference/cli.md).

@@ -146,7 +146,7 @@ class Exp_Classification(Exp_Basic):
                 print("Early stopping")
                 break
 
-        early_stopping.restore(self.model)
+        early_stopping.restore(self.model, self.device)
         return self.model
 
     def test(self, setting, test=0):
