@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import json
 import os
@@ -118,8 +119,8 @@ class EarlyStopping:
             print(f'Validation loss decreased ({self.val_loss_min:.6f} --> {val_loss:.6f}).  Saving model ...')
         save_run(path, model, self.args, self.data)
         self.best = model.state_dict()
-        for name, weight in self.best.items():
-            self.best[name] = weight.to('cpu', copy=True)
+        for name, state in self.best.items():
+            self.best[name] = state.to('cpu', copy=True) if torch.is_tensor(state) else copy.deepcopy(state)
         self.val_loss_min = val_loss
 
     def restore(self, model):

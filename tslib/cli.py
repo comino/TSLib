@@ -97,7 +97,7 @@ def build_parser():
                         help='learning rate schedule. Per epoch: type1 (halves), type2, type3, cosine. '
                              'Per optimizer step, long-term forecasting only: constant, warmup_cosine')
     parser.add_argument('--use_amp', action='store_true', default=False,
-                        help='use automatic mixed precision; long-term and zero-shot forecasting only')
+                        help='use automatic mixed precision; long-term and zero-shot forecasting, and WPMixer on M4')
 
     # training recipe of long-term forecasting; without these a run trains as upstream's
     parser.add_argument('--optim', type=str, default='adam', choices=['adam', 'adamw'], help='optimizer')

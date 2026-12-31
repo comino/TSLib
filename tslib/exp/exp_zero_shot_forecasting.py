@@ -64,8 +64,7 @@ class Exp_Zero_Shot_Forecast(Exp_Basic):
         preds = []
         trues = []
         folder_path = './test_results/' + setting + '/'
-        if not os.path.exists(folder_path):
-            os.makedirs(folder_path)
+        os.makedirs(folder_path, exist_ok=True)
 
         self.model.eval()
         with torch.no_grad():
@@ -123,8 +122,7 @@ class Exp_Zero_Shot_Forecast(Exp_Basic):
 
         # result save
         folder_path = './results/' + setting + '/'
-        if not os.path.exists(folder_path):
-            os.makedirs(folder_path)
+        os.makedirs(folder_path, exist_ok=True)
 
         # dtw calculation
         if self.args.use_dtw:
