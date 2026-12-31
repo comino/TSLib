@@ -30,7 +30,7 @@ These scripts train as the scripts in the authors' own repositories do, with the
 Where a paper and its repository disagree, the scripts follow the repository:
 
 - **TimeMixer, SegRNN, Koopa and Nonstationary Transformer:** the papers average three or five runs, the repositories' scripts start one.
-- **TimeMixer:** the paper trains 10 epochs on ETT and 20 on Traffic, the repository up to 100 on ETTh2, ETTm1, ETTm2 and Traffic, and with 16 windows per batch instead of 128 on ETTh2 and ETTm1. The paper names Adam's default betas; the repository's one cycle moves the first one. The paper has two mixing layers everywhere, the repository three on Weather, ECL and Traffic.
+- **TimeMixer:** the paper trains 10 epochs on ETT and 20 on Traffic, the repository up to 100 on ETTh2, ETTm1, ETTm2 and Traffic, and with 16 windows per batch instead of 128 on ETTh2 and ETTm1. The paper names Adam's default betas; the repository's one cycle moves the first one. The paper has two mixing layers for long-term forecasting, the repository three on Weather, ECL and Traffic.
 - **SegRNN:** the paper's loss is the MAE, that of the repository's scripts for a window of 96 is the MSE. The paper keeps the rate for the first three epochs; the repository trains the first epoch at a 25th of it and the next three at the full rate.
 - **WPMixer:** level, dropouts, learning rate and width for Weather at 720 differ between the two.
 - **Koopa:** the paper has three blocks everywhere, the repository one to four.
@@ -40,8 +40,8 @@ Where a paper and its repository disagree, the scripts follow the repository:
 
 What still differs from the authors' runs:
 
-- **Incomplete batches:** the loaders of all but TSMixer's authors drop the last, incomplete batch in training and validation, some also in the test. Here every window counts, and the validation loss is the mean of the batch losses: a last batch of one window weighs as much as a full one. TSMixer's authors weigh every window equally. Another epoch can therefore be chosen as the best.
-- **Times2D on Exchange, ILI and Traffic:** the authors' loader goes through all windows once per series in one epoch (8, 7 and 862 times), here once. Their one cycle has as many times more steps.
+- **Incomplete batches:** the loaders of all but TSMixer's authors drop the last, incomplete batch in training and validation, some also in the test. Here every window counts, and the validation loss is the mean of the batch losses: a last batch of one window weighs as much as a full one. TSMixer's authors weigh every window equally. Another epoch can therefore be chosen as the best. This is about long-term forecasting: on M4 TimeMixer's authors keep every series too, and both validate on all of them together.
+- **Times2D on Exchange, ILI and Traffic:** the authors' loader goes through all windows once per series in one epoch (8, 7 and 862 times), here once. Their one cycle has about as many times more steps.
 - **TSMixer:** the authors train with the Adam of Keras, whose epsilon is 1e-7 and added before the bias correction; PyTorch's is 1e-8 and added after it.
 - **Random numbers:** all draw others.
 

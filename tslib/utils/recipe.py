@@ -92,7 +92,7 @@ def micn(top, epoch_steps):
 
 def schedule(args, steps):
     """What each of a run's `steps` optimizer steps (counted from 0) sets in the optimizer, or None for a schedule per epoch."""
-    if args.lradj not in PER_STEP:
+    if args.lradj not in PER_STEP or not steps:  # without a step there is nothing to set
         return None
     if args.lradj == 'TST':
         return one_cycle(args.learning_rate, args.pct_start, steps)

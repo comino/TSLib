@@ -75,7 +75,7 @@ Found on the way, no result changes:
 
 Scripts with the settings of the models' authors:
 
-- **Changes results:** the scripts of WPMixer, TimeMixer, TSMixer, MICN, SegRNN, Times2D (all but ECL; on M4 only Quarterly), Koopa (ECL, ETTh2, Exchange, ILI, Traffic) and Nonstationary Transformer (ECL, ETTh2, Exchange, ILI, Traffic, Weather) train with the settings of the models' authors. On M4 this covers TimeMixer in full; TSMixer, MICN and Nonstationary Transformer keep theirs. The defaults of the command line are unchanged.
+- **Changes results:** the scripts of WPMixer, TimeMixer, TSMixer, MICN, SegRNN, Times2D (all but ECL and M4), Koopa (ECL, ETTh2, Exchange, ILI, Traffic) and Nonstationary Transformer (ECL, ETTh2, Exchange, ILI, Traffic, Weather) train with the settings of the models' authors. On M4 only TimeMixer does; Times2D's Quarterly script there takes the authors' patience of 10, nothing else. The defaults of the command line are unchanged.
 - **Changes results:** new trainings of Times2D start with small random position codes (uniform, ±0.02), as in the authors' code, instead of zeros. Saved checkpoints forecast as before.
 - `--lradj TST` with `--pct_start`: PyTorch's one-cycle schedule per optimizer step, for long-term forecasting and M4. `--lradj segrnn` and `--lradj micn`: the schedules of the SegRNN and MICN repositories, for long-term forecasting.
 - `--loss smoothL1` for long-term forecasting: trains with the smooth L1 loss, validation keeps the MSE.
