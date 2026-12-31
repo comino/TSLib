@@ -1,7 +1,9 @@
+from math import sqrt
+
 import torch
 from torch import nn
 from tslib.layers.Transformer_EncDec import Encoder, EncoderLayer
-from tslib.layers.SelfAttention_Family import FullAttention, AttentionLayer
+from tslib.layers.SelfAttention_Family import AttentionLayer
 from tslib.layers.Embed import PatchEmbedding
 from tslib.layers.StandardNorm import masked_standardize
 from tslib.utils.revision import Corrected
@@ -16,14 +18,28 @@ def batch_norm(d_model):  # of [bs * nvars x patch_num x d_model]
 
 
 class Attention(AttentionLayer):
-    """As the authors: dropout on the projected output, here and again before the residual, none on the weights."""
+    """As the authors: the mask is the scores of the layer before, added to its own, and the sum is returned for the next.
+    Dropout on the projected output, here and again before the residual, none on the weights."""
     def __init__(self, d_model, n_heads, dropout):
-        super().__init__(FullAttention(False, attention_dropout=0), d_model, n_heads)
+        super().__init__(None, d_model, n_heads)
         self.dropout = nn.Dropout(dropout)
 
-    def forward(self, *args, **kwargs):
-        out, attn = super().forward(*args, **kwargs)
-        return self.dropout(out), attn
+    def forward(self, queries, keys, values, attn_mask=None, **_):
+        queries, keys, values = (project(x).unflatten(-1, (self.n_heads, -1)) for project, x in (
+            (self.query_projection, queries), (self.key_projection, keys), (self.value_projection, values)))
+        scores = torch.einsum("blhe,bshe->bhls", queries, keys) * (1 / sqrt(queries.shape[-1]))
+        if attn_mask is not None:
+            scores = scores + attn_mask
+        out = torch.einsum("bhls,bshd->blhd", scores.softmax(-1), values)
+        return self.dropout(self.out_projection(out.flatten(2))), scores
+
+
+class ResidualEncoder(Encoder):
+    def forward(self, x):
+        scores = None
+        for layer in self.attn_layers:
+            x, scores = layer(x, attn_mask=scores)
+        return x, None
 
 
 class LearnedPositions(nn.Module):
@@ -53,8 +69,10 @@ class FlattenHead(nn.Module):
 class Model(Corrected):
     """
     Paper link: https://arxiv.org/pdf/2211.14730.pdf
+    Each encoder layer adds the attention scores of the one before to its own (residual attention), as the authors'
+    supervised code does; the paper does not mention it.
     """
-    corrected = 'BatchNorm in every encoder layer and learned positions, as in the paper'
+    corrected = 'BatchNorm and residual attention in the encoder, learned positions, as in the authors\' code'
 
     def __init__(self, configs, patch_len=16, stride=8):
         """
@@ -73,7 +91,7 @@ class Model(Corrected):
             configs.d_model, patch_len, stride, padding, configs.dropout, LearnedPositions(patch_num, configs.d_model))
 
         # Encoder
-        self.encoder = Encoder(
+        self.encoder = ResidualEncoder(
             [
                 EncoderLayer(
                     Attention(configs.d_model, configs.n_heads, configs.dropout),
