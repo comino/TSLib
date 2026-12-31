@@ -42,7 +42,7 @@ mean, std = model.scaling["mean"], model.scaling["std"]      # per series, as th
 window = torch.tensor(frame[series].to_numpy()[-args.seq_len:])
 x = ((window - mean) / std)[None]                            # [1, seq_len, series]
 
-dates = pd.DatetimeIndex(read_dates(frame["date"]).values)  # as the run read them
+dates = pd.to_datetime(read_dates(frame["date"], args.freq).values, utc=True)    # as the run read them
 step = "B" if args.freq.lower() == "b" else pd.infer_freq(dates)    # from the whole file, so that it can tell business days
 assert step and not step.lower().endswith("bh"), "irregular dates or business hours: write the future ones down yourself"
 ahead = pd.date_range(dates[-1], periods=args.pred_len + 1, freq=step)[1:]

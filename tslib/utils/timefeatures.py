@@ -152,19 +152,20 @@ def time_features_from_frequency_str(freq_str: str) -> List[TimeFeature]:
     raise RuntimeError(supported_freq_msg)
 
 
-def read_dates(column):
-    """A table's dates. pandas takes a number for nanoseconds since 1970, so 20240101 and 2024010112 are read by their digits."""
-    if column.empty or not pd.api.types.is_numeric_dtype(column):
+def read_dates(column, freq='h'):
+    """A table's dates. pandas takes a number for nanoseconds since 1970, so 20240101 and 2024010112 are read by their digits,
+    and a yearly table's 2024. A column with a number that is no such date, or with two lengths of them, is refused."""
+    text = column.astype(str)
+    if pd.to_numeric(text, errors='coerce').isna().all():
         return pd.to_datetime(column)
-    digits = column.astype(str)
-    written = {8: '%Y%m%d', 10: '%Y%m%d%H', 12: '%Y%m%d%H%M', 14: '%Y%m%d%H%M%S'}.get(len(digits.iloc[0]))
-    try:
-        if written:
-            return pd.to_datetime(digits, format=written)
-    except ValueError:  # another number: a count, Unix time
-        pass
-    raise ValueError(f'the column date holds numbers, {digits.iloc[0]} and so on, that are no dates like 20240101 or 2024010112: '
-                     'write the dates as %Y-%m-%d %H:%M:%S')
+    formats = {8: '%Y%m%d', 10: '%Y%m%d%H', 12: '%Y%m%d%H%M', 14: '%Y%m%d%H%M%S', **({4: '%Y'} if base_freq(freq) == 'a' else {})}
+    written = formats.get(len(text.iloc[0]), '')
+    dates = pd.to_datetime(text, format=written, errors='coerce')
+    wrong = dates.dt.strftime(written) != text  # pandas reads 202401011 and a second 60 too, as another time
+    if wrong.any():
+        raise ValueError(f'the column date holds numbers, and {text[wrong].iloc[0]} is no date like the 20240101 or 2024010112 of a whole '
+                         'column: write the dates as %Y-%m-%d %H:%M:%S')
+    return dates
 
 
 def time_features(dates, freq='h'):
