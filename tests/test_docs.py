@@ -257,17 +257,23 @@ def test_the_recipe_of_the_save_page_knows_business_days_from_the_run(tmp_path, 
     assert [str(day.date()) for day in names["ahead"]] == [f"2024-01-{day:02}" for day in ahead]
 
 
-@pytest.mark.parametrize("zone", ["Europe/Berlin", "Etc/GMT-2"])  # with a clock change and without
-def test_the_recipe_of_the_save_page_refuses_business_days_that_are_others_in_utc(tmp_path, monkeypatch, zone):
-    days = pd.date_range("2024-03-20", "2024-04-10", freq="B", tz=zone)  # Monday 00:00 is a Sunday in UTC, whose Friday is followed by a Saturday
+@pytest.mark.parametrize("start, end, freq, zone", [
+    ("2024-03-20", "2024-04-10", "B", "Europe/Berlin"),  # Monday 00:00 is a Sunday in UTC, whose Friday is followed by a Saturday
+    ("2024-03-20", "2024-04-10", "B", "Etc/GMT-2"),  # the same without a clock change
+    ("2024-03-27", "2024-04-04", "2B", "Europe/Berlin"),  # Tuesday, Thursday, Monday and Wednesday in UTC; the next one is a Friday there
+    ("2024-03-04 22:00", "2024-03-07 22:00", "B", "America/New_York")])  # Tuesday to Friday in UTC
+def test_the_recipe_of_the_save_page_refuses_business_days_that_are_others_in_utc(tmp_path, monkeypatch, start, end, freq, zone):
+    days = pd.date_range(start, end, freq=freq, tz=zone)
     with pytest.raises(AssertionError, match="write the future ones down"):
-        save_recipe(dated_run(tmp_path, monkeypatch, days, freq="b"))
+        save_recipe(dated_run(tmp_path, monkeypatch, days, freq=freq))
 
 
-def test_the_recipe_of_the_save_page_takes_business_days_that_are_the_same_in_utc(tmp_path, monkeypatch):
-    days = pd.date_range("2024-03-01", "2024-03-15", freq="B", tz="America/New_York")  # the clock changes on March 10
-    ahead = save_recipe(dated_run(tmp_path, monkeypatch, days, freq="b"))["ahead"]
-    assert [str(day.date()) for day in ahead] == ["2024-03-18", "2024-03-19", "2024-03-20"]
+@pytest.mark.parametrize("start, end, zone, ahead", [
+    ("2024-03-01", "2024-03-15", "America/New_York", ["2024-03-18", "2024-03-19", "2024-03-20"]),  # the clock changes on March 10
+    ("2024-03-18 12:00", "2024-04-05 12:00", "Europe/Berlin", ["2024-04-08", "2024-04-09", "2024-04-10"])])  # and on March 31
+def test_the_recipe_of_the_save_page_takes_business_days_that_are_the_same_in_utc(tmp_path, monkeypatch, start, end, zone, ahead):
+    names = save_recipe(dated_run(tmp_path, monkeypatch, pd.date_range(start, end, freq="B", tz=zone), freq="b"))
+    assert [str(day.date()) for day in names["ahead"]] == ahead
 
 
 def test_the_recipe_of_the_save_page_refuses_business_hours(tmp_path, monkeypatch):  # pandas' own end at 17:00, the file's need not

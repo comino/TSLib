@@ -3,6 +3,7 @@ the weights back, whether one device or several GPUs wrote them."""
 import io
 import json
 import os
+import pickle
 import shutil
 import sys
 
@@ -530,13 +531,12 @@ def test_every_experiment_loads_from_checkpoints_onto_its_device(work, monkeypat
     loads, load = [], torch.load
 
     def spy(path, map_location=None, **how):
-        if not isinstance(path, io.BytesIO):  # what a training kept in memory
-            loads.append((os.path.normpath(path), str(map_location)))
+        loads.append(('memory' if isinstance(path, io.BytesIO) else os.path.normpath(path), str(map_location)))
         return load(path, map_location=map_location, **how)
     monkeypatch.setattr(torch, 'load', spy)
     experiment(task, checkpoints='elsewhere').train('run')
     experiment(task, checkpoints='elsewhere').test('run', test=1)
-    assert loads == [(os.path.normpath('elsewhere/run/checkpoint.pth'), 'cpu')]  # the test
+    assert loads == [('memory', 'cpu'), (os.path.normpath('elsewhere/run/checkpoint.pth'), 'cpu')]  # the training's best weights, the test
 
 
 # --- a training that diverges ----------------------------------------------------------------------------------------
@@ -686,7 +686,7 @@ def test_the_best_weights_come_back_with_the_state_that_is_no_tensor(tmp_path):
         stopping(0.5, model, tmp_path)
         model.weight.fill_(4)
         model.seen['epochs'].append(2)
-    stopping.restore(model)
+    stopping.restore(model, 'cpu')
     assert model.weight.item() == 3 and model.seen == {'epochs': [1]}
 
 
@@ -742,9 +742,55 @@ def test_the_best_weights_come_back_as_from_their_checkpoint(tmp_path):
     shared.update(square=weight * 0, seen=9)
     with torch.no_grad():
         [value.zero_() for value in model.parameters()]
-    stopping.restore(model)
+    stopping.restore(model, 'cpu')
     file, got = torch.load(tmp_path / 'checkpoint.pth', weights_only=True), model.state_dict()
     assert file.keys() == got.keys() and all(torch.equal(got[name], value) for name, value in file.items() if torch.is_tensor(value))
     one, two = model.module
     assert one.state['square'].item() == 9 and one.state['seen'] == 1
     assert one.state is two.state, 'a count of one module is one of the other'
+
+
+def test_the_best_weights_go_through_the_loader_of_a_model(tmp_path):
+    class Squared(nn.Linear):  # its square is in no checkpoint: its loader works it out, which a wrapper around the model does not call
+        square = None
+
+        def load_state_dict(self, *state, **how):
+            done = super().load_state_dict(*state, **how)
+            self.square = self.weight.item() ** 2
+            return done
+    model, stopping = nn.DataParallel(Squared(1, 1)), EarlyStopping()
+    with torch.no_grad():
+        model.module.weight.fill_(3)
+        stopping(0.5, model, tmp_path)
+        model.module.weight.fill_(4)
+    stopping.restore(model, 'cpu')
+    assert model.module.weight.item() == 3 and model.module.square == 9
+
+
+class Holder(nn.Module):  # nothing but a state of its own
+    def __init__(self, state):
+        super().__init__()
+        self.state = state
+
+    def get_extra_state(self):
+        return self.state
+
+    def set_extra_state(self, state):
+        self.state = state
+
+
+def test_the_best_state_comes_back_on_the_device_of_the_run(tmp_path):
+    # a module may keep a copy of its table on the CPU for the checkpoint; the meta device stands in for a GPU
+    model, stopping = Holder({'table': torch.ones(2)}), EarlyStopping()
+    stopping(0.5, model, tmp_path)
+    stopping.restore(model, torch.device('meta'))
+    assert model.state['table'].device.type == 'meta'
+
+
+def test_a_state_that_no_checkpoint_gives_back_stops_the_run(tmp_path):  # rather than leave a folder that load_model cannot read
+    model, stopping = Holder({'day': pd.Timestamp('2024-01-01').date()}), EarlyStopping()
+    stopping(0.5, model, tmp_path)
+    with pytest.raises(pickle.UnpicklingError, match='datetime.date'):
+        load_weights(model, tmp_path / 'checkpoint.pth')
+    with pytest.raises(pickle.UnpicklingError, match='datetime.date'):
+        stopping.restore(model, 'cpu')

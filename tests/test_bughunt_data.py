@@ -320,18 +320,33 @@ def test_a_table_without_a_single_date_is_refused(tmp_path, nothing, embed):
         stamps(tmp_path, 'custom', [nothing] * 200, embed, 'h')
 
 
-@pytest.mark.parametrize('task', ['imputation', 'long_term_forecast'])
-@pytest.mark.parametrize('flag', ['train', 'val', 'test'])
+def daily(root, data, written):  # an imputation table of a row per day, the dates from `written(dates, first row after training)`; its first test row
+    rows = ETT_ROWS[data]
+    train, test = (rows * 7 // 10, rows * 8 // 10) if data == 'custom' else (rows * 12 // 20, rows * 16 // 20)
+    dates = pd.date_range('1900-01-01 23:59:59', periods=rows, freq='D')
+    pd.DataFrame({'date': written(dates, train, test), 'OT': np.arange(float(rows))}).to_csv(root / 'data.csv', index=False)
+    args = forecast_args(root, data, features='S', embed='fixed')
+    args.task_name = 'imputation'
+    return args, dates, dict(train=0, val=train, test=test)
+
+
 @pytest.mark.parametrize('data', ['custom', 'ETTh1', 'ETTm1'])
-def test_every_split_refuses_a_column_with_two_lengths_of_dates(tmp_path, data, flag, task):
-    dates = pd.date_range('2024-01-01', periods=ETT_ROWS[data], freq='h')
-    train = 140 if data == 'custom' else len(dates) * 12 // 20
-    pd.DataFrame({'date': [*dates[:train].strftime('%Y%m%d%H'), *dates[train:].strftime('%Y%m%d%H%M')], 'OT': np.arange(float(len(dates)))}
-                 ).to_csv(tmp_path / 'data.csv', index=False)
-    args = forecast_args(tmp_path, data, features='S')
-    args.task_name = task
-    with pytest.raises(ValueError, match='column date'):
-        data_provider(args, flag)
+def test_a_table_may_go_on_in_another_iso_format_after_a_split(tmp_path, data):
+    args, dates, first = daily(tmp_path, data, lambda dates, train, _: [*dates[:train].strftime('%Y-%m-%d'), *dates[train:].strftime('%Y-%m-%dT%H:%M:%S')])
+    for flag, row in first.items():
+        day = dates[row]
+        assert data_provider(args, flag)[0].data_stamp[0, :4].tolist() == [day.month, day.day, day.weekday(), 0 if flag == 'train' else 23]
+
+
+@pytest.mark.parametrize('data', ['custom', 'ETTh1', 'ETTm1'])
+def test_a_second_61_at_the_start_of_a_split_is_not_the_next_minute(tmp_path, data):
+    def written(dates, _, test):
+        dates = dates.strftime('%Y-%m-%d %H:%M:%S').tolist()
+        dates[test] = dates[test][:-2] + '61'
+        return dates
+    args, *_ = daily(tmp_path, data, written)
+    with pytest.raises(ValueError, match='second'):
+        data_provider(args, 'test')
 
 
 def test_one_missing_date_leaves_the_others_readable():
