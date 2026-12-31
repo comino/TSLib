@@ -60,7 +60,8 @@ class Model(nn.Module):
 
         # normalization and permute     b,s,c -> b,c,s
         if self.norm:
-            x = self.norm(x, 'norm').permute(0, 2, 1)
+            x, statistics = self.norm(x, 'norm')
+            x = x.permute(0, 2, 1)
         else:
             seq_last = x[:, -1:, :].detach()
             x = (x - seq_last).permute(0, 2, 1) # b,c,s
@@ -86,7 +87,7 @@ class Model(nn.Module):
 
         # permute and denorm
         y = y.permute(0, 2, 1)
-        return self.norm(y, 'denorm') if self.norm else y + seq_last
+        return self.norm(y, 'denorm', statistics) if self.norm else y + seq_last
 
     def forecast(self, x_enc):
         # Encoder
